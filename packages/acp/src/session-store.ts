@@ -15,12 +15,44 @@ import { until } from "effection";
 import type { Operation } from "effection";
 import { createRuntimeStore } from "./acpx-runtime.ts";
 import type { AcpSessionStore } from "./acpx-runtime.ts";
+import { AdapterSnapshotError, namesAdapterBridgeMode } from "./adapter-snapshots.ts";
 
 /** Where ACPX keeps the sessions one host owns. */
 export type AcpxSessionStore = AcpSessionStore;
 
+/**
+ * The store a host owns, refusing one launch a record may not carry.
+ *
+ * ACPX launches what a record holds, so a record is the second way a launch
+ * reaches this host without being resolved from an agent — and a record is a
+ * file, which anything with the state directory can write. A retained launch
+ * that names this program's own worker is refused here, before the runtime can
+ * start one: nothing this host saves names it, because what a diagnosis saves is
+ * the sandboxed archive coordinate its worker stands in for, and that names an
+ * archive and a sandbox rather than a worker. Reading is where the refusal
+ * belongs; a record nothing will act on is left as the evidence it is.
+ */
+function ownedStore(store: AcpxSessionStore): AcpxSessionStore {
+  return {
+    save: (record) => store.save(record),
+    load: (sessionId: string) =>
+      store.load(sessionId).then((record) => {
+        if (
+          record !== undefined &&
+          namesAdapterBridgeMode(record.agentArgv ?? record.agentCommand)
+        ) {
+          throw new AdapterSnapshotError(
+            "a retained session names this program's own worker launch, which only a diagnosis " +
+              "this host starts may run",
+          );
+        }
+        return record;
+      }),
+  };
+}
+
 export function createAcpxSessionStore(stateDir: string): AcpxSessionStore {
-  return createRuntimeStore({ stateDir });
+  return ownedStore(createRuntimeStore({ stateDir }));
 }
 
 /** What a store still holds for one session key. */

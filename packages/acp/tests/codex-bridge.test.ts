@@ -339,6 +339,103 @@ describe("Tier CB — the launch a bridged provider answers to", () => {
     ]).toEqual(["ordinary", "diagnostic"]);
   });
 
+  /**
+   * An agent a caller named, spelling this program's private worker launch.
+   *
+   * An agent name is a command: ACPX answers an unknown one with the name
+   * itself, so a document, a `--default-agent` or a retained record can spell
+   * the launch only a diagnosis builds — and nothing in that spelling is a
+   * sandbox. XMD's own routing never resolves an agent this way, so both seams
+   * that could carry one in refuse it before a worker starts, reading the same
+   * first argument the host reads, in a vector and in the one string ACPX
+   * splits into one.
+   *
+   * What a caller does with that launch in a shell of their own is their
+   * business and this says nothing about it; what it may not be is an agent XMD
+   * resolves and starts.
+   */
+  it("CB4e: refuses an authored agent or retained record naming the private launch", function* () {
+    const root = yield* useTempDirectory("xmd-bridge-authored-");
+    const adapters = createEmbeddedAdapters(root, { bridges: bridges(BUILD) });
+    const identity = `xmd-bridge@${BUILD}+${CODEX.sha256}`;
+    const named = (...rest: string[]) => [
+      "/opt/xmd",
+      "__xmd-acp-bridge",
+      "codex",
+      identity,
+      ...rest,
+    ];
+
+    // Both forms a resolved launch arrives as, with and without the preset, and
+    // a quoted spelling of the same first argument.
+    for (const resolved of [
+      named(),
+      named("diagnostic"),
+      named().join(" "),
+      named("diagnostic").join(" "),
+      `/opt/xmd "__xmd-acp-bridge" codex ${identity} diagnostic`,
+    ]) {
+      const registry = overlaidAdapterRegistry(adapters, {
+        resolve: () => resolved,
+        list: () => ["authored"],
+      });
+      let refusal: string | undefined;
+      try {
+        registry.resolve("authored");
+      } catch (error) {
+        refusal = String(error);
+      }
+      expect([resolved, refusal]).toEqual([
+        resolved,
+        expect.stringContaining("names this program's own worker launch"),
+      ]);
+    }
+
+    // An ordinary custom command is untouched, including one that merely
+    // mentions this program, and so is every agent this build carries.
+    for (const resolved of [
+      "my-agent --acp",
+      ["my-agent", "--acp"],
+      ["/opt/xmd", "run", "wrapper.md"],
+      "__xmd-acp-bridge",
+    ]) {
+      const registry = overlaidAdapterRegistry(adapters, {
+        resolve: () => resolved,
+        list: () => ["authored"],
+      });
+      expect([resolved, registry.resolve("authored")]).toEqual([resolved, resolved]);
+    }
+    expect([...overlaidAdapterRegistry(adapters).resolve("codex")]).toEqual(named());
+
+    // A retained record is the other way in, and the one a diagnosis really
+    // saves still loads: the sandboxed archive coordinate names no such launch.
+    const store = createAcpxSessionStore(join(root, "state"));
+    const sandboxed = [...SANDBOX, "node", adapters.executablePath("codex")];
+    for (const [key, command, argv] of [
+      ["authored-command", named("diagnostic").join(" "), undefined],
+      ["authored-argv", 'node "index.js"', named("diagnostic")],
+    ] as const) {
+      yield* until(store.save({ ...diagnosticRecord(command, argv), acpxRecordId: key }));
+      let refusal: string | undefined;
+      try {
+        yield* until(store.load(key));
+      } catch (error) {
+        refusal = String(error);
+      }
+      expect([key, refusal]).toEqual([
+        key,
+        expect.stringContaining("names this program's own worker launch"),
+      ]);
+    }
+    yield* until(
+      store.save({
+        ...diagnosticRecord(agentCommandIdentity(sandboxed), sandboxed),
+        acpxRecordId: "diagnosis",
+      }),
+    );
+    expect((yield* until(store.load("diagnosis")))?.agentArgv).toEqual(sandboxed);
+  });
+
   it("CB4: a refreshed Codex snapshot would change the program a build answers to", function* () {
     const root = yield* useTempDirectory("xmd-bridge-dialect-");
     const adapters = createEmbeddedAdapters(root, { bridges: bridges(BUILD) });

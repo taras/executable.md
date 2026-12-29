@@ -829,17 +829,27 @@ own attribution.
 
 The Codex adapter runs tools under the outer process sandbox, and the profile
 selects the adapter mode that avoids applying a second sandbox to those tools.
-How that mode is selected differs by what runs the adapter, and neither way is a
-value a document, an ACP option, an authored knob or a saved preference reaches.
-A host that runs the archive states the mode in that child's environment, which
-is the archive's own contract and is read nowhere else. A host that answers for
-the provider itself names the mode in the worker's own launch, as one more fixed
-answer beside the provider and the program that launch already names
-(§Adapter snapshots), and only the launch a diagnosis builds names it: a worker
-reads no environment for its preset, so every other launch of a worker — every
-ordinary session, and any launch made for an agent of a name this host knows
-nothing about — runs the adapter's ordinary preset whatever environment it
-inherited.
+How that mode is selected differs by what runs the adapter. A host that runs the
+archive states the mode in that child's environment, which is the archive's own
+contract and is read nowhere else. A host that answers for the provider itself
+names the mode in the worker's own launch, as one more fixed answer beside the
+provider and the program that launch already names (§Adapter snapshots), and the
+profile builds that launch here rather than resolving it from a name: a worker
+reads no environment for its preset, so every launch that does not name it —
+every ordinary session, whatever environment it inherited and whatever agent name
+it arrives under — runs the adapter's ordinary preset.
+
+That member asks for a preset; it attests no sandbox, and only a launch this
+host built has one. So the two seams where a launch could arrive already written
+refuse one that names this program's own worker: an agent whose resolved command
+names it is refused instead of started, in an argument vector or in the one
+string a command line splits into, and a retained session record naming it is
+refused when it is read, before a runtime can resume it. Neither refusal reaches
+an ordinary custom command, which keeps its own arguments and environment
+(§Adapter snapshots), and neither inspects a program such a command starts. A
+person who runs this executable's private worker mode themselves is running a
+program of their own choosing, outside anything this host routes, and that run
+has no sandbox and no diagnosis behind it.
 
 The profile denies ACP permission requests, supplies no ACP MCP servers and
 uses its sandboxed adapter command for session resolution. A diagnostic
@@ -2001,11 +2011,15 @@ executable carries no Node to run either archive with, so each one's live vector
 is the four members
 `[<this executable>, "__xmd-acp-bridge", <provider>, "xmd-bridge@<release>+<program>+<snapshot sha256>"]`
 and neither provider materializes anything under `~/.xmd/adapters`. A diagnosis
-is the one launch that names a fifth, `"diagnostic"`, which is how that profile
-asks for the preset it needs (§Diagnostic profile) and the only thing that asks:
-a launch naming nothing after the fourth member runs the ordinary preset. A
-launch naming anything else after it, or naming that member twice, is refused
-along with every other invented argument. The fourth member
+is the one launch this host builds that names a fifth, `"diagnostic"`, which is
+how that profile asks for the preset it needs (§Diagnostic profile): a launch
+naming nothing after the fourth member runs the ordinary preset. A launch naming
+anything else after it, or naming that member twice, is refused along with every
+other invented argument. Because any caller can write these arguments, a launch
+naming the mode is refused wherever this host would otherwise resolve or resume
+one it did not build — an agent command and a retained session record both
+(§Diagnostic profile) — so what that fifth member means is that this host's own
+diagnosis asked for the preset, not that a sandbox exists. The fourth member
 is a private compatibility coordinate, not a credential: a build answers an
 internal launch only when it carries a worker for that provider at that exact
 release, program and snapshot digest, and refuses every other one. `<program>`

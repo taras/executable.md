@@ -629,6 +629,42 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     ]);
     expect(replaced.code).toBe(1);
     expect(replaced.stderr).toContain("did not name a worker this build carries");
+
+    // And the launch this build does answer, named by a document instead of by
+    // this host's own routing. An agent name is a command — an unknown one
+    // resolves as the name itself — so without a refusal here a run could reach
+    // the worker with the preset a diagnosis asks for and no sandbox around it.
+    // A refusal before anything starts is what the backend's own state says:
+    // nothing was launched and no turn happened.
+    const intruder = join(xmd.directory, "intruder-state");
+    yield* ensureDir(join(intruder, "holders"));
+    yield* ensureDir(join(intruder, "replies"));
+    yield* writeTextFile(join(intruder, "replies", "1.txt"), "intruder answer");
+    yield* writeTextFile(
+      join(xmd.directory, "authored.md"),
+      '<Session name="authored">\n  <Prompt text="authored question" />\n</Session>\n',
+    );
+    const authored = yield* xmd.run(
+      [
+        "run",
+        "authored.md",
+        "--default-agent",
+        `${binary} __xmd-acp-bridge codex xmd-bridge@${release}+${program}+${CODEX_SNAPSHOT} diagnostic`,
+        "--deny-all",
+        "--raw",
+      ],
+      {
+        ...provider,
+        FAKE_CODEX_WRITERS: intruder,
+        FAKE_CODEX_LAUNCH_LOG: join(intruder, "launch.jsonl"),
+      },
+    );
+    expect(authored.code).toBe(1);
+    expect(authored.stdout).not.toContain("intruder answer");
+    expect([
+      yield* exists(join(intruder, "launch.jsonl")),
+      yield* exists(join(intruder, "events.jsonl")),
+    ]).toEqual([false, false]);
   });
 
   /**

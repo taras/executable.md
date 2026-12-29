@@ -391,6 +391,35 @@ export function isAdapterBridgeMode(argv: readonly string[]): boolean {
   return argv[0] === ADAPTER_BRIDGE_MODE;
 }
 
+/** One member of a command line as the program it starts would receive it. */
+function unquoted(member: string): string {
+  const quote = member.charAt(0);
+  return (quote === '"' || quote === "'") && member.endsWith(quote) && member.length > 1
+    ? member.slice(1, -1)
+    : member;
+}
+
+/**
+ * Whether a resolved agent launch asks this program to be one of its workers.
+ *
+ * The same first argument {@link isAdapterBridgeMode} reads, found where a
+ * resolved launch carries it: after the program, in an argument vector or in the
+ * one string ACPX splits into one.
+ *
+ * XMD's own routing never *resolves* an agent this way. The registries here
+ * build that launch themselves and hand it over as a pairing, so a launch
+ * arriving at a seam that resolves or retains one was named by a document, a
+ * setting or a record — and a launch named there carries no sandbox with it,
+ * whatever it says about presets. What a caller runs in a shell of their own is
+ * a separate thing this answers nothing about, and a wrapper that happens to
+ * start a worker is nobody's to police: this reads the launch it was handed and
+ * does not look inside a program named by one.
+ */
+export function namesAdapterBridgeMode(command: string | readonly string[]): boolean {
+  const argv = typeof command === "string" ? command.trim().split(/\s+/u).map(unquoted) : command;
+  return isAdapterBridgeMode(argv.slice(1));
+}
+
 /**
  * What an internal launch calls the worker it expects.
  *
@@ -427,10 +456,13 @@ const ADAPTER_BRIDGE_DIAGNOSTIC = "diagnostic";
 /**
  * What a worker runs its turns under, as its own launch named it.
  *
- * `ordinary` is what a launch naming nothing gets, which is every launch but a
- * diagnosis's — including one a caller wrote itself and one made for an agent
- * this host knows nothing about. A worker reads this from here and from nowhere
- * else, so no environment selects a preset.
+ * `ordinary` is what a launch naming nothing gets, which is every launch this
+ * host builds but a diagnosis's. A worker reads this from here and from nowhere
+ * else, so no environment selects a preset — and because any caller can write a
+ * launch, one naming the preset is refused wherever this host would resolve or
+ * resume a launch it did not build ({@link namesAdapterBridgeMode}). What the
+ * member states is that a diagnosis asked; a sandbox is something a launch has
+ * or has not, and this says nothing about it.
  */
 export type AdapterBridgeTurns = "ordinary" | typeof ADAPTER_BRIDGE_DIAGNOSTIC;
 
@@ -895,7 +927,17 @@ export function overlaidAdapterRegistry(
   return {
     resolve: (agentName: string) => {
       if (!embedded.has(agentName)) {
-        return baseline.resolve(agentName);
+        const resolved = baseline.resolve(agentName);
+        // The one command this host will not run for an agent it was asked for.
+        // Only a diagnosis builds that launch, and it builds it here rather than
+        // resolving it from a name (§Diagnostic profile).
+        if (namesAdapterBridgeMode(resolved)) {
+          throw new AdapterSnapshotError(
+            "this agent names this program's own worker launch, which only a diagnosis this " +
+              "host starts may run",
+          );
+        }
+        return resolved;
       }
       const pair = carriedLaunchFor(adapters, agentName);
       return pair === undefined ? adapters.command(agentName) : tagCarriedAgentArgv(pair);
@@ -1023,9 +1065,11 @@ function launchVector(members: readonly string[]): readonly [string, ...string[]
  *
  * The last of those is why the live half ends in {@link ADAPTER_BRIDGE_DIAGNOSTIC}:
  * a worker takes its preset from the launch this factory wrote and from nothing
- * ambient, so an inherited environment value, a session option or an authored
- * agent of any name cannot ask for a diagnosis's preset, and the archive a
- * noncompiled host runs keeps the environment contract it always had.
+ * ambient. An inherited environment value or a session option therefore asks a
+ * worker for nothing, and a launch written by a document, a setting or a record
+ * never reaches one at all, because the seams that resolve and retain launches
+ * refuse one naming this program's worker ({@link namesAdapterBridgeMode}). The
+ * archive a noncompiled host runs keeps the environment contract it always had.
  */
 export function sandboxedAdapterDependencies(
   adapters: EmbeddedAdapters,

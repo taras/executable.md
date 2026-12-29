@@ -185,9 +185,11 @@ export const CODEX_AGENT_MODE: Readonly<{
  * putting a second one under it is what the full-access preset exists to avoid.
  *
  * `turns` is what this worker's own launch named, and the only thing consulted:
- * a launch that named nothing — every ordinary session, and any launch a caller
- * wrote for an agent of its own naming — runs the ordinary preset however the
- * environment it inherited was set.
+ * a launch that named nothing — every ordinary session, whatever agent name it
+ * arrived under — runs the ordinary preset however the environment it inherited
+ * was set. A launch that names the preset says a diagnosis asked for it, which
+ * is why XMD refuses one it did not build itself rather than starting a worker
+ * for it; a caller starting this worker by hand has no sandbox from saying so.
  */
 function turnPolicy(turns: AdapterBridgeTurns): Json {
   if (turns === "diagnostic") {
