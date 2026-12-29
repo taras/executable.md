@@ -1360,7 +1360,7 @@ matching verified transfer packet (`bun-markdown` or `bun-markdown-tty`) into
 runner temp, and every row runs `scripts/test-bun-setup.ts` within 35 minutes in
 a fresh detached checkout of `GITHUB_SHA` without mutating the reference row's
 supplied Linux modules. The job needs the required `standalone-bun-inputs` job,
-which runs on `ubuntu-24.04`, verifies Deno 2.9.5, prepares the generated modules
+which runs on `ubuntu-24.04`, verifies Deno 2.9.6, prepares the generated modules
 every row embeds, and packages both transfer packets through
 `scripts/bun-transfer.sh`. After downloading the reference modules, each row
 installs its packages through [the native dependency

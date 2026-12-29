@@ -41,9 +41,9 @@ case "$PRODUCER_MODE" in
         ;;
     esac
     ;;
-  deno-2.9.5)
+  deno-2.9.6)
     if [ "$SENDER_TARGET" != "x86_64-unknown-linux-gnu" ]; then
-      echo "transfer sender: deno-2.9.5 sender requires x86_64-unknown-linux-gnu, not $SENDER_TARGET" >&2
+      echo "transfer sender: deno-2.9.6 sender requires x86_64-unknown-linux-gnu, not $SENDER_TARGET" >&2
       exit 1
     fi
     ;;

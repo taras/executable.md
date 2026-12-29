@@ -51,7 +51,7 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - name: Reconcile the report against main's authoritative CI state
         id: reconcile
@@ -89,7 +89,7 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - name: Rerun the failed jobs of the classified CI attempt and wait for it
         env:
@@ -128,7 +128,7 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - name: Reconcile main without recovery
         id: reconcile
@@ -172,7 +172,7 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -284,7 +284,7 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - name: Publish the validated judgment to its incident
         env:
