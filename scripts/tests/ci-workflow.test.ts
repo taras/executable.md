@@ -174,9 +174,9 @@ const STANDALONE_BUN_TRANSFER_DOWNLOAD_NAME = "Download verified Bun transfer pa
 
 /** Exact sender commands in `standalone-bun-inputs`, one per receiving packet shape. */
 const STANDALONE_BUN_SENDER_MARKDOWN =
-  'bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-2.9.5 markdown "$RUNNER_TEMP/bun-markdown"';
+  'bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-2.9.6 markdown "$RUNNER_TEMP/bun-markdown"';
 const STANDALONE_BUN_SENDER_MARKDOWN_TTY =
-  'bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-2.9.5 markdown+tty "$RUNNER_TEMP/bun-markdown-tty"';
+  'bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-2.9.6 markdown+tty "$RUNNER_TEMP/bun-markdown-tty"';
 
 /** Exact pinned upload and download actions used by `standalone-bun-inputs` and `standalone-bun`. */
 const UPLOAD_ARTIFACT_ACTION = "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a";
@@ -634,7 +634,7 @@ describe("the sharded runtime jobs", () => {
       "denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb",
     );
     expect(bun.steps[deno]?.uses).toBe(nodeDeno?.uses);
-    expect(bun.steps[deno]?.with?.["deno-version"]).toBe("v2.9.5");
+    expect(bun.steps[deno]?.with?.["deno-version"]).toBe("v2.9.6");
     expect(bun.steps[deno]?.with).toEqual(nodeDeno?.with);
   });
 
@@ -965,7 +965,7 @@ describe("the standalone Bun job", () => {
   it("prepares the generated modules once and hands every row the same ones", function* () {
     const parsed = yield* workflow();
     const { denoVersion, uploads } = validateSenderJob(parsed);
-    expect(denoVersion).toBe("2.9.5");
+    expect(denoVersion).toBe("2.9.6");
     expect(STANDALONE_BUN_SENDER_MARKDOWN).toContain(`deno-${denoVersion}`);
     expect(STANDALONE_BUN_SENDER_MARKDOWN_TTY).toContain(`deno-${denoVersion}`);
 
@@ -994,7 +994,7 @@ describe("the standalone Bun job", () => {
     // Both runtimes are pinned before the install either of them could change.
     for (const [action, version] of [
       ["oven-sh/setup-bun@", { "bun-version": "1.5.0" }],
-      ["denoland/setup-deno@", { "deno-version": "v2.9.5" }],
+      ["denoland/setup-deno@", { "deno-version": "v2.9.6" }],
     ] as const) {
       const pin = standalone.steps.findIndex((step) => step.uses?.startsWith(action));
       expect(pin).toBeGreaterThan(-1);
@@ -1328,7 +1328,7 @@ describe("the standalone Bun job", () => {
           ...inputs,
           steps: inputs.steps.map((step) =>
             step.uses?.startsWith("denoland/setup-deno@")
-              ? { ...step, with: { "deno-version": "v2.9.6" } }
+              ? { ...step, with: { "deno-version": "v2.9.7" } }
               : step,
           ),
         },

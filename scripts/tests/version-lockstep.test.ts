@@ -1781,7 +1781,7 @@ describe("native Bun trusted transfer sender and receiver (F3)", () => {
         valid.replace("aarch64-apple-darwin", "x86_64-apple-darwin"),
         "not trusted",
       ],
-      ["untrusted sender for deno", valid.replace("bun-1.5.0", "deno-2.9.5"), "not trusted"],
+      ["untrusted sender for deno", valid.replace("bun-1.5.0", "deno-2.9.6"), "not trusted"],
       ["traversal path", valid.replace("markdown-boundary.ts", "../escape.ts"), "path is unsafe"],
       [
         "unsorted paths",
@@ -1842,7 +1842,7 @@ describe("native Bun trusted transfer sender and receiver (F3)", () => {
       "tty",
     ]);
 
-    // Also verify the Linux x64 deno-2.9.5 sender mode against a Deno readiness directory.
+    // Also verify the Linux x64 deno-2.9.6 sender mode against a Deno readiness directory.
     const denoPacket = join(packetsDir, "deno-md-tty");
     yield* ensureDir(join(fx.root, PREPARED_MARKER));
     const sendDeno = yield* runCmd(
@@ -1851,7 +1851,7 @@ describe("native Bun trusted transfer sender and receiver (F3)", () => {
         "scripts/bun-transfer.sh",
         rev,
         "x86_64-unknown-linux-gnu",
-        "deno-2.9.5",
+        "deno-2.9.6",
         "markdown+tty",
         denoPacket,
       ],
@@ -1863,7 +1863,7 @@ describe("native Bun trusted transfer sender and receiver (F3)", () => {
       target: "x86_64-pc-windows-msvc",
       fromDir: denoPacket,
     });
-    expect(admittedFromDeno?.provenance.producerMode).toBe("deno-2.9.5");
+    expect(admittedFromDeno?.provenance.producerMode).toBe("deno-2.9.6");
     expect(admittedFromDeno?.provenance.senderTarget).toBe("x86_64-unknown-linux-gnu");
     yield* rm(join(fx.root, PREPARED_MARKER), { recursive: true });
 
@@ -1897,7 +1897,7 @@ describe("native Bun trusted transfer sender and receiver (F3)", () => {
         "scripts/bun-transfer.sh",
         rev,
         "aarch64-apple-darwin",
-        "deno-2.9.5",
+        "deno-2.9.6",
         "markdown",
         join(packetsDir, "bad-deno-arm"),
       ],

@@ -52,7 +52,7 @@ export const TARGET_PRODUCER_ROLES: Readonly<Record<string, TargetProducerRoles>
 
 const TRUSTED_SENDERS: Readonly<Record<string, readonly string[]>> = {
   "bun-1.5.0": ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
-  "deno-2.9.5": ["x86_64-unknown-linux-gnu"],
+  "deno-2.9.6": ["x86_64-unknown-linux-gnu"],
 };
 
 export interface ParsedTransferReceipt {
