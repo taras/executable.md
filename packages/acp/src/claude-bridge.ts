@@ -672,7 +672,7 @@ function clientSupportOf(capabilities: Json): ClientSupport {
 }
 
 /** What XMD asked this session to run under, as ACPX states it. */
-interface SessionRequest {
+export interface SessionRequest {
   readonly model: string | undefined;
   readonly settingSources: readonly string[] | undefined;
   readonly systemPrompt: string | undefined;
@@ -693,7 +693,7 @@ interface SessionRequest {
  * different: an empty `tools` disables the built-ins, an absent one keeps the
  * preset.
  */
-function sessionRequestOf(params: Json): SessionRequest {
+export function sessionRequestOf(params: Json): SessionRequest {
   const meta = objectAt(params, "_meta") ?? {};
   const options = objectAt(objectAt(meta, "claudeCode"), "options") ?? {};
   const prompt: unknown = meta["systemPrompt"];

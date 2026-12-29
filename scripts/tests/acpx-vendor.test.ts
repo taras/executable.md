@@ -44,6 +44,7 @@ const SEAMS: readonly string[] = [
   "XMD retained command:",
   "XMD bridged codex speed:",
   "XMD bridged codex permissions:",
+  "XMD bridged claude recognition:",
 ];
 
 /** How far an introduced line may sit from one that names the seam. */
