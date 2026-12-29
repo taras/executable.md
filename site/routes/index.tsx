@@ -274,7 +274,11 @@ function Descent() {
 
 /** A numbered durability step. */
 function Step(
-  { n, title, children }: { n: string; title: string; children: ComponentChildren },
+  { n, title, children }: {
+    n: string;
+    title: string;
+    children: ComponentChildren;
+  },
 ) {
   return (
     <div style={STACK}>
@@ -677,7 +681,10 @@ export default define.page(function Home({ url }) {
 
               <Step n="02" title="Read where it stopped.">
                 <div style="display:flex;flex-direction:column;gap:0.6875rem;min-width:0;">
-                  <Chain boxed steps={["journal", "durable effect", "failure"]} />
+                  <Chain
+                    boxed
+                    steps={["journal", "durable effect", "failure"]}
+                  />
                 </div>
                 <p style={P_MEASURED}>
                   The trace names the effect that failed and the ones that
