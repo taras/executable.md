@@ -7,8 +7,7 @@ through migration, corrections and API repairs.
 
 ## Applies to
 
-Repository implementation and migration assignments. The adversarial
-implementation workflow uses Claude Opus for this role. Repository instructions and
+Repository implementation and migration assignments. Repository instructions and
 accepted product decisions remain authoritative.
 
 The Sidekick running Codex authors and applies PR and issue titles and
@@ -71,10 +70,9 @@ migration predictable.
 
 A consumer needs to distinguish two Send controls, but the API only locates
 labels globally. Save a failing two-pane scenario and its observed wrong
-destination. In the adversarial implementation workflow, return
-`needs_discovery` with `apiConflict` containing `expected`, `observed`,
-`reproducer` and `artifact`. Address the handoff to Planner. The workflow repairs
-the API before continuing migration in the same Implementor session.
+destination. Return an `apiConflict` carrying `expected`, `observed`,
+`reproducer` and `artifact`, and address the handoff to Planner. The API is
+repaired before migration continues in the same Implementor session.
 
 ## Common mistake
 
