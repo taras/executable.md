@@ -78,7 +78,7 @@ const SYNC_END = Buffer.from("\x1b[?2026l");
 /** Apply complete REPL presentations across arbitrary PTY read boundaries. */
 function createSyncOutputBuffer(onReady: (bytes: Uint8Array) => void) {
   let held = Buffer.alloc(0);
-  let depth = 0;
+  let synchronized = false;
   let scanned = 0;
 
   function emit(length: number): boolean {
@@ -108,20 +108,18 @@ function createSyncOutputBuffer(onReady: (bytes: Uint8Array) => void) {
           break;
         }
         if (rest.subarray(0, SYNC_BEGIN.length).equals(SYNC_BEGIN)) {
-          if (depth === 0) {
+          if (!synchronized) {
             emitted = emit(index) || emitted;
             index = 0;
           }
-          depth++;
+          synchronized = true;
           index += SYNC_BEGIN.length;
         } else if (rest.subarray(0, SYNC_END.length).equals(SYNC_END)) {
-          if (depth > 0) {
-            depth--;
+          if (synchronized) {
+            synchronized = false;
             index += SYNC_END.length;
-            if (depth === 0) {
-              emitted = emit(index) || emitted;
-              index = 0;
-            }
+            emitted = emit(index) || emitted;
+            index = 0;
           } else {
             index += SYNC_END.length;
           }
@@ -129,7 +127,7 @@ function createSyncOutputBuffer(onReady: (bytes: Uint8Array) => void) {
           index++;
         }
       }
-      if (depth === 0) {
+      if (!synchronized) {
         emitted = emit(index) || emitted;
         scanned = 0;
       } else {
@@ -138,7 +136,7 @@ function createSyncOutputBuffer(onReady: (bytes: Uint8Array) => void) {
       return emitted;
     },
     flush(): boolean {
-      depth = 0;
+      synchronized = false;
       scanned = 0;
       return emit(held.length);
     },

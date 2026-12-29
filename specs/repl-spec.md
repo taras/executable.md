@@ -5553,8 +5553,11 @@ final attempt exempt from validation: exhausting that budget releases the
 subscription without applying its timestamp and defers to the next frame,
 rather than presenting contradicted geometry or ending the command.
 
-Each connected UI numbers presentations locally and acknowledges only after the
-exact bytes have applied at matching dimensions. The root preserves this order:
+Each connected UI numbers presentations locally and acknowledges only after its
+raw frame bytes have been presented at matching dimensions. For the full-screen
+terminal, presentation wraps those bytes in the synchronized output markers
+described below; the markers are terminal output, not part of the attachment
+frame or its acknowledgement. The root preserves this order:
 frame subscription, tick, current size, commit/layout/render, presentation,
 then acknowledgement. Refused resize redraws without acknowledging unapplied
 geometry or accepting stale targets. Slow or failed connections release their
