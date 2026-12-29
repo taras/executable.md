@@ -605,11 +605,31 @@ export function useDriver(options: Launch) {
                   ? reading
                   : undefined;
               };
-              return yield* wait(
-                `Round pane containing ${JSON.stringify(command.text)}`,
-                read,
-                command.timeout ?? ACTION_TIMEOUT,
-              );
+              const timeout = command.timeout ?? ACTION_TIMEOUT;
+              const label = `Round pane containing ${JSON.stringify(command.text)}`;
+              return yield* race([
+                (function* () {
+                  while (true) {
+                    const found = yield* wait(label, read, timeout);
+                    // A completed paint may be followed by the state change the
+                    // action requested. Read the same complete pane after a tick.
+                    yield* sleep(25);
+                    const settled = read(lastFrame());
+                    if (
+                      settled &&
+                      found.heading === settled.heading &&
+                      found.body === settled.body &&
+                      found.bar === settled.bar
+                    ) {
+                      return settled;
+                    }
+                  }
+                })(),
+                (function* () {
+                  yield* sleep(timeout);
+                  throw new Error(`Timed out waiting for ${label}`);
+                })(),
+              ]);
             }
             case "read-composer": {
               const reading = lastFrame().readComposer();
