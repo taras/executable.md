@@ -222,6 +222,13 @@ interface Launched {
   /** Each channel's text so far. */
   output(): { readonly stdout: string; readonly stderr: string };
   /**
+   * What the handle itself says about the invocation right now.
+   *
+   * Read straight off the native handle, so a report can carry it with no
+   * subprocess standing between the row and its own failure.
+   */
+  state(): string;
+  /**
    * Wait up to `within` ms for this invocation to close, or answer nothing.
    *
    * The wait is on a handle's event, not on the launch, so a deadline that
@@ -233,10 +240,11 @@ interface Launched {
   /** Ask it to stop the way a keyboard does. */
   interrupt(): void;
   /**
-   * Force-stop a still-live invocation and say what that established.
+   * Force-stop a still-live invocation once, and say what that established.
    *
    * Bounded, and it never throws: a row calling this is already reporting
    * something, and a cleanup that threw would replace that report with its own.
+   * Calling it again answers with what the one attempt established.
    */
   stop(): Operation<string>;
 }
@@ -275,6 +283,8 @@ function* useLaunched(
   const fromStderr = new TextDecoder();
   const closed = withResolvers<Closed>();
   let settled: Closed | undefined;
+  /** What the one forced stop established, so a second caller sends nothing. */
+  let stopped: string | undefined;
   // Declared before the cleanup below and assigned after it: `yield* ensure` is
   // itself a suspension, so an invocation that existed before its release was
   // registered could be stranded by a halt landing in between.
@@ -299,31 +309,49 @@ function* useLaunched(
     onClose(null, null);
   };
 
-  function* stop(): Operation<string> {
-    const id = child?.pid;
+  /**
+   * Exit and close are different events, and the gap between them is this
+   * suite's whole subject: a process can be gone while output it handed on is
+   * still open. In that gap the machine may already have given its number to
+   * somebody else, so nothing is signalled by number. `ChildProcess.kill`
+   * delivers through the handle's own reference and answers `false` once that
+   * has gone, and `exitCode`/`signalCode` say the same thing before it is
+   * asked. One `SIGKILL` and no escalation, so the single-delivery limit on a
+   * handle never applies.
+   */
+  function* forceStop(): Operation<string> {
+    if (child === undefined) {
+      return "it never started";
+    }
     if (settled !== undefined) {
       return "it had already closed";
     }
-    if (id === undefined) {
-      return "it never started";
-    }
-    // `SIGKILL`, not `SIGTERM`. This runs when an invocation is already failing
+    // `SIGKILL`, not `SIGTERM`: this runs when an invocation is already failing
     // to finish, and the shutdown that is failing is the one a `SIGTERM` would
-    // be delivered to. Sent to this id alone rather than to its group, so
-    // nothing the document started is reachable from here.
-    let delivery: string;
-    try {
-      process.kill(id, "SIGKILL");
-      delivery = `SIGKILL delivered to ${id}`;
-    } catch (error) {
-      delivery = isNoSuchProcess(error)
-        ? `${id} had already gone`
-        : `SIGKILL to ${id} was refused: ${error instanceof Error ? error.message : String(error)}`;
-    }
+    // be delivered to.
+    const delivery =
+      child.exitCode === null && child.signalCode === null
+        ? child.kill("SIGKILL")
+          ? "SIGKILL delivered"
+          : "SIGKILL reached nothing"
+        : `it had already exited (code ${child.exitCode}, signal ${child.signalCode})`;
     const ended = yield* timebox(STOP_BOUND, () => closed.operation);
-    return ended.timeout
-      ? `${delivery}, and its output was still open ${STOP_BOUND}ms later`
-      : `${delivery}, and it closed`;
+    if (!ended.timeout) {
+      return `${delivery}, and it closed`;
+    }
+    // Something this row does not own still holds that output open. Whatever
+    // was going to be reported has already been taken, so the read handles go
+    // now rather than leaving the row attached to writers it cannot reach.
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+    return `${delivery}, and its output was still open ${STOP_BOUND}ms later`;
+  }
+
+  function* stop(): Operation<string> {
+    if (stopped === undefined) {
+      stopped = yield* forceStop();
+    }
+    return stopped;
   }
 
   yield* ensure(function* () {
@@ -334,7 +362,7 @@ function* useLaunched(
       // Only a row that is already failing reaches a live invocation here, so
       // the outcome is reported rather than thrown: the row's own error is the
       // one worth keeping, and a cleanup that threw would replace it.
-      if (settled === undefined) {
+      if (settled === undefined && stopped === undefined) {
         console.error(`stopping the invocation this row left running: ${yield* stop()}`);
       }
     } finally {
@@ -359,7 +387,8 @@ function* useLaunched(
   // A launch with no id is a launch that did not happen, and every id below is
   // this one. Refusing here keeps that out of the rows, where a placeholder
   // would be read back as a process and signalled as one.
-  const pid = child.pid;
+  const handle = child;
+  const pid = handle.pid;
   if (pid === undefined) {
     throw new Error(`the standalone executable reported no process id for ${args.join(" ")}`);
   }
@@ -369,6 +398,10 @@ function* useLaunched(
       stdout: out + fromStdout.decode(undefined, { stream: true }),
       stderr: err + fromStderr.decode(undefined, { stream: true }),
     }),
+    state: () =>
+      settled === undefined
+        ? `exit code ${handle.exitCode}, signal ${handle.signalCode}, output still open`
+        : `closed with code ${settled.code} and signal ${settled.signal}`,
     *settle(within) {
       if (settled !== undefined) {
         return settled;
@@ -377,20 +410,10 @@ function* useLaunched(
       return ended.timeout ? undefined : ended.value;
     },
     interrupt: () => {
-      process.kill(pid, "SIGINT");
+      handle.kill("SIGINT");
     },
     stop,
   };
-}
-
-/** Gone between the decision and the delivery is the outcome this asked for. */
-function isNoSuchProcess(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    Reflect.get(error, "code") === "ESRCH"
-  );
 }
 
 /** What one channel carried, delimited, for a failure that has to say what it saw. */
@@ -760,14 +783,16 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
    * `@effectionx/process` detaches a command into a process group of its own,
    * which the command's children in turn inherit, so the grandchild is as owned
    * as the command is. The invocation's boundary is the command's `close` — the
-   * command having exited *and* the output it was handed having ended — so an
-   * inherited stream a descendant still holds open is exactly what would stop an
-   * ordinary run from ever returning. It is the streams and not the descendants
-   * that the boundary is about: one that closes them and keeps running leaves
-   * the run free to return.
+   * command having exited *and* both the standard output and standard error it
+   * was handed having ended — so an inherited stream a descendant still holds
+   * open is exactly what would stop an ordinary run from ever returning. Exit
+   * and close are separate events and this is the gap between them. It is the
+   * streams and not the descendants that the boundary is about: one that closes
+   * them and keeps running leaves the run free to return.
    *
-   * That is the case here. The grandchild inherits the command's standard
-   * output, outlives the command by three seconds and writes while it does, so
+   * That is the case here. The grandchild inherits the command's standard output
+   * — that one stream is what it holds — outlives the command by three seconds
+   * and writes while it does, so
    * the line is in what `exec` reported the command produced — read between the
    * document's own delimiters, because the run forwards the same bytes to its
    * own output as they arrive and an undelimited match would be answered by
@@ -802,10 +827,14 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const launched = yield* useLaunched(binary, ["run", "settling.md", "--raw"], xmd);
     const closed = yield* launched.settle(TIMEOUT);
     if (closed === undefined) {
+      // Taken before anything else happens. Nothing on this path starts a
+      // process: a process table that failed would replace the deadline this
+      // row is reporting, and one that stalled would push the report past it.
+      // The handle already says everything a hang needs said.
+      const seen = `${launched.state()}. It had written:\n${delimited(launched.output())}`;
       throw new Error(
-        `the run did not finish within ${TIMEOUT}ms. Still running: ` +
-          `${JSON.stringify({ xmd: yield* stillRunning([launched.pid]) })}. ` +
-          `Stopping it: ${yield* launched.stop()}. It had written:\n${delimited(launched.output())}`,
+        `the run did not finish within ${TIMEOUT}ms (${seen}). ` +
+          `Stopping it: ${yield* launched.stop()}`,
       );
     }
     const output = launched.output();
@@ -886,13 +915,11 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     launched.interrupt();
     const closed = yield* launched.settle(CANCELLATION_BOUND);
     if (closed === undefined) {
+      // Taken first, and from the handle alone: see the ordinary row above.
+      const seen = `${launched.state()}. It had written:\n${delimited(launched.output())}`;
       throw new Error(
-        `the interrupted invocation never returned within ${CANCELLATION_BOUND}ms. Still running: ` +
-          `${JSON.stringify({
-            xmd: yield* stillRunning([launched.pid]),
-            command: yield* stillRunning([child, grandchild]),
-          })}. Stopping it: ${yield* launched.stop()}. ` +
-          `It had written:\n${delimited(launched.output())}`,
+        `the interrupted invocation never returned within ${CANCELLATION_BOUND}ms (${seen}). ` +
+          `Stopping it: ${yield* launched.stop()}`,
       );
     }
 
