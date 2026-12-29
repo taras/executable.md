@@ -143,6 +143,8 @@ import {
   DOCUMENT_WINDOW,
   documentControlled,
   DRAFT_WINDOW,
+  DRAWER_WINDOW,
+  ASKING_WINDOW,
   wheelDestination,
   createChatPreparationStore,
   ROUND_EDITOR_BODY,
@@ -3299,7 +3301,7 @@ function* drive(
      * Shift-Tab that reaches back for Pause arrive together, and the tree is
      * what answers the second of them.
      */
-    function* remount(): Operation<void> {
+    function* remount(): Operation<ReplAdmission> {
       const view = yield* inputView(state, yield* screen.size(), true);
       const ready = yield* prepareInput(view, yield* rendering());
       if (!ready.ok) {
@@ -3313,6 +3315,7 @@ function* drive(
         throw applied.error;
       }
       view.adoptTabBody?.();
+      return ready.value.admission;
     }
 
     function* shortcutDestination(view: ReplView, region: string) {
@@ -4604,7 +4607,31 @@ function* drive(
         // reduction alone, with nothing performed to report it. Enter in a
         // question's form moves focus the same way, and a password typed right
         // behind it must not land in the field it left.
-        yield* remount();
+        const admitted = yield* remount();
+        if (movesWithinQuestion(before, state)) {
+          const drawer = admitted.windows.get(DRAWER_WINDOW)?.from;
+          if (drawer !== undefined && state.route.drawers.at(-1)?.kind === "live-elicit") {
+            state = Object.freeze({
+              ...state,
+              form: Object.freeze({ ...state.form, offset: drawer }),
+            });
+          }
+          const asking = admitted.windows.get(ASKING_WINDOW)?.from;
+          if (
+            asking !== undefined &&
+            state.asking !== undefined &&
+            state.restore?.kind === "reveal" &&
+            state.restore.key.startsWith("asking:")
+          ) {
+            state = Object.freeze({
+              ...state,
+              asking: Object.freeze({
+                ...state.asking,
+                form: Object.freeze({ ...state.asking.form, offset: asking }),
+              }),
+            });
+          }
+        }
         claimed = false;
         if (tabs.length > 0 || movesWithinQuestion(before, state) || claimsFocus(before, state)) {
           focused = keyOfFocus(tree);
