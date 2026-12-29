@@ -778,7 +778,9 @@ test releases its return.
           <AssertEquals actual={scrolled.body.includes("◀ EXIT")} expected={false} />
           <Terminal.Click at={scrolled.control} />
           <Terminal.Resize columns={160} rows={36} />
-          <Terminal.WaitForText text="Taxable amount: $20.00" as="taxable" />
+          <Terminal.WaitForText text="Sessions" row={2} />
+          <Terminal.WaitForText text="Output ──" as="exitOutput" />
+          <Terminal.WaitForText text="Taxable amount: $20.00" column={exitOutput.column + 3} as="taxable" />
           <Terminal.Scroll at={taxable} delta={4} />
           <Repl.Panes.Round text="Local tax rate: 8%" as="exit" />
           <Terminal.WaitForText text="› DemoSalesTax" row={3} as="sales" />
