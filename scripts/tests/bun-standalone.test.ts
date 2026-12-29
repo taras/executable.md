@@ -408,6 +408,10 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       CODEX_PATH: codex,
       FAKE_CODEX_WRITERS: state,
       FAKE_CODEX_LAUNCH_LOG: join(state, "launch.jsonl"),
+      // What an inherited environment asks a Codex adapter for. An ordinary run
+      // is not the launch that selects it, and the host's own child-environment
+      // selection says so after this one, so the worker never reads it.
+      INITIAL_AGENT_MODE: "agent-full-access",
     };
 
     const asked = function* (name: string, text: string): Operation<ProcessResult> {
@@ -442,6 +446,17 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const count = (event: string): number => events.filter((entry) => entry.event === event).length;
     expect([count("thread/start"), count("turn/accepted")]).toEqual([1, 2]);
     expect(count("thread/resume")).toBeGreaterThan(0);
+
+    // Every turn ran under the carried adapter's ordinary preset, which is what
+    // the host selected — not the full access the environment above asked for.
+    expect(
+      events
+        .filter((entry) => entry.event === "turn/start")
+        .map((entry) => [entry.approvalPolicy, entry.sandbox]),
+    ).toEqual([
+      ["on-request", "workspaceWrite"],
+      ["on-request", "workspaceWrite"],
+    ]);
 
     // Every backend the worker started is one it asked the host CLI for, and
     // each ended through its own input rather than being left behind.
