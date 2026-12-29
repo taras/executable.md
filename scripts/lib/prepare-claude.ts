@@ -1,4 +1,4 @@
-import { action, ensure, scoped, until, useAbortSignal } from "effection";
+import { action, ensure, scoped, sleep, until, useAbortSignal } from "effection";
 import type { Operation } from "effection";
 import { exec } from "@effectionx/process";
 import { ensureDir, exists, readTextFile } from "@effectionx/fs";
@@ -96,13 +96,20 @@ export function* downloadClaudeInput(pin: {
   bytes: number;
 }): Operation<Uint8Array> {
   const signal = yield* useAbortSignal();
-  const response = yield* until(fetch(pin.url, { signal }));
-  if (!response.ok) {
-    throw new Error(`${pin.url}: HTTP ${response.status}`);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const response = yield* until(fetch(pin.url, { signal }));
+    if (response.status >= 500 && response.status <= 599 && attempt < 2) {
+      yield* sleep(100 * (attempt + 1));
+      continue;
+    }
+    if (!response.ok) {
+      throw new Error(`${pin.url}: HTTP ${response.status}`);
+    }
+    const bytes = new Uint8Array(yield* until(response.arrayBuffer()));
+    verifyInput(pin.url, bytes, pin);
+    return bytes;
   }
-  const bytes = new Uint8Array(yield* until(response.arrayBuffer()));
-  verifyInput(pin.url, bytes, pin);
-  return bytes;
+  throw new Error(`${pin.url}: download attempts exhausted`);
 }
 
 function verifyInput(
