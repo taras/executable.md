@@ -24,6 +24,7 @@ Each journey clicks Submit only after the draft shows the last line it typed. An
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="● Round 1  " />
+        <Terminal.WaitForText text="Round 1" row={2} />
 
         ```sh exec silent
         while [ ! -f at-root ]; do sleep 0.05; done
