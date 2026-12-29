@@ -397,6 +397,7 @@ export function runSubprocess(options: {
   readonly timeoutMs: number;
   readonly streamOutput?: boolean;
   readonly windowsConsole?: boolean;
+  readonly onClose?: (pid: number | undefined, startedMs: number, closedMs: number) => void;
   /** Stops the command's process group, as its timeout does. */
   readonly signal?: AbortSignal;
 }): Promise<SubprocessOutcome> {
@@ -474,6 +475,7 @@ export function runSubprocess(options: {
     });
     child.on("close", (status, signal) => {
       clearTimers();
+      options.onClose?.(child.pid, started, Date.now());
       resolvePromise({
         command: options.command,
         argv: options.argv,
@@ -1404,6 +1406,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           bin: string,
           binArgs: readonly string[],
           label: string,
+          onClose?: (pid: number | undefined, startedMs: number, closedMs: number) => void,
         ): Promise<SubprocessOutcome> =>
           runSubprocess({
             command: bin,
@@ -1411,6 +1414,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             cwd: elsewhereDir,
             env: binEnv,
             timeoutMs: 60_000,
+            onClose,
           }).then((res) => {
             if (res.timedOut) {
               const envNote = WINDOWS
@@ -1733,6 +1737,53 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           const concBinBRel = WINDOWS ? "dist/xmd-conc-b.exe" : "dist/xmd-conc-b";
           const concBinAPath = join(checkoutDir, concBinARel);
           const concBinBPath = join(checkoutDir, concBinBRel);
+          const phaseFiveChildren: string[] = [];
+          const recordClose =
+            (label: string) =>
+            (pid: number | undefined, startedMs: number, closedMs: number): void => {
+              phaseFiveChildren.push(
+                `${label} pid=${String(pid)} start=${startedMs} close=${closedMs}`,
+              );
+            };
+          const removeOutput = async (path: string): Promise<void> => {
+            try {
+              await rm(path, { force: true });
+            } catch (error) {
+              if (WINDOWS) {
+                console.error(`[f7:lock] removal failed for ${path}: ${why(error)}`);
+                for (const child of phaseFiveChildren) {
+                  console.error(`[f7:lock] ${child}`);
+                }
+                try {
+                  const query = await runSubprocess({
+                    command: "pwsh",
+                    argv: [
+                      "-NoProfile",
+                      "-NonInteractive",
+                      "-File",
+                      join(checkoutDir, "scripts/tests/windows-lock-owner.ps1"),
+                    ],
+                    cwd: checkoutDir,
+                    env: {
+                      ...Object.fromEntries(
+                        Object.entries(process.env).filter(
+                          (entry): entry is [string, string] => entry[1] !== undefined,
+                        ),
+                      ),
+                      XMD_LOCK_QUERY_PATH: path,
+                    },
+                    timeoutMs: 10_000,
+                  });
+                  console.error(
+                    `[f7:lock] Restart Manager ${query.timedOut ? "timed out" : query.status === 0 ? query.stdout.trim() : `query failed (exit=${String(query.status)}): ${query.stderr.trim() || query.stdout.trim()}`}`,
+                  );
+                } catch (queryError) {
+                  console.error(`[f7:lock] Restart Manager query failed: ${why(queryError)}`);
+                }
+              }
+              throw error;
+            }
+          };
           await cp(fullBinPath, concBinAPath);
           const oldBinSize = (await lstatOrNone(concBinAPath))?.size ?? 0;
 
@@ -1742,6 +1793,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           const launchTimedOffline = (
             bunArgv: readonly string[],
             timeoutMs: number,
+            label: string,
           ): Promise<{
             readonly startMs: number;
             readonly endMs: number;
@@ -1755,6 +1807,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               cwd: checkoutDir,
               env: wrapped.env,
               timeoutMs,
+              onClose: recordClose(label),
             }).then((outcome) => ({ startMs, endMs: Date.now(), outcome }));
           };
 
@@ -1795,10 +1848,12 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             launchTimedOffline(
               ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", concBinARel],
               5 * 60_000,
+              "build-a",
             ),
             launchTimedOffline(
               ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", concBinBRel],
               5 * 60_000,
+              "build-b",
             ),
           ]);
           readerActive = false;
@@ -1848,8 +1903,18 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             );
           }
           // Verify both concurrent binaries work and sentinels survived with zero leaked staging files.
-          const concVerA = await runBin(concBinAPath, ["--version"], "f7-ver-a");
-          const concVerB = await runBin(concBinBPath, ["--version"], "f7-ver-b");
+          const concVerA = await runBin(
+            concBinAPath,
+            ["--version"],
+            "f7-ver-a",
+            recordClose("smoke-a"),
+          );
+          const concVerB = await runBin(
+            concBinBPath,
+            ["--version"],
+            "f7-ver-b",
+            recordClose("smoke-b"),
+          );
           if (concVerA.status !== 0 || concVerB.status !== 0) {
             throw new Error("[f7:outputs] concurrent binary --version failed");
           }
@@ -1865,8 +1930,8 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
             throw new Error("[f7:sentinel] sibling staging sentinel was altered");
           }
           await rm(distSentinel, { force: true });
-          await rm(concBinAPath, { force: true });
-          await rm(concBinBPath, { force: true });
+          await removeOutput(concBinAPath);
+          await removeOutput(concBinBPath);
 
           const stateAfterSuccess = await takeStateSnapshot();
           const diffAfterSuccess: string[] = assertionsMod.compareBunCheckoutSnapshots(
@@ -1883,6 +1948,7 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
           const failedBuild = await launchTimedOffline(
             ["--no-install", "--no-env-file", "scripts/build-bun.ts", "--output", "dist/xmd"],
             30_000,
+            "expected-failure-build",
           );
           if (failedBuild.outcome.status === 0) {
             throw new Error("[f7:after-failure] invalid dist/xmd build unexpectedly succeeded");

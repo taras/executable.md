@@ -1,0 +1,57 @@
+name: Windows Bun output lock diagnostic 1964
+
+on:
+  push:
+    branches: [diagnostic/1964-windows-bun-lock-owner]
+
+jobs:
+  inputs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+      - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
+        with:
+          deno-version: v2.9.5
+      - run: deno task deps
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: standalone-bun-inputs
+          path: packages/*/generated
+          if-no-files-found: error
+      - shell: bash
+        run: bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-2.9.5 markdown+tty "$RUNNER_TEMP/bun-markdown-tty"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: bun-markdown-tty
+          path: ${{ runner.temp }}/bun-markdown-tty
+          if-no-files-found: error
+
+  windows-proof:
+    needs: [inputs]
+    runs-on: windows-2025
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
+        with:
+          deno-version: v2.9.5
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: standalone-bun-inputs
+          path: packages
+      - run: bun --no-install scripts/setup-bun-deps.ts
+      - run: bun scripts/record-bun-host.ts x86_64-pc-windows-msvc 1.5.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bun-markdown-tty
+          path: ${{ runner.temp }}/bun-transfer
+      - name: Run exact revision in the existing Windows proof driver
+        timeout-minutes: 35
+        shell: pwsh
+        run: |
+          $packet = Join-Path $env:RUNNER_TEMP 'bun-transfer'
+          bun --no-install --no-env-file scripts/test-bun-setup.ts --revision $env:GITHUB_SHA --target x86_64-pc-windows-msvc --from $packet
+          exit $LASTEXITCODE
