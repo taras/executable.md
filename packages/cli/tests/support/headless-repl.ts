@@ -36,6 +36,10 @@ import { physical, applied, presentation } from "../../src/headless/ui-schema.ts
 import type { Terminal } from "./mounted-repl.ts";
 import type { ReplScreenEvent } from "../../src/repl/screen.ts";
 
+const syncBegin = new TextEncoder().encode("\x1b[?2026h");
+const syncEnd = new TextEncoder().encode("\x1b[?2026l");
+const backgroundQuery = new TextEncoder().encode("\x1b]11;?\x1b\\");
+
 interface ObservedConnection {
   readonly execution: string;
   readonly inputs: { event: ReplScreenEvent; index: number; matched: boolean }[];
@@ -175,15 +179,25 @@ function* observeChildPasses() {
   function matching(terminal: Terminal): ObservedConnection | undefined {
     return connections.findLast((one) => {
       const last = terminal.presented.at(-1);
+      const bytes = one.frame?.bytes;
+      const queryAt = syncBegin.length + (bytes?.length ?? 0);
+      const hasQuery = last?.length === queryAt + backgroundQuery.length + syncEnd.length;
+      const emptyWrite = bytes?.length === 0 && last?.length === 0;
       return (
         !one.ended &&
         one.ready?.view.connected &&
         one.ready.generation === one.ready.view.generation &&
         one.frame !== undefined &&
+        bytes !== undefined &&
         one.acknowledged === one.frame.sequence &&
         last !== undefined &&
-        last.length === one.frame.bytes.length &&
-        one.frame.bytes.every((byte, index) => last[index] === byte)
+        (emptyWrite ||
+          (bytes.length > 0 &&
+            last.length === queryAt + (hasQuery ? backgroundQuery.length : 0) + syncEnd.length &&
+            syncBegin.every((byte, index) => last[index] === byte) &&
+            bytes.every((byte, index) => last[syncBegin.length + index] === byte) &&
+            (!hasQuery || backgroundQuery.every((byte, index) => last[queryAt + index] === byte)) &&
+            syncEnd.every((byte, index) => last[last.length - syncEnd.length + index] === byte)))
       );
     });
   }

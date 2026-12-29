@@ -375,7 +375,7 @@ Deno.test("driver reads the whole Round pane when a synchronized paint spans del
     assert.equal(closed.providerQuiescent, true);
   }));
 
-Deno.test("driver keeps a nested synchronized update inside its outer Round frame", () =>
+Deno.test("driver ends a synchronized update at the first end marker after repeated begin", () =>
   run(function* () {
     const frame = roundPaneFrame("Final note arrived");
     const nested = ["\u001b[?2026h", "\u001b[?2026l"];
@@ -386,7 +386,7 @@ Deno.test("driver keeps a nested synchronized update inside its outer Round fram
       delayMs: 100,
     });
     assert.equal(outcome.status, "pane");
-    assert.equal(outcome.pane.body, "Pickup call returned\nFinal note arrived");
+    assert.equal(outcome.pane.body, "Pickup call returned");
     assert.equal(ansi, frame.head.join("") + nested.join("") + frame.tail.join(""));
   }));
 

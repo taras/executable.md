@@ -801,6 +801,7 @@ test releases its return.
           <File path="frames.json"><Json value={{wide, narrow, timer, resumedTimer, deepest, scrolled, exit, returned, anchor, afterScroll}} /></File>
           <Terminal.WaitForText text="1 ✓" timeout="45s" />
           <Terminal.Resize columns={160} rows={64} />
+          <Terminal.WaitForText text="Receipt ready." />
           <Repl.Panes.Round text="Checkout receipt" as="completed" />
           <AssertEquals actual={completed.output.split("\n").map(line => line.trim()).filter(line => line && !/^─+$/.test(line))} expected={receiptLines} />
         </XMD.Repl>
