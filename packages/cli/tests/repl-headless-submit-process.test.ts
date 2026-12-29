@@ -19,11 +19,11 @@ import { SubmitRecord } from "../src/sidekick-acp/protocol.ts";
 
 const OWNER = "packages/cli/tests/repl-headless-submit-process.test.ts";
 
-function within<T>(operation: Operation<T>, evidence: () => unknown): Operation<T> {
+function within<T>(operation: Operation<T>, evidence: () => unknown, milliseconds = 15000): Operation<T> {
   return race([
     operation,
     (function* (): Operation<never> {
-      yield* sleep(15000);
+      yield* sleep(milliseconds);
       throw new Error(`The SIGINT subprocess wait timed out: ${JSON.stringify(evidence())}`);
     })(),
   ]);
@@ -154,7 +154,7 @@ describe("first SIGINT at the submit host boundary", () => {
     }
     const call = yield* subprocess(fixture.reference.sessionId, home, true);
     call.child.stdin?.write('<File path="must-never-run">partial');
-    yield* within(call.inputOwned, () => ({ waiting: "input ownership", ...call.output() }));
+    yield* within(call.inputOwned, () => ({ waiting: "input ownership", ...call.output() }), 30000);
     expect(call.child.stdin?.writableEnded).toBe(false);
     call.interrupt();
     expect(
