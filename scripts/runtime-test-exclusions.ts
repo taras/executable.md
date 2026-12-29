@@ -762,9 +762,9 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/1552",
   },
   {
-    path: "packages/cli/tests/repl-push.test.ts",
+    path: "packages/cli/tests/repl-push-lock.test.ts",
     reason:
-      "drives the production per-entry capability, which only Deno and the compiled binary select, and its rows publish to a real bare remote with real `git` children. That a runtime selecting no entry capability reports no Git provider for <Git.Push /> is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
+      "these publication cases enter managed Repository work held under the kernel-released exclusive advisory lock provided through the Deno runtime; Node and Bun cannot reach their publication assertions because they expose no equivalent lock",
     issue: DERIVED_SCOPE,
   },
   {
