@@ -1704,7 +1704,7 @@ describe("REPL Round editor within one input burst", () => {
     expect(draftOpen(after)).toBe(true);
     expect(draftShows(after, "Z")).toBe(false);
     expect(after.focuses("Submit")).toBe(false);
-    expect(after.shows("(none retained)")).toBe(true);
+    expect(openTab(after.rows, "Bindings")).toBe(true);
   });
 
   it("closes the editor, reopens it and takes the paste, all in one burst", function* () {
