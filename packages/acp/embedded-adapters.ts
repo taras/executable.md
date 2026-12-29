@@ -32,4 +32,5 @@ export type {
   EmbeddedAdapters,
   EmbeddedAdapterSnapshot,
 } from "./src/adapter-snapshots.ts";
+export { runClaudeBridge } from "./src/claude-bridge.ts";
 export { runCodexBridge } from "./src/codex-bridge.ts";

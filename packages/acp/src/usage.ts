@@ -102,6 +102,12 @@ interface SourceSemantics {
  * same way, so both views mean exactly what the carried release's do. It has no
  * released version of its own, which is why its key names the worker: a build
  * that changes what it counts changes this entry with it.
+ *
+ * XMD's own Claude worker accumulates the same two views from the same `result`
+ * frames the carried release reads — the turn's own counters in the response and
+ * in `quota.token_count`, and `result.modelUsage` differenced per model in
+ * `quota.model_usage` — so both views mean exactly what that release's do. Its
+ * key names the worker for the same reason.
  */
 const CODEX_LAST_REQUEST: SourceSemantics = Object.freeze<SourceSemantics>({
   response: { scope: "last-request", counter: "snapshot" },
@@ -114,18 +120,21 @@ const CODEX_LAST_REQUEST: SourceSemantics = Object.freeze<SourceSemantics>({
   ],
 });
 
+const CLAUDE_TURN_TOTAL: SourceSemantics = Object.freeze<SourceSemantics>({
+  response: { scope: "main-loop", counter: "turn-total" },
+  quotaTotal: { scope: "main-loop", counter: "turn-total" },
+  quotaModel: { scope: "broader-model-work", counter: "turn-total" },
+  outerPrompt: "partial",
+  limitations: [
+    UsageLimitation.claudeImputedZero,
+    UsageLimitation.claudeQuotaOverlapsResponse,
+    UsageLimitation.claudeSubagentInclusionUnverified,
+  ],
+});
+
 const SEMANTICS: Readonly<Record<string, SourceSemantics>> = Object.freeze({
-  "claude@0.70.0": {
-    response: { scope: "main-loop", counter: "turn-total" },
-    quotaTotal: { scope: "main-loop", counter: "turn-total" },
-    quotaModel: { scope: "broader-model-work", counter: "turn-total" },
-    outerPrompt: "partial",
-    limitations: [
-      UsageLimitation.claudeImputedZero,
-      UsageLimitation.claudeQuotaOverlapsResponse,
-      UsageLimitation.claudeSubagentInclusionUnverified,
-    ],
-  },
+  "claude@0.70.0": CLAUDE_TURN_TOTAL,
+  "claude@xmd-bridge": CLAUDE_TURN_TOTAL,
   "codex@1.8.0": CODEX_LAST_REQUEST,
   "codex@xmd-bridge": CODEX_LAST_REQUEST,
 });
