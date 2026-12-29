@@ -1278,7 +1278,10 @@ The required `standalone-bun` job is a `fail-fast: false` matrix of the release
 targets, each on its own native runner. It runs `bun-standalone.test.ts`,
 `bun-session-ownership.test.ts` and `bun-sidekick-sessions.test.ts` from
 `scripts/tests/` outside all three shard matrices. Sidekick drives POSIX
-terminals and signals and runs only on macOS and Linux. One row of
+terminals and signals and runs only on macOS and Linux. Two rows of
+`bun-standalone.test.ts` read process groups and process state to establish
+that an invocation settles the subprocesses it owns, so they run on every row
+but Windows. One row of
 `bun-standalone.test.ts` runs only on the Windows x64 row, because only that
 host can get it wrong: it installs Codex the way npm does, as a `.cmd` shim and
 the extensionless file beside it, in a directory on `PATH` holding a space and
