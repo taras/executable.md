@@ -2640,7 +2640,7 @@ describe("the verify tasks", () => {
 describe("Main Health install-step coverage", () => {
   const DEPS_COMMAND = "bash scripts/ci-prefetch.sh\ndeno task deps";
   const FILESYSTEM_INSTALL_COMMAND =
-    "deno install --entrypoint --frozen packages/runtime/tests/host-files.test.ts";
+    "bash scripts/ci-prefetch.sh\ndeno install --entrypoint --frozen packages/runtime/tests/host-files.test.ts";
 
   it("keeps the prefetch and dependency install in Main Health's install step", function* () {
     const parsed = yield* workflow();
