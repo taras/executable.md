@@ -59,6 +59,7 @@ import type { GitHubStore } from "../../git/tests/support/github.ts";
 
 import {
   allocate,
+  click,
   focusPtyDraft,
   leaveRepl,
   replOpened,
@@ -626,6 +627,12 @@ describe("watching one pull request's checks", () => {
       yield* sleep(500);
       yield* pty.type("\t\t\r");
       yield* settledEntry(pty, 1, "ok", 15_000);
+      // Output followed the watch while it ran and keeps that place once the
+      // Round settles, at the top of the rendered result. A click enters
+      // Output where only it shows the result, and End reads on to its end.
+      yield* showing(pty, '"outcome": "success"', 15_000);
+      yield* click(pty, '"outcome": "success"');
+      yield* pty.type("\x1b[F");
       yield* showing(pty, "Watch outcome: success", 15_000);
       yield* leaveRepl(pty);
     });

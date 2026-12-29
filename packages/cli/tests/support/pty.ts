@@ -470,7 +470,7 @@ function* focusing(pty: Pty, label: string, within: number): Operation<void> {
 }
 
 /** Press and release the pointer at the first cell showing this text. */
-function* click(pty: Pty, text: string): Operation<void> {
+export function* click(pty: Pty, text: string): Operation<void> {
   const screen = yield* pty.shows();
   const row = screen.findIndex((line) => line.includes(text));
   if (row === -1) {
