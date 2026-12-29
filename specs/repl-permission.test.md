@@ -181,7 +181,9 @@ the choices rather than on one, so a key already in flight decides nothing.
       </Let>
       <ReplBench.Type text={questionRound} />
       <ReplBench.WaitForText text="</AgentProvider>" />
+      <ReplBench.WaitForText text="New round draft" focused={true} />
       <ReplBench.Key key="Tab" />
+      <ReplBench.WaitForText text="Discard" focused={true} />
       <ReplBench.Key key="Tab" />
       <ReplBench.WaitForText text="Submit" focused={true} />
       <ReplBench.Key key="Enter" />
