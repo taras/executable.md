@@ -303,30 +303,30 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
         "",
       ].join("\n");
 
-    yield* ensureDir(join(xmd.directory, "packages/workflow"));
+    yield* ensureDir(join(xmd.directory, "packages/extension"));
     yield* ensureDir(join(xmd.directory, "vacant"));
     yield* writeTextFile(join(xmd.directory, "doc.md"), "root-result\n");
     yield* writeTextFile(
-      join(xmd.directory, "packages/workflow/package.json"),
+      join(xmd.directory, "packages/extension/package.json"),
       '{ "type": "module", "main": "./plugin.js" }\n',
     );
     yield* writeTextFile(
-      join(xmd.directory, "packages/workflow/plugin.js"),
-      announcingPlugin("workflow-directory"),
+      join(xmd.directory, "packages/extension/plugin.js"),
+      announcingPlugin("extension-directory"),
     );
     yield* writeTextFile(
-      join(xmd.directory, "packages/workflow.js"),
-      announcingPlugin("workflow-sibling"),
+      join(xmd.directory, "packages/extension.js"),
+      announcingPlugin("extension-sibling"),
     );
     yield* writeTextFile(join(xmd.directory, "vacant/notes.txt"), "no module here\n");
     yield* writeTextFile(join(xmd.directory, "vacant.js"), announcingPlugin("vacant-sibling"));
 
-    const loaded = yield* xmd.run(["--plugin=./packages/workflow", "run", "doc.md", "--raw"]);
+    const loaded = yield* xmd.run(["--plugin=./packages/extension", "run", "doc.md", "--raw"]);
     expect(loaded.code).toBe(0);
     expect(loaded.stdout.trim()).toBe("root-result");
-    expect(loaded.stderr).toContain("workflow-directory: loaded");
-    expect(loaded.stderr).toContain("workflow-directory: installed for run");
-    expect(loaded.stderr).not.toContain("workflow-sibling");
+    expect(loaded.stderr).toContain("extension-directory: loaded");
+    expect(loaded.stderr).toContain("extension-directory: installed for run");
+    expect(loaded.stderr).not.toContain("extension-sibling");
 
     const refused = yield* xmd.run(["--plugin=./vacant", "run", "doc.md", "--raw"]);
     expect(refused.code).toBe(1);
@@ -1019,7 +1019,7 @@ describe("native Bun dependencies", { sanitizeOps: false, sanitizeResources: fal
     expect(yield* exists(join(ROOT, "node_modules/.bun"))).toBe(true);
     const edges = workspaceEdges();
     expect(edges.map(({ from }) => from)).toContain("");
-    expect(edges.map(({ from }) => from)).toContain("packages/workflow");
+    expect(edges.map(({ from }) => from)).toContain("packages/cli");
     // Its own link, so an ancestor that could answer for it does not.
     const broken: string[] = [];
     for (const { from, name, to } of edges) {
@@ -1040,7 +1040,6 @@ describe("native Bun dependencies", { sanitizeOps: false, sanitizeResources: fal
       ["@executablemd/cli", ROOT, "packages/cli/src/bun.ts"],
       ["@executablemd/agent/api", ROOT, "packages/agent/api.ts"],
       ["@executablemd/agent/host", ROOT, "packages/agent/host.ts"],
-      ["@executablemd/workflow", ROOT, "packages/workflow/plugin.ts"],
       ["@executablemd/web", cli, "packages/web/mod.ts"],
     ]) {
       expect(yield* resolved(specifier, directory)).toBe(join(root, expected));

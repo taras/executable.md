@@ -403,8 +403,8 @@ function waitDocument(
         progress: [
           cli.command,
           ...cli.arguments.slice(0, -1),
-          join(ROOT, "examples/adversarial-implementation/progress-reader.node.ts"),
-          join(ROOT, "examples/adversarial-implementation/progress.md"),
+          join(ROOT, "packages/cli/tests/fixtures/supervision/progress-reader.node.ts"),
+          join(ROOT, "packages/cli/tests/fixtures/supervision/progress.md"),
         ],
         attachment: one.path,
         message: selected,
@@ -415,7 +415,7 @@ function waitDocument(
     );
     const launch = cliCommand([
       "run",
-      options.document ?? join(ROOT, "examples/adversarial-implementation/supervise.md"),
+      options.document ?? join(ROOT, "packages/cli/tests/fixtures/supervision/supervise.md"),
       "--props",
       JSON.stringify({ step: JSON.parse(yield* readTextFile(input)) }),
       "--raw",
@@ -4973,8 +4973,8 @@ describe("Passive workflow supervision", () => {
       [
         launch.command,
         ...launch.arguments.slice(0, -1),
-        join(ROOT, "examples/adversarial-implementation/progress-reader.node.ts"),
-        join(ROOT, "examples/adversarial-implementation/progress.md"),
+        join(ROOT, "packages/cli/tests/fixtures/supervision/progress-reader.node.ts"),
+        join(ROOT, "packages/cli/tests/fixtures/supervision/progress.md"),
         "1",
       ]
         .map(shellQuote)

@@ -20,7 +20,7 @@ import { symlink } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { until } from "effection";
 
-import { listTestFiles, MARKDOWN_SUITES } from "../lib/test-files.ts";
+import { listTestFiles } from "../lib/test-files.ts";
 
 const ROOT = new URL("../../", import.meta.url);
 const BENCH_TEST_DIRECTORIES = ["examples/repl-bench/tests/", "examples/xmd-profile/tests/"];
@@ -35,12 +35,7 @@ const DENO_TEST_FILE = /(?:^|\/)(?:test|.+[._]test)\.(?:js|mjs|ts|mts|jsx|tsx)$/
 const OUTSIDE_NAMES = new Set([".git", "node_modules", "npm", ".xmd-eval", "dist", "_fresh"]);
 
 /** Trees this repository owns but does not author. */
-const OUTSIDE_PATHS = new Set([
-  "scripts/tests/fixtures",
-  "packages/web/generated",
-  "packages/workflow/vendor",
-  "site/vendor",
-]);
+const OUTSIDE_PATHS = new Set(["scripts/tests/fixtures", "packages/web/generated", "site/vendor"]);
 
 function* entriesOf(directory: URL): Operation<WalkEntry[]> {
   const entries: WalkEntry[] = [];
@@ -158,29 +153,5 @@ describe("the Markdown suites", () => {
       symlink(fileURLToPath(new URL(inline, root)), fileURLToPath(new URL(props, root))),
     );
     expect(yield* listTestFiles(root)).toEqual([inline]);
-  });
-
-  it("are the admitted regular immediate children of the suite directory and nothing beneath it", function* () {
-    const base = yield* useTempDirectory("markdown-discovery-");
-    const root = pathToFileURL(`${base}/`);
-    const suites = new URL(MARKDOWN_SUITES, root);
-    yield* writeTextFile(new URL("deno.json", root), JSON.stringify({ workspace: [] }));
-    yield* ensureDir(new URL("nested/", suites));
-    yield* ensureDir(new URL("Directory.test.md/", suites));
-    for (const name of [
-      "Implementation.test.md",
-      "nested/Implementation.test.md",
-      "helper.md",
-      "Implementation.md",
-    ]) {
-      yield* writeTextFile(new URL(name, suites), "");
-    }
-    yield* ensureDir(new URL("examples/other/tests/", root));
-    yield* writeTextFile(new URL("examples/other/tests/Implementation.test.md", root), "");
-    yield* until(
-      symlink("Implementation.test.md", fileURLToPath(new URL("Linked.test.md", suites))),
-    );
-
-    expect(yield* listTestFiles(root)).toEqual([`${MARKDOWN_SUITES}Implementation.test.md`]);
   });
 });

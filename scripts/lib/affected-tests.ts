@@ -26,13 +26,7 @@ import ts from "typescript";
 import { COMPUTED, moduleSpecifiers } from "../../packages/test-support/host-boundary.ts";
 import { parseNameStatus, parsePorcelain } from "./changed-paths.ts";
 import { DOCUMENT_SUITES } from "./markdown-suites.ts";
-import {
-  isMarkdownSuite,
-  listMemberPatterns,
-  listTestFiles,
-  MARKDOWN_SUITES,
-  memberOf,
-} from "./test-files.ts";
+import { isMarkdownSuite, listMemberPatterns, listTestFiles, memberOf } from "./test-files.ts";
 import { exclusions } from "../runtime-test-exclusions.ts";
 
 /** What `--changed`, `--changed=REF` or `--related=PATH` asks for. */
@@ -83,18 +77,8 @@ function suiteInputs(suite: string, files: Set<string>): string[] {
   if (suite.startsWith(DOCUMENTS)) {
     return [BUN_CLI, `${posix.dirname(suite)}/`, `${DOCUMENTS}xmd.json`, `${DOCUMENTS}fixtures/`];
   }
-  if (DOCUMENT_SUITES.has(suite)) {
-    const name = suite.slice(0, -"test.md".length);
-    return [BUN_CLI, ...[...files].filter((file) => file.startsWith(name))];
-  }
-  return [
-    BUN_CLI,
-    "packages/cli/src/deno.ts",
-    "packages/cli/tests/fixtures/workflow-test-permissions.mjs",
-    "examples/adversarial-implementation/",
-    ".agents/",
-    "AGENTS.md",
-  ];
+  const name = suite.slice(0, -"test.md".length);
+  return [BUN_CLI, ...[...files].filter((file) => file.startsWith(name))];
 }
 
 const MODULE = /\.[cm]?[jt]sx?$/;
@@ -416,7 +400,7 @@ function isTestPath(path: string, patterns: string[]): boolean {
     const member = memberOf(path, patterns);
     return member !== undefined && path.startsWith(`${member}/tests/`) && path.endsWith(".test.ts");
   }
-  return DOCUMENT_SUITES.has(path) || `${posix.dirname(path)}/` === MARKDOWN_SUITES;
+  return DOCUMENT_SUITES.has(path);
 }
 
 /** Why a change to `path` can affect every test, when it can. */

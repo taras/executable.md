@@ -1,8 +1,8 @@
 /**
  * What XMD's lock owners need from the operating system, on this runtime.
  *
- * Git checkouts, Workflow executors, `xmd upgrade` and native agent sessions
- * run their production acquisition here against real processes of this runtime.
+ * Git checkouts, `xmd upgrade` and native agent sessions run their production
+ * acquisition here against real processes of this runtime.
  *
  * Under Bun the same rows then run against a Deno peer, because one lock file
  * has to exclude across the two. That block needs `deno` on PATH, as the
@@ -47,12 +47,6 @@ import {
   locking,
   useAdvisoryLock as useGitLock,
 } from "../../packages/git/src/deno/run-composition/advisory-lock.ts";
-import {
-  releaseAdvisoryLock,
-  takeAdvisoryLock,
-  useAdvisoryLock as useWorkflowLock,
-  useWaitingAdvisoryLock,
-} from "../../packages/workflow/src/deno/advisory-lock.ts";
 import {
   advisorySessionHost,
   advisorySessionIO,
@@ -205,13 +199,6 @@ const EVERY_OWNER: Owner[] = [
     },
   },
   {
-    name: "a Workflow executor",
-    lockFile: (dir) => join(dir, "run.lock"),
-    *claim(dir) {
-      return (yield* useWorkflowLock(this.lockFile(dir))) ? "held" : "refused";
-    },
-  },
-  {
     name: "xmd upgrade",
     lockFile: (dir) => `${join(dir, "xmd")}.upgrade-lock`,
     claim: claimInstallation,
@@ -307,57 +294,6 @@ function describeExclusion(peer: Runtime): void {
       expect(yield* attempt(peer, path)).toBe("held");
     });
   }
-
-  it(`shared holders admit a sharing ${peer} process and exclude an exclusive one`, function* () {
-    const path = join(yield* useTempDirectory("xmd-lock-"), "run.recovery.lock");
-    const connection = yield* takeAdvisoryLock(path, { exclusive: false });
-    let released = false;
-    yield* ensure(() => {
-      if (!released) {
-        releaseAdvisoryLock(connection);
-      }
-    });
-    const sharing = yield* usePeer(peer, PEER, [path, "shared"]);
-    expect(sharing.report).toBe("held");
-    expect(yield* attempt(peer, path)).toBe("refused");
-
-    const inspecting = withResolvers<void>();
-    let acquired = false;
-    yield* spawn(function* () {
-      yield* useWaitingAdvisoryLock(path);
-      acquired = true;
-      inspecting.resolve();
-      yield* suspend();
-    });
-    releaseAdvisoryLock(connection);
-    released = true;
-    // Several of the waiter's own attempts, all behind the remaining sharer.
-    yield* sleep(100);
-    expect(acquired).toBe(false);
-    yield* sharing.kill();
-    yield* inspecting.operation;
-    expect(yield* attempt(peer, path, "shared")).toBe("refused");
-  });
-
-  it(`a cancelled waiter behind a stopped ${peer} process leaves nothing locked`, function* () {
-    const path = join(yield* useTempDirectory("xmd-lock-"), "run.recovery.lock");
-    const holder = yield* usePeer(peer, PEER, [path, "exclusive"]);
-    yield* holder.suspend();
-    let acquired = false;
-    const waiter = yield* spawn(function* () {
-      yield* useWaitingAdvisoryLock(path);
-      acquired = true;
-      yield* suspend();
-    });
-    yield* sleep(100);
-    yield* waiter.halt();
-    expect(acquired).toBe(false);
-
-    holder.resume();
-    expect(yield* attempt(peer, path)).toBe("refused");
-    yield* holder.kill();
-    expect(yield* attempt(peer, path)).toBe("held");
-  });
 
   it(`a ${peer} holder's surviving child does not keep its lock`, function* () {
     const path = join(yield* useTempDirectory("xmd-lock-"), "checkout.lock");

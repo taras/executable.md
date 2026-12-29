@@ -8,9 +8,8 @@
  * initialization establishes. What that combination has to do is answer a
  * reopened entry from what it recorded, carry those answers to the entry after
  * it, and read the repository again when a new entry asks. The last row runs
- * the adversarial workflow's `<Ticket.Checkout>`, whose two reads run at the
- * same time, so a reopened entry must answer each from its own record whichever
- * read asks first.
+ * `<Ticket.Checkout>`, whose two reads run at the same time, so a reopened
+ * entry must answer each from its own record whichever read asks first.
  *
  * ## Why the counters are on the host
  *
@@ -576,9 +575,7 @@ describe("RGO5 — the secret gate still decides what reaches the journal", () =
   });
 });
 
-const WORKFLOW_COMPONENTS = fileURLToPath(
-  new URL("../../../examples/adversarial-implementation/components", import.meta.url),
-);
+const CHECKOUT_COMPONENTS = fileURLToPath(new URL("fixtures/checkout-components", import.meta.url));
 
 /**
  * Hold one changes read at the Git boundary until its sibling has answered, so
@@ -654,7 +651,7 @@ describe("RGO6 — concurrent checkout reads replay whichever answers first", ()
           yield* submitReplEntry({
             execution: created,
             source,
-            includes: [WORKFLOW_COMPONENTS],
+            includes: [CHECKOUT_COMPONENTS],
             installations: yield* replInstallations(),
             generated: ordinaryGeneratedSelection(),
           }),
@@ -678,7 +675,7 @@ describe("RGO6 — concurrent checkout reads replay whichever answers first", ()
         const session = opened(
           yield* openReplSession({
             execution: file,
-            includes: [WORKFLOW_COMPONENTS],
+            includes: [CHECKOUT_COMPONENTS],
             installations: yield* replInstallations(),
             generated: ordinaryGeneratedSelection(),
           }),

@@ -264,7 +264,6 @@ const LINTED = ["packages", "scripts"];
 const UNLINTED = [
   `${path.sep}npm${path.sep}`,
   path.join("scripts", "tests", "fixtures"),
-  path.join("packages", "workflow", "vendor", "cloudflare-computer-dofs"),
   `${path.sep}node_modules${path.sep}`,
 ];
 

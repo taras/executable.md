@@ -11688,14 +11688,14 @@ document, and for `xmd test` against a file or a directory.
 
 ```sh
 xmd run procedure.md
-xmd test workflows/adversarial-implementation
+xmd test workflows/review
 ```
 
 `--no-secret-detection` turns it off for the whole invocation:
 
 ```sh
 xmd run procedure.md --no-secret-detection
-xmd test workflows/adversarial-implementation --no-secret-detection
+xmd test workflows/review --no-secret-detection
 ```
 
 The option is a switch, and it is the only spelling that disables detection.

@@ -161,7 +161,7 @@ describe("a shard running real children", () => {
 
     const marker = new URL("slow.marker", root);
     if (!(yield* waitFor(marker))) {
-      const launch = oneFileCommand("deno", "tests/a-slow.test.ts", root, { compactReport: true });
+      const launch = oneFileCommand("deno", "tests/a-slow.test.ts", { compactReport: true });
       throw new Error(
         `child did not write expected startup marker ${fileURLToPath(marker)}\ncommand: ${launch.command} ${launch.arguments.join(" ")}\noutcome: ${JSON.stringify(outcome)}\nstdout:\n${seen.stdout}\nstderr:\n${seen.stderr}`,
       );
@@ -185,7 +185,14 @@ describe("a shard running real children", () => {
   });
 });
 
-const SUITES = "examples/adversarial-implementation/tests/";
+/**
+ * Registered Markdown suite paths, which is what the launcher admits. The
+ * scratch corpus writes its own documents at them, so what runs here is this
+ * file's source rather than the repository's.
+ */
+const HELD_SUITE = "packages/cli/tests/document-suites/inline/Inline.test.md";
+const LATER_SUITE = "packages/cli/tests/document-suites/props/Props.test.md";
+const SLOW_SUITE = "packages/cli/tests/document-suites/targets/Targets.test.md";
 
 /**
  * A corpus of Markdown suites, run through the real `xmd test` entrypoint with
@@ -194,9 +201,9 @@ const SUITES = "examples/adversarial-implementation/tests/";
  */
 function* suites(files: Record<string, string>): Operation<{ root: URL; journals: URL }> {
   const root = yield* workspace({});
-  yield* ensureDir(new URL(SUITES, root));
-  for (const [name, source] of Object.entries(files)) {
-    yield* writeTextFile(new URL(`${SUITES}${name}`, root), source);
+  for (const [path, source] of Object.entries(files)) {
+    yield* ensureDir(new URL(".", new URL(path, root)));
+    yield* writeTextFile(new URL(path, root), source);
   }
   const journals = new URL("journals/", pathToFileURL(`${yield* useTempDirectory("journals-")}/`));
   yield* TestRuns.set((launch) =>
@@ -253,13 +260,13 @@ function* collected(directory: URL): Operation<string[]> {
 describe("a shard running real Markdown suites", () => {
   it("shows the active suite live, saves its journal and keeps its failure first", function* () {
     const { root, journals } = yield* suites({
-      "Held.test.md": HELD_FAILURE,
-      "Later.test.md": MD_LATER,
+      [HELD_SUITE]: HELD_FAILURE,
+      [LATER_SUITE]: MD_LATER,
     });
     yield* writeTextFile(new URL("tests/z.test.ts", root), FAILING);
     const seen = yield* watching();
-    const held = `${SUITES}Held.test.md`;
-    const assigned = [held, `${SUITES}Later.test.md`, "tests/z.test.ts"];
+    const held = HELD_SUITE;
+    const assigned = [held, LATER_SUITE, "tests/z.test.ts"];
 
     let outcome: ShardOutcome | undefined;
     const shard = yield* spawn(function* () {
@@ -298,12 +305,10 @@ describe("a shard running real Markdown suites", () => {
   });
 
   it("halts the running suite's process group and starts no later file", function* () {
-    const { root } = yield* suites({ "Slow.test.md": MD_SLOW, "Later.test.md": MD_LATER });
+    const { root } = yield* suites({ [SLOW_SUITE]: MD_SLOW, [LATER_SUITE]: MD_LATER });
     yield* watching();
 
-    const shard = yield* spawn(() =>
-      runShardFiles("deno", [`${SUITES}Slow.test.md`, `${SUITES}Later.test.md`], root),
-    );
+    const shard = yield* spawn(() => runShardFiles("deno", [SLOW_SUITE, LATER_SUITE], root));
     if (!(yield* waitFor(new URL("slow.marker", root)))) {
       throw new Error("the slow suite never started its command");
     }

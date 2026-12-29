@@ -43,7 +43,6 @@
         "@executablemd/test-agent": "workspace:*",
         "@executablemd/test-support": "workspace:*",
         "@executablemd/testing": "workspace:*",
-        "@executablemd/workflow": "workspace:*",
         "@termless/core": "0.10.2",
         "@termless/xtermjs": "0.10.2",
         "@types/node": "^22.0.0",
@@ -239,32 +238,6 @@
         "remark-rehype": "11.1.2",
       },
     },
-    "packages/workflow": {
-      "name": "@executablemd/workflow",
-      "version": "0.16.0",
-      "dependencies": {
-        "@effectionx/context-api": "0.6.0",
-        "@effectionx/fs": "0.3.0",
-        "@executablemd/acp": "workspace:*",
-        "@executablemd/agent": "workspace:*",
-        "@executablemd/core": "workspace:*",
-        "@executablemd/durable-streams": "workspace:*",
-        "@executablemd/git": "workspace:*",
-        "@executablemd/runtime": "workspace:*",
-        "effection": "4.1.0",
-        "zod": "^4.3.6",
-      },
-      "devDependencies": {
-        "@effectionx/converge": "0.1.4",
-        "@effectionx/node": "0.2.5",
-        "@effectionx/process": "0.8.1",
-        "@effectionx/stream-helpers": "0.8.3",
-        "@effectionx/timebox": "0.4.3",
-        "@executablemd/cli": "workspace:*",
-        "@executablemd/test-support": "workspace:*",
-        "@executablemd/testing": "workspace:*",
-      },
-    },
   },
   "packages": {
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.15.0", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-mB6TH8bRutv8sIO6/nfUzPbTGU+8wYgrK/YCl77CZppBw+LJngYIWVqho5W5ZdkUc7gApjw973HrRIAwfu6Cbg=="],
@@ -416,8 +389,6 @@
     "@executablemd/testing": ["@executablemd/testing@workspace:packages/testing"],
 
     "@executablemd/web": ["@executablemd/web@workspace:packages/web"],
-
-    "@executablemd/workflow": ["@executablemd/workflow@workspace:packages/workflow"],
 
     "@harperfast/extended-iterable": ["@harperfast/extended-iterable@1.0.3", "", {}, "sha512-sSAYhQca3rDWtQUHSAPeO7axFIUJOI6hn1gjRC5APVE1a90tuyT8f5WIgRsFhhWA7htNkju2veB9eWL6YHi/Lw=="],
 

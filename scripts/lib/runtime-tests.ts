@@ -21,22 +21,13 @@ import { createContext } from "effection";
 import { exec, Stdio } from "@effectionx/process";
 import { exists, readTextFile } from "@effectionx/fs";
 import { timebox } from "@effectionx/timebox";
-import { launchEnvironment, shellQuote } from "@executablemd/test-support/launch";
+import { launchEnvironment } from "@executablemd/test-support/launch";
 import { readlink } from "node:fs/promises";
-import { posix } from "node:path";
-import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { DOCUMENT_SUITES } from "./markdown-suites.ts";
 import type { Selector } from "./affected-tests.ts";
-import {
-  applicableTestFiles,
-  isManualOnlyTestFile,
-  isMarkdownSuite,
-  listTestFiles,
-  MANUAL_ONLY_TEST_ARTIFACT,
-  MANUAL_ONLY_TEST_PREFIX,
-} from "./test-files.ts";
+import { applicableTestFiles, isMarkdownSuite, listTestFiles } from "./test-files.ts";
 import { testShard } from "./test-shards.ts";
 import type { Shard } from "./test-shards.ts";
 import { parseTestWeights, weightsFile } from "./test-weights.ts";
@@ -103,94 +94,32 @@ function cliEntry(runtime: Runtime): string[] {
   return ["bun", checkoutPath("packages/cli/src/bun.ts")];
 }
 
-/** The suites whose roles are the production ones rather than the general fixture components. */
-const PRODUCTION_SUITES = new Set([
-  "Preparation",
-  "ProductionRole",
-  "ProductionRoleInstructions",
-  "ProductionRoleResponse",
-  "ProductionRoleSonnet",
-  "Submission",
-]);
-
 /**
- * Each suite's whole-launch deadline, in milliseconds. Implementation and the
- * grouped ProductionRole and Workflow suites have none.
+ * `xmd test <file>` under `runtime`, for one of the registered document suites.
+ *
+ * A Markdown suite is always a registered document, so a path discovery did not
+ * register has no launch and is refused here rather than started with a profile
+ * nobody chose for it.
  */
-export const MARKDOWN_DEADLINES: Record<string, number> = {
-  ArtifactReturn: 120_000,
-  ArtifactReturnRecovery: 120_000,
-  DecisionResolution: 300_000,
-  Delivery: 300_000,
-  DeliveryProgressCompletion: 120_000,
-  DeliverySummaryRepair: 120_000,
-  Friction: 180_000,
-  LaunchPolicy: 120_000,
-  LaunchPolicyHold: 120_000,
-  Preparation: 420_000,
-  Submission: 120_000,
-};
-
-function suiteName(file: string): string {
-  return file.replace(/^.*\//, "").replace(/\.test\.md$/, "");
-}
-
-/** Where the artifact-return suites keep their storage evidence, when the caller asks. */
-function retainedEvidence(suite: string): Record<string, string> {
-  const evidence = process.env.XMD_ARTIFACT_RETURN_EVIDENCE;
-  return suite.startsWith("ArtifactReturn") && evidence !== undefined
-    ? { XMD_ARTIFACT_RETURN_EVIDENCE: evidence }
-    : {};
-}
-
-/**
- * `xmd test <file>` under `runtime`. The adversarial suites also receive
- * their fixture plugin and absolute component directories.
- */
-function markdownCommand(
-  runtime: Runtime,
-  file: string,
-  root: URL,
-  options: TestLaunchOptions,
-): Launch {
+function markdownCommand(runtime: Runtime, file: string, options: TestLaunchOptions): Launch {
+  const document = DOCUMENT_SUITES.get(file);
+  if (document === undefined) {
+    throw new Error(`${file} is not a registered Markdown suite`);
+  }
   const [command, ...entry] = cliEntry(runtime);
   const args = [...entry, "test", file];
   if (options.compactReport) {
     args.push("--reporter=failures");
   }
-  const document = DOCUMENT_SUITES.get(file);
-  if (document !== undefined) {
-    return {
-      command,
-      arguments: [
-        ...args,
-        ...(runtime === "deno" && document.worker
-          ? ["--plugin", checkoutPath("packages/cli/tests/fixtures/prepared-test-worker.mjs")]
-          : []),
-      ],
-      env: launchEnvironment(),
-    };
-  }
-  const suite = suiteName(file);
-  const example = (path: string) =>
-    fileURLToPath(new URL(`examples/adversarial-implementation/${path}`, root));
-  const fixture = (subcommand: string[]) => [...denoCli(), ...subcommand].map(shellQuote).join(" ");
   return {
     command,
     arguments: [
       ...args,
-      "--plugin",
-      checkoutPath("packages/cli/tests/fixtures/workflow-test-permissions.mjs"),
-      "--include",
-      example(PRODUCTION_SUITES.has(suite) ? "tests/production-components" : "tests/components"),
-      "--include",
-      example("components"),
+      ...(runtime === "deno" && document.worker
+        ? ["--plugin", checkoutPath("packages/cli/tests/fixtures/prepared-test-worker.mjs")]
+        : []),
     ],
-    env: launchEnvironment({
-      XMD_EXAMPLE_COMMAND: fixture(["run", "--allow-absolute"]),
-      XMD_EXAMPLE_TEST_COMMAND: fixture(["test"]),
-      ...retainedEvidence(suite),
-    }),
+    env: launchEnvironment(),
   };
 }
 
@@ -227,11 +156,10 @@ interface TestLaunchOptions {
 export function oneFileCommand(
   runtime: Runtime,
   file: string,
-  root: URL = CHECKOUT,
   options: TestLaunchOptions = {},
 ): Launch {
   if (isMarkdownSuite(file)) {
-    return markdownCommand(runtime, file, root, options);
+    return markdownCommand(runtime, file, options);
   }
   const runner = RUNNERS[runtime];
   return {
@@ -310,16 +238,13 @@ export function* runOneFile(
   options: TestLaunchOptions = {},
 ): Operation<number> {
   const run = yield* TestRuns.expect();
-  const launch = { ...oneFileCommand(runtime, file, root, options), cwd: fileURLToPath(root) };
+  const launch = { ...oneFileCommand(runtime, file, options), cwd: fileURLToPath(root) };
   if (!isMarkdownSuite(file)) {
     return yield* run(launch);
   }
   const before = yield* preparedLink(root);
   const document = DOCUMENT_SUITES.get(file);
-  const deadline =
-    document === undefined
-      ? MARKDOWN_DEADLINES[suiteName(file)]
-      : (document.deadline ?? (runtime === "bun" ? BUN_TEST_TIMEOUT_MS : undefined));
+  const deadline = document?.deadline ?? (runtime === "bun" ? BUN_TEST_TIMEOUT_MS : undefined);
   const launchSuite = () => run(launch);
   const status =
     deadline === undefined
@@ -469,28 +394,19 @@ const DENO_TEST_SEPARATE_VALUE_FLAGS = new Set([
 // In a short option group, -c and -L take a separate value only at the end.
 const DENO_TEST_SHORT_SEPARATE_VALUE = /^-[AEhINPqRrSuVvW]*[cL]$/;
 
-function denoManualOnlyIgnore(paths: string[] = []): string {
-  return `--ignore=**/${MANUAL_ONLY_TEST_PREFIX}**,!**/${MANUAL_ONLY_TEST_ARTIFACT}${paths.map((path) => `,!**/${path}`).join("")}`;
-}
-
-function normalizedRepositoryPath(path: string): string {
-  const normalized = posix.normalize(path.replaceAll("\\", "/"));
-  return normalized.startsWith("./") ? normalized.slice(2) : normalized;
-}
-
 /**
- * `deno task test`. With no arguments it runs discovered native tests except
- * manual-only Workflow files, followed by every applicable Markdown suite.
- * Deno's affected selectors keep their native meaning within that selection.
- * An applicable Markdown suite is selected by naming its path, beside any
- * native test paths, with no Deno options or test arguments.
+ * `deno task test`. With no arguments it runs every discovered native test,
+ * followed by every applicable Markdown suite. Deno's affected selectors keep
+ * their native meaning within that selection. An applicable Markdown suite is
+ * selected by naming its path, beside any native test paths, with no Deno
+ * options or test arguments.
  */
 export function* localDenoTests(args: string[], root: URL): Operation<number> {
   const run = yield* TestRuns.expect();
-  const native = (selected: string[], manualOnlyPaths: string[] = []) =>
+  const native = (selected: string[]) =>
     run({
       command: RUNNERS.deno.command,
-      arguments: [...RUNNERS.deno.prefix, denoManualOnlyIgnore(manualOnlyPaths), ...selected],
+      arguments: [...RUNNERS.deno.prefix, ...selected],
       cwd: fileURLToPath(root),
     });
 
@@ -501,7 +417,6 @@ export function* localDenoTests(args: string[], root: URL): Operation<number> {
     }
     return status;
   }
-  const explicitManualOnlyNativePaths = new Set<string>();
   const candidates: string[] = [];
   const flags: string[] = [];
   for (let index = 0; index < args.length; index++) {
@@ -519,27 +434,18 @@ export function* localDenoTests(args: string[], root: URL): Operation<number> {
       ) {
         index++;
       }
-    } else if (arg.endsWith(".test.ts")) {
-      const path = normalizedRepositoryPath(arg);
-      if (isManualOnlyTestFile(path)) {
-        explicitManualOnlyNativePaths.add(path);
-      }
     } else if (isMarkdownSuite(arg)) {
       candidates.push(arg);
     }
   }
-  const manualOnlyPaths =
-    explicitManualOnlyNativePaths.size === 0
-      ? []
-      : (yield* listTestFiles(root)).filter((path) => explicitManualOnlyNativePaths.has(path));
   if (candidates.length === 0) {
-    return yield* native(args, manualOnlyPaths);
+    return yield* native(args);
   }
 
   const suites = new Set((yield* applicableTestFiles("deno", root)).filter(isMarkdownSuite));
   const markdown = candidates.filter((path) => suites.has(path.replace(/^\.\//, "")));
   if (markdown.length === 0) {
-    return yield* native(args, manualOnlyPaths);
+    return yield* native(args);
   }
 
   if (flags.length > 0) {
@@ -550,7 +456,7 @@ export function* localDenoTests(args: string[], root: URL): Operation<number> {
   }
   const selected = new Set(markdown);
   const nativePaths = args.filter((arg) => !selected.has(arg));
-  let status = nativePaths.length === 0 ? 0 : yield* native(nativePaths, manualOnlyPaths);
+  let status = nativePaths.length === 0 ? 0 : yield* native(nativePaths);
   for (const path of markdown) {
     status = firstFailure(status, yield* runOneFile("deno", path.replace(/^\.\//, ""), root));
   }

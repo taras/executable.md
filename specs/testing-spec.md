@@ -853,11 +853,8 @@ The existing checks cover the remaining source, site, and tests.
 The native Bun setup proof runs lint and both type projects before building,
 in the same offline environment.
 
-Run `bun --no-install --no-env-file scripts/verify-cloudflare-dofs.ts` to
-regenerate the vendored Cloudflare DOFS output in scratch with locked
-TypeScript and compare it with the recorded bytes. The ACPX vendor suite
-inspects Bun's bundle metadata for the standalone entry and requires the
-patched runtime, with no published ACPX import.
+The ACPX vendor suite inspects Bun's bundle metadata for the standalone entry
+and requires the patched runtime, with no published ACPX import.
 
 ### Verify a commit from a clean Bun checkout
 
@@ -935,9 +932,7 @@ repository-relative POSIX paths for every `*.test.ts` beneath `tests/` in each
 root workspace member plus `scripts/tests/`, and the Markdown suites, and
 nothing else. Walking those concrete directories rather than the repository
 root is what keeps nested worktrees, the site, and the deliberately malformed
-fixtures out without naming any of them. During the freeze, automatic corpus
-selection skips `packages/workflow/tests/`; explicit named paths still select
-applicable Workflow tests.
+fixtures out without naming any of them.
 
 The TypeScript paths and the dedicated bench directories
 `examples/repl-bench/tests/` and `examples/xmd-profile/tests/` together cover
@@ -945,9 +940,7 @@ the files Deno's own test-file pattern finds in the repository. A test file
 outside both would run under no runtime at all, so a regression test checks
 that the sharded corpus and the bench directories form a partition.
 
-A Markdown suite is a regular `*.test.md` file directly inside
-`examples/adversarial-implementation/tests/`, or a regular file at one of
-these registered paths:
+A Markdown suite is a regular file at one of these registered paths:
 
 - `packages/cli/tests/document-suites/evaluate/Evaluate.test.md`
 - `packages/cli/tests/document-suites/file-copy/FileCopy.test.md`
@@ -965,9 +958,9 @@ The REPL Bench journeys are a separate corpus with its own discovery:
 `examples/repl-bench/journeys` with its default pattern. No runtime corpus
 includes them. The [`repl-bench` job](#ci-topology) runs them.
 
-Discovery skips symlinks and directories. Adversarial discovery does not
-descend. The individually registered paths admit only the listed documents,
-so helpers and intentionally failing fixtures stay outside the corpus.
+Discovery skips symlinks and directories. The registered paths admit only the
+listed documents, so helpers and intentionally failing fixtures stay outside
+the corpus.
 
 ### Applicable corpus
 
@@ -975,12 +968,6 @@ so helpers and intentionally failing fixtures stay outside the corpus.
 `scripts/runtime-test-exclusions.ts` records for that runtime, in the same
 sorted order. Every supported runtime has its own explicit list, even when
 that list is empty.
-
-Deno, Node and Bun each include `packages/workflow/tests/xmd-artifact.test.ts`
-exactly once, including during the freeze. This is the spec-required portable
-sealed XMD artifact test. It exercises the [sealed XMD
-artifact](../packages/workflow/xmd-artifact-spec.md#5-container-and-compatibility)
-on real SQLite files. The Workflow run host still requires Deno.
 
 A runtime exclusion is recorded only through that manifest, and each entry
 carries a reason and an issue. The manifest is validated structurally; it cannot
@@ -1153,43 +1140,15 @@ ends the scoped launch and reports the output captured before teardown.
 Under Deno, Syntax and Verbose subprocesses use manual module resolution,
 cached dependencies only, and a frozen lockfile.
 
-The adversarial suites append the following arguments to the source entrypoint:
-`test <file> --plugin packages/cli/tests/fixtures/workflow-test-permissions.mjs
---include <root>/examples/adversarial-implementation/tests/components --include
-<root>/examples/adversarial-implementation/components`, with the include paths
-absolute so that a nested `<Dir>` cannot change where components are found.
-`Preparation`, `ProductionRole`, `ProductionRoleInstructions`,
-`ProductionRoleResponse`, `ProductionRoleSonnet` and `Submission` include
-`tests/production-components` in place of `tests/components`. The child's
-environment also receives `XMD_EXAMPLE_COMMAND` and `XMD_EXAMPLE_TEST_COMMAND`.
-Each is the prepared Deno CLI above followed by `run --allow-absolute` or
-`test`, respectively, as quoted shell words. Fixture documents
-run their real workflow through those commands under every outer runtime,
-because the run profile they exercise is the Deno host's. The artifact-return
-suites also receive `XMD_ARTIFACT_RETURN_EVIDENCE` when it is set. The fixture
-plugin adds `--node-modules-dir=manual --cached-only --frozen` when the Deno
-source host relaunches itself as a TestAgent worker, including workers for
-isolated run-profile children.
+A Markdown path the registration does not name has no launch: the one-file
+command refuses it rather than starting it with a profile nobody chose for it.
 
-`Implementation` and the grouped adversarial families have no whole-launch
-deadline. `ProductionRole` is split into `ProductionRole`,
-`ProductionRoleResponse` and
-`ProductionRoleInstructions`; `Workflow` is split into `Workflow`,
-`WorkflowFoundation`, `WorkflowResponse` and `WorkflowRepair`. Each file
-retains complete Test blocks and its own setup, while discovery runs every
-file once. The grouped ProductionRole and Workflow families, including
-`ProductionRoleSonnet`, have no whole-launch deadline. Each authored Test
-deadline and the default per-test timeout remains effective. The other
-adversarial suites run under whole-launch deadlines: `Preparation` has 420
-seconds, `Friction` has 180, `DecisionResolution` and `Delivery` have 300, and
-the remaining capped suites have 120. The launch-policy tests are split between
-`LaunchPolicy` and `LaunchPolicyHold`. Each file has its own setup and a
-120-second whole-launch deadline under Deno, Node and Bun. A suite that
-reaches it is stopped and its cleanup joined, its path and deadline are
-reported, and it fails with status 1. The files after it still run.
 `SessionConfiguration` has a 120-second whole-launch deadline under each
 runtime. Other individually registered suites have a 300-second whole-launch
-deadline under Bun and use their authored test deadlines under Deno and Node.
+deadline under Bun and use their authored test deadlines under Deno and Node. A
+suite that reaches its deadline is stopped and its cleanup joined, its path and
+deadline are reported, and it fails with status 1. The files after it still run.
+Each authored Test deadline and the default per-test timeout remains effective.
 
 The same operation reads the prepared `node_modules/effection` link before and
 after a Markdown suite. A link that changed or disappeared fails the file with
@@ -1209,29 +1168,18 @@ of the file it is running, releases that file's scratch state and starts no
 later file.
 
 `deno task test` is the local Deno suite. With no arguments it runs native
-discovery with a Workflow exclusion, then each applicable Markdown suite
-through its one-file command. This retains Deno's local coverage of active
-tests outside the CI corpus. During the Workflow freeze, the native test
-command ignores `packages/workflow/tests/` except for the portable
-`xmd-artifact.test.ts` suite and individually named manual-only test paths. The
-ignore and exceptions use Deno's recursive glob form, and the same generated
-ignore precedes `--changed`, `--related`, and other native arguments, preserving
-Deno's native discovery and selector behavior. Naming one frozen Workflow test
-does not expose its siblings. Only pre-separator positional paths add an
-exception; paths after `--` are test arguments. Native
-Markdown doctests outside
-the applicable corpus and other focused paths keep their Deno meaning. Select
-an applicable Markdown suite by its
+discovery, then each applicable Markdown suite through its one-file command.
+This retains Deno's local coverage of active tests outside the CI corpus.
+Native arguments reach `deno test` unchanged, so `--changed`, `--related` and
+other options keep Deno's native discovery and selector behavior, and native
+Markdown doctests outside the applicable corpus and other focused paths keep
+their Deno meaning. Select an applicable Markdown suite by its
 repository-relative path, optionally prefixed with `./`. That selection may
-include native test paths and must contain only paths. Each portion runs only
+include native test paths and must contain only paths. A Markdown path the
+registration does not name stays a native argument. Each portion runs only
 when it is nonempty, and the first failure is the status. `pnpm test:node` and
 `bun run test:bun` are the `runtime-tests.ts` run of their runtime. Alone they run
 its whole corpus, and `bun run test:bun <test file>...` runs the named files.
-For example, `deno task test
-packages/workflow/tests/workflow-definition.test.ts` explicitly selects a
-manual-only Workflow test, while `deno task test
-packages/workflow/tests/xmd-artifact.test.ts` selects the artifact suite that
-also runs automatically.
 
 ### Affected tests
 
@@ -1265,9 +1213,6 @@ workspace packages. It adds these relations, which an import does not show:
   Markdown suite.
 - For a CLI document suite, the files in its directory and the shared `xmd.json`
   and `fixtures/`. For another registered suite, the files that share its name.
-- For an adversarial suite, everything in `examples/adversarial-implementation/`
-  except the other suites, its permissions plugin, the Deno CLI its fixtures run,
-  `AGENTS.md` and `.agents/`.
 
 The selection widens where that graph could miss a test:
 

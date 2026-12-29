@@ -3,7 +3,7 @@ props:
   package:
     type: string
     pattern: "^packages/[a-z0-9][a-z0-9._-]*$"
-    description: Workspace package to reserve on npm, e.g. packages/workflow
+    description: Workspace package to reserve on npm, e.g. packages/testing
 ---
 
 # executable.md
@@ -62,9 +62,6 @@ Locate the package that owns the behavior you are about to change:
   runtimes share.
 - `packages/acp/` and `packages/web/` — the coding agent bridge and the web
   form host.
-- `packages/workflow/` — a Plugin that keeps a document's run so it can stop and
-  resume. `xmd` does not include it. Load it with
-  `xmd --plugin=@executablemd/workflow`.
 - `scripts/` — this repository's own tooling: setup, builds, release targets,
   and the checks CI runs.
 - `specs/` — the specification each package is held to.
@@ -249,13 +246,13 @@ describes what happens next.
 documents. Name an affected suite's path instead, beside any TypeScript paths:
 
 ```bash
-deno task test examples/adversarial-implementation/tests/Implementation.test.md
+deno task test packages/cli/tests/document-suites/props/Props.test.md
 ```
 
 Call `xmd test` directly to choose the reporter for a Markdown test.
 
 ```bash
-deno task xmd test examples/adversarial-implementation/tests/Implementation.test.md --reporter=failures
+deno task xmd test packages/cli/tests/document-suites/props/Props.test.md --reporter=failures
 ```
 
 [Choose a test reporter](specs/testing-spec.md#choose-a-reporter).

@@ -33,9 +33,7 @@ const WORKFLOWS = ".github/workflows/";
 const DOCUMENTS = `${CLI}tests/document-suites/`;
 const PROPS = `${DOCUMENTS}props/Props.test.md`;
 const SYNTAX = `${DOCUMENTS}syntax/Syntax.test.md`;
-const DELIVERY = "examples/adversarial-implementation/tests/Delivery.test.md";
-const FRICTION = "examples/adversarial-implementation/tests/Friction.test.md";
-const SUITES = [DELIVERY, FRICTION, PROPS, SYNTAX];
+const SUITES = [PROPS, SYNTAX];
 const EXCLUDED = exclusions.bun[0].path;
 
 const FILES: Record<string, string> = {
@@ -96,9 +94,6 @@ const FILES: Record<string, string> = {
   [`${DOCUMENTS}props/hello.md`]: "hello\n",
   [SYNTAX]: "syntax\n",
   [`${DOCUMENTS}xmd.json`]: "{}\n",
-  [DELIVERY]: "delivery\n",
-  [FRICTION]: "friction\n",
-  "examples/adversarial-implementation/components/Role.md": "role\n",
 };
 
 const BETA = Object.keys(FILES).filter((file) => file.startsWith(T) && file.endsWith(".test.ts"));
@@ -201,10 +196,8 @@ describe("the tests one path reaches", () => {
     const { root } = yield* useRepository();
     yield* expectReached(root, {
       [PROPS]: [PROPS],
-      [FRICTION]: [FRICTION],
       [`${DOCUMENTS}props/hello.md`]: [PROPS],
       [`${DOCUMENTS}xmd.json`]: [PROPS, SYNTAX],
-      "examples/adversarial-implementation/components/Role.md": [DELIVERY, FRICTION],
       [`${CLI}src/cli.ts`]: [...SUITES, `${CLI}tests/launched.test.ts`].sort(),
     });
   });
