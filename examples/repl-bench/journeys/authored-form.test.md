@@ -180,10 +180,12 @@
     <Terminal.WaitForText text="Depot  Required" present={false} />
 
     {/* Enter reaches fields the pane is not showing yet */}
-    <Each in={["4","seven","9","2","1","3"]} let="count">
-      <Terminal.WaitForText text="▎" focused={true} />
-      <Terminal.Type text={count} />
-      <Terminal.WaitForText text={"▎ " + count} focused={true} />
+    <Terminal.WaitForText text="Harbour  Required" as="first" />
+    <Terminal.WaitForText text="▎" at={{row:first.row + 1,column:first.column}} focused={true} />
+    <Each in={[["Harbour","4"],["Station","seven"],["Market","9"],["Mill","2"],["Quarry","1"],["Depot","3"]]} let="field">
+      <Terminal.Type text={field[1]} />
+      <Terminal.WaitForText text={"▎ " + field[1]} focused={true} as="line" />
+      <Terminal.WaitForText text={field[0] + "  Required"} at={{row:line.row - 1,column:line.column}} />
       <Terminal.Key key="Enter" />
     </Each>
     <Terminal.WaitForText text="Submit to Round 1" focused={true} />
