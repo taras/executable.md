@@ -32,7 +32,7 @@
 
 import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { runCli, shellQuote } from "@executablemd/test-support/launch";
+import { cliCommand, runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { cp, readdir, readFile, realpath, stat, symlink } from "node:fs/promises";
 import { delimiter, isAbsolute, join, relative } from "node:path";
@@ -1314,6 +1314,188 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       alive.kill("SIGKILL");
     },
   );
+
+  /**
+   * One diagnostic conversation, on a host that runs the carried archive and on
+   * the one that answers for the provider itself.
+   *
+   * The two hosts are genuinely different programs. The source entrypoint
+   * carries no worker, so it materializes the real adapter archive and runs it
+   * with `node` inside the sandbox; the compiled executable carries no `node`
+   * and runs its own worker there instead. Neither can tell what the other
+   * did: the record keeps one command, one argument vector, one session key and
+   * one thread, in whichever order the two hosts take their turns.
+   *
+   * `node` is on this row's `PATH` on purpose — the archive needs it. That the
+   * compiled executable needs none is the separate row above.
+   */
+  itSandboxed("reopens one diagnosis across the carried archive and its own worker", function* () {
+    const doubles = yield* useTempDirectory("xmd-bun-interchange-double-");
+    const codex = join(doubles, "codex");
+    const built = yield* exec(shellQuote(process.execPath), {
+      arguments: [
+        "--no-install",
+        "build",
+        "--compile",
+        join(ROOT, "packages/acp/tests/fixtures/fake-codex-app-server.cjs"),
+        "--outfile",
+        codex,
+      ],
+      cwd: ROOT,
+      env: { ...process.env, BUN_INSTALL_CACHE_DIR: doubles },
+    }).join();
+    expect([built.code, built.stderr]).toEqual([0, ""]);
+
+    const found = function* (program: string): Operation<string> {
+      const read = yield* exec(shellQuote("/bin/sh"), {
+        arguments: ["-c", `command -v ${program}`],
+      }).join();
+      expect([program, read.code]).toEqual([program, 0]);
+      return read.stdout.trim();
+    };
+    const git = yield* found("git");
+    // Both, because the archive leg needs both: `npm` unpacks the snapshot and
+    // `node` runs what it unpacked. Needing neither is what the compiled
+    // executable's own row is about.
+    const node = yield* found("node");
+    const npm = yield* found("npm");
+
+    /** The entry a record names, beneath whichever home the leg below runs with. */
+    const archiveEntry = (home: string): string =>
+      join(
+        home,
+        ".xmd",
+        "adapters",
+        CODEX_SNAPSHOT,
+        "node_modules",
+        CODEX_SNAPSHOT_ENTRY.package,
+        "dist",
+        "index.js",
+      );
+
+    const reopens = function* (first: "archive" | "compiled"): Operation<void> {
+      const second = first === "archive" ? "compiled" : "archive";
+      const xmd = yield* useElsewhere(binary);
+      // Two spellings of one directory, and both are load-bearing: the adapter
+      // root is named from `HOME` as given, while the sandbox names the roots it
+      // protects as the provider resolved them.
+      const resolved = yield* until(realpath(xmd.directory));
+      const tools = join(xmd.directory, "tools");
+      yield* ensureDir(tools);
+      yield* until(symlink(git, join(tools, "git")));
+      yield* until(symlink(node, join(tools, "node")));
+      yield* until(symlink(npm, join(tools, "npm")));
+      const checkout = join(xmd.directory, "checkout");
+      yield* ensureDir(checkout);
+      expect(
+        (yield* exec(shellQuote(git), { arguments: ["init", "-q", checkout] }).join()).code,
+      ).toBe(0);
+
+      const state = join(xmd.directory, "codex-state");
+      yield* ensureDir(join(state, "holders"));
+      yield* ensureDir(join(state, "replies"));
+      for (const turn of [1, 2]) {
+        yield* writeTextFile(join(state, "replies", `${turn}.txt`), `interchange answer ${turn}`);
+      }
+      const provider: Record<string, string> = {
+        PATH: tools,
+        CODEX_PATH: codex,
+        FAKE_CODEX_WRITERS: state,
+      };
+
+      yield* writeTextFile(
+        join(xmd.directory, "interchange.md"),
+        [
+          `<Dir path=${JSON.stringify(checkout)}>`,
+          '<AgentProvider name="diagnostic-acpx" defaultAgent="codex">',
+          '<Session name="interchange"><Prompt text="interchange question" /></Session>',
+          "</AgentProvider>",
+          "</Dir>",
+          "",
+        ].join("\n"),
+      );
+      const args = ["run", "interchange.md", "--allow-absolute", "--deny-all", "--raw"];
+      const leg = function* (host: "archive" | "compiled"): Operation<ProcessResult> {
+        if (host === "compiled") {
+          return yield* xmd.run(args, provider);
+        }
+        // The source entrypoint, which carries no worker: it is the host that
+        // puts the archive on disk and runs it with `node`.
+        const cli = cliCommand(args);
+        return yield* exec(shellQuote(cli.command), {
+          arguments: cli.arguments,
+          cwd: xmd.directory,
+          env: { ...process.env, HOME: xmd.directory, ...provider },
+        }).join();
+      };
+
+      const opening = yield* leg(first);
+      expect([first, opening.code]).toEqual([first, 0]);
+      expect(opening.stdout).toContain("interchange answer 1");
+
+      const sessions = join(xmd.directory, ".acpx", "sessions");
+      const only = function* (): Operation<Record<string, unknown>> {
+        const names = yield* until(readdir(sessions));
+        expect([first, names.length]).toEqual([first, 1]);
+        return JSON.parse(yield* readTextFile(join(sessions, names[0]!)));
+      };
+      const after = yield* only();
+
+      const reopened = yield* leg(second);
+      expect([second, reopened.code]).toEqual([second, 0]);
+      expect(reopened.stdout).toContain("interchange answer 2");
+      const again = yield* only();
+
+      // The record did not change meaning: one command, one vector, one key and
+      // one thread, whichever program wrote it last.
+      expect([first, again["agent_command"]]).toEqual([first, after["agent_command"]]);
+      expect([first, again["agent_argv"]]).toEqual([first, after["agent_argv"]]);
+      expect([first, again["acpxRecordId"]]).toEqual([first, after["acpxRecordId"]]);
+      expect([first, again["agent_session_id"]]).toEqual([first, after["agent_session_id"]]);
+
+      // And what that one representation is: the sandbox the provider proved,
+      // then the archive a host with `node` runs, named under the shared home.
+      const argv = Array.isArray(after["agent_argv"]) ? after["agent_argv"].map(String) : [];
+      const wrapper = process.platform === "darwin" ? "/usr/bin/sandbox-exec" : "bwrap";
+      expect([first, argv[0], argv.at(-2), argv.at(-1)]).toEqual([
+        first,
+        wrapper,
+        "node",
+        archiveEntry(xmd.directory),
+      ]);
+      expect([first, argv.some((member) => member.includes(resolved))]).toEqual([first, true]);
+      expect([first, after["agent_command"]]).toEqual([
+        first,
+        argv
+          .map((member) =>
+            /^[A-Za-z0-9_@%+=:,./^~-]+$/u.test(member) ? member : JSON.stringify(member),
+          )
+          .join(" "),
+      ]);
+
+      // The archive is on disk because one of the two legs needed it there, and
+      // the worker leg neither wrote it nor read it.
+      expect([first, yield* exists(archiveEntry(xmd.directory))]).toEqual([first, true]);
+
+      // One conversation: the second leg resumed the thread the first opened,
+      // and both turns reached the same backend thread.
+      const events = (yield* readTextFile(join(state, "events.jsonl")))
+        .split("\n")
+        .filter((line) => line.trim() !== "")
+        .map((line) => Object(JSON.parse(line)) as Record<string, unknown>);
+      const threads = new Set(
+        events.flatMap((entry) => (entry["thread"] === undefined ? [] : [String(entry["thread"])])),
+      );
+      expect([first, [...threads]]).toEqual([first, [String(after["agent_session_id"])]]);
+      const count = (event: string): number =>
+        events.filter((entry) => entry["event"] === event).length;
+      expect([first, count("thread/start"), count("turn/accepted")]).toEqual([first, 1, 2]);
+      expect([first, count("thread/resume") > 0]).toEqual([first, true]);
+    };
+
+    yield* reopens("archive");
+    yield* reopens("compiled");
+  });
 
   const itInTerminal = WINDOWS ? it.skip : it;
 
