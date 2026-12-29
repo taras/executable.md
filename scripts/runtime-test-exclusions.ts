@@ -702,12 +702,6 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     issue: DERIVED_SCOPE,
   },
   {
-    path: "packages/cli/tests/ticket-checkout-deno.test.ts",
-    reason:
-      "the same provider answering the adversarial workflow's `<Ticket.Checkout>` reads: an ordinary run discovers the ambient checkout and reads it with real `git` through the Deno runtime, which is the only runtime the provider is installed for",
-    issue: DERIVED_SCOPE,
-  },
-  {
     path: "packages/cli/tests/run-composition-nested.test.ts",
     reason:
       "a nested execution's own provider instance, which needs the same kernel-released advisory lock the root's does, and real subprocesses to prove where a child stands",
@@ -766,12 +760,6 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     reason:
       "exercises the production REPL entry installation and launches the Deno ordinary command against a loopback GitHub; only Deno and the compiled binary install that Git provider. The provider-free Project.Items refusal and registration are covered on all runtimes by packages/cli/tests/run-composition.test.ts.",
     issue: "https://github.com/taras/executable.md/issues/1552",
-  },
-  {
-    path: "packages/cli/tests/retained-repository-history.test.ts",
-    reason:
-      "continues seven histories the merged implementation wrote through the production per-entry capability, which only Deno and the compiled binary select. The construction those histories are continued through is provider-neutral and is proven on every runtime by packages/git/tests/composition-component-binding.test.ts; the records themselves are proven everywhere by packages/cli/tests/retained-repository-push-records.test.ts and packages/workflow/tests/git/issue-owned.test.ts",
-    issue: "https://github.com/taras/executable.md/issues/181",
   },
   {
     path: "packages/cli/tests/repl-push.test.ts",
