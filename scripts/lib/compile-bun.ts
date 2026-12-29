@@ -44,7 +44,11 @@ const ENTRYPOINT = join(ROOT, "xmd.ts");
  * Listed rather than discovered, because what a worker is compiled from is a
  * fact about this build and not about whatever the bundler happened to reach.
  */
-const BRIDGE_WORKERS = ["packages/acp/src/codex-bridge.ts"] as const;
+const BRIDGE_WORKERS = [
+  "packages/acp/src/bridge-worker.ts",
+  "packages/acp/src/claude-bridge.ts",
+  "packages/acp/src/codex-bridge.ts",
+] as const;
 
 /** The module whose stated program this build replaces with that digest. */
 const BRIDGE_PROGRAM_MODULE = join(ROOT, "packages/cli/src/bridge-program.ts");

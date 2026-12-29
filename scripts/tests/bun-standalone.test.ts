@@ -102,6 +102,11 @@ const CODEX_SNAPSHOT_ENTRY = embeddedAdapterIdentities().find(
 const CODEX_DIALECT: string = CODEX_SNAPSHOT_ENTRY.version;
 const CODEX_SNAPSHOT: string = CODEX_SNAPSHOT_ENTRY.sha256;
 
+/** The Claude adapter snapshot this build's own worker speaks for. */
+const CLAUDE_DIALECT: string = embeddedAdapterIdentities().find(
+  ({ provider }) => provider === "claude",
+)!.version;
+
 /** A command that would outlast every row, for a document to give up on. */
 const ENDLESS = WINDOWS ? ["ping", "-n", "600", "127.0.0.1"] : ["/bin/sleep", "600"];
 
@@ -595,6 +600,175 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     ]);
     expect(replaced.code).toBe(1);
     expect(replaced.stderr).toContain("did not name a worker this build carries");
+  });
+
+  /**
+   * The other provider this executable answers for itself.
+   *
+   * Everything about the launch stays the carried Claude adapter's: the released
+   * coordinate the session key, the route and the record are named by, and the
+   * host CLI the adapter would have selected. What differs is that no `node`
+   * runs the archive, because this row's `PATH` holds none — so a build that
+   * still reached for the archive would reach for a program that is not there,
+   * and the scripted CLI would never be asked for a session.
+   *
+   * The second run is the point of the row beside the first: the same named
+   * session in another process is a reopen, so the CLI has to be asked to resume
+   * the exact identity the first run confirmed, and the conversation has to
+   * answer without a turn spent re-establishing it.
+   *
+   * The scripted `claude` is compiled to an executable of its own for the same
+   * reason the scripted Codex is: a fixture with a `node` shebang would put the
+   * interpreter back on the path being tested.
+   */
+  it("answers for Claude itself, with no Node to run the carried archive", function* () {
+    const xmd = yield* useElsewhere(binary);
+    const doubles = yield* useTempDirectory("xmd-bun-claude-double-");
+    const claude = join(doubles, WINDOWS ? "claude.exe" : "claude");
+    const built = yield* exec(shellQuote(process.execPath), {
+      arguments: [
+        "--no-install",
+        "build",
+        "--compile",
+        join(ROOT, "packages/acp/tests/fixtures/fake-claude-stream-cli.cjs"),
+        "--outfile",
+        claude,
+      ],
+      cwd: ROOT,
+      env: { ...process.env, BUN_INSTALL_CACHE_DIR: doubles },
+    }).join();
+    expect([built.code, built.stderr]).toEqual([0, ""]);
+
+    const log = join(xmd.directory, "claude.jsonl");
+    const provider = {
+      CLAUDE_CODE_EXECUTABLE: claude,
+      FAKE_CLAUDE_STREAM_LOG: log,
+      FAKE_CLAUDE_STREAM_APPROVAL: "tool",
+      FAKE_CLAUDE_STREAM_COMPACTION: "1",
+    };
+
+    const asked = function* (name: string, policy: string): Operation<Record<string, unknown>> {
+      const trace = join(xmd.directory, `${name}.jsonl`);
+      yield* writeTextFile(
+        join(xmd.directory, `${name}.md`),
+        `<Session name="standalone-claude">\n  <Prompt text="${name} question" />\n</Session>\n`,
+      );
+      const run = yield* xmd.run(
+        ["run", `${name}.md`, "--default-agent", "claude", policy, "--journal", trace, "--raw"],
+        provider,
+      );
+      expect([name, run.code, run.stderr]).toEqual([name, 0, ""]);
+      const records = (yield* readTextFile(trace))
+        .split("\n")
+        .filter((line) => line.includes('"agent_prompt"'))
+        .map((line) => Object(Reflect.get(Object(JSON.parse(line)), "result")))
+        .map((result) => Object(Reflect.get(result, "value")));
+      expect([name, records.length]).toEqual([name, 1]);
+      return records[0]!;
+    };
+
+    const approved = yield* asked("claude-approved", "--approve-all");
+    expect(approved["text"]).toContain("fixture answer");
+    const denied = yield* asked("claude-denied", "--deny-all");
+
+    const lines = (yield* readTextFile(log))
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => Object(JSON.parse(line)) as Record<string, unknown>);
+    // What the CLI was told, which is the only answer it acts on.
+    expect(
+      lines.filter((line) => line["direction"] === "decision").map((line) => line["behavior"]),
+    ).toEqual(["allow", "deny"]);
+
+    // One conversation: the first run named the identity, and every later open
+    // asked the CLI to resume that exact one rather than name another. The
+    // reopen may validate the conversation before it drives it, which is why
+    // the count of opens is not what is asserted here.
+    const spawns = lines.filter((line) => line["direction"] === "spawn");
+    const argv = (entry: Record<string, unknown>): string[] =>
+      (Array.isArray(entry["argv"]) ? entry["argv"] : []).map((one) => String(one));
+    const identity = String(spawns[0]!["sessionId"]);
+    expect([spawns.length > 1, argv(spawns[0]!)]).toEqual([
+      true,
+      expect.arrayContaining([`--session-id=${identity}`]),
+    ]);
+    for (const reopened of spawns.slice(1)) {
+      expect(argv(reopened)).toEqual(expect.arrayContaining([`--resume=${identity}`]));
+      expect(argv(reopened).join(" ")).not.toContain("--session-id=");
+    }
+    // Two turns asked for, two turns put to the CLI: nothing was spent
+    // re-establishing the conversation.
+    expect(lines.filter((line) => line["direction"] === "prompt").length).toBe(2);
+    // Every CLI the worker started ended through its own input rather than
+    // being left behind.
+    expect(lines.filter((line) => line["direction"] === "input_end").length).toBe(spawns.length);
+
+    // The worker that spoke says so, and says which backend and dialect it drove.
+    const sessions = join(xmd.directory, ".acpx", "sessions");
+    const [name, ...others] = yield* until(readdir(sessions));
+    expect([name !== undefined, others]).toEqual([true, []]);
+    const record = JSON.parse(yield* readTextFile(join(sessions, name!)));
+    expect(record.agent_info?.name).toBe("xmd-acp-bridge");
+    expect(record.agent_info?.title).toBe("Claude");
+    expect(record.initialize_meta?.["executablemd.acp-bridge/v1"]).toEqual({
+      backend: "claude",
+      adapter: { name: "@agentclientprotocol/claude-agent-acp", version: CLAUDE_DIALECT },
+    });
+    // The released coordinate, which is what a Deno host would have saved too.
+    expect(record.agent_command).toMatch(/^node ".*index\.js"$/u);
+    expect(record.agent_session_id).toBe(identity);
+    // Nothing was put on disk for it: the archive is what `node` would have run.
+    expect(yield* exists(join(xmd.directory, ".xmd", "adapters"))).toBe(false);
+
+    // The surface a carried adapter owns, answered by this worker instead.
+    for (const retained of [approved, denied]) {
+      expect(Array.isArray(retained["permissions"]) ? retained["permissions"] : []).toEqual([
+        {
+          toolCallId: "fixture-tool",
+          // What a shell request is titled by: the command's own description,
+          // which is the carried adapter's rule for `Bash` too.
+          title: "fixture command",
+          kind: "execute",
+          options: [
+            { optionId: "allow-once", name: "Yes", kind: "allow_once" },
+            { optionId: "reject", name: "No", kind: "reject_once" },
+          ],
+          outcome: {
+            outcome: "selected",
+            optionId: retained === approved ? "allow-once" : "reject",
+          },
+        },
+      ]);
+      expect(retained["contextCompactions"]).toBe(1);
+      const usage = Object(retained["usage"]);
+      expect(Reflect.get(Object(usage["provenance"]), "adapter")).toEqual({
+        version: "xmd-bridge",
+      });
+      const readings = Array.isArray(usage["readings"]) ? usage["readings"] : [];
+      // The turn's own counters, and what the turn said they mean rather than
+      // that the meaning is unknown.
+      expect(readings.find((entry) => Reflect.get(Object(entry), "source") === "response")).toEqual(
+        {
+          source: "response",
+          scope: "main-loop",
+          kind: "tokens",
+          counter: "turn-total",
+          tokens: {
+            totalTokens: 15,
+            inputTokens: 10,
+            cachedReadTokens: 0,
+            cachedWriteTokens: 0,
+            outputTokens: 5,
+          },
+        },
+      );
+      const coverage = Object(usage["coverage"]);
+      expect(coverage["outerPrompt"]).toBe("partial");
+      expect(coverage["limitations"]).toEqual(
+        expect.arrayContaining(["claude-quota-model-overlaps-response"]),
+      );
+      expect(coverage["limitations"]).not.toContain("source-semantics-unknown");
+    }
   });
 
   /**

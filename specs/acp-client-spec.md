@@ -1535,6 +1535,7 @@ traced adapter release's view covers:
 | --- | --- | --- | --- |
 | Claude 0.70.0 | `main-loop`, `turn-total` | `broader-model-work`, `turn-total` | `partial`: subagent inclusion is unverified, absent counters are reported as zero, and reasoning is billed inside output |
 | Codex 1.8.0 | `last-request`, `snapshot` | `last-request`, `snapshot` | `partial`: only the final internal request is reported |
+| Claude, `xmd-bridge` | `main-loop`, `turn-total` | `broader-model-work`, `turn-total` | `partial`: the same views, accumulated from the same backend reports by XMD's own worker |
 | Codex, `xmd-bridge` | `last-request`, `snapshot` | `last-request`, `snapshot` | `partial`: the same reading, read from the same backend by XMD's own worker |
 
 Any other release reports `unknown` scope and counter with
@@ -1967,10 +1968,11 @@ spelling `node "<entry>"` whatever this host executes, keeping existing
 placement and ownership intact across releases.
 
 A build may answer for a carried provider itself instead of running its archive.
-Codex inside the compiled Bun executable is that provider: the executable
-carries no Node to run the archive with, so its live vector is the four members
-`[<this executable>, "__xmd-acp-bridge", "codex", "xmd-bridge@<release>+<program>+<snapshot sha256>"]`
-and that provider materializes nothing under `~/.xmd/adapters`. The last member
+Codex and Claude inside the compiled Bun executable are those providers: the
+executable carries no Node to run either archive with, so each one's live vector
+is the four members
+`[<this executable>, "__xmd-acp-bridge", <provider>, "xmd-bridge@<release>+<program>+<snapshot sha256>"]`
+and neither provider materializes anything under `~/.xmd/adapters`. The last member
 is a private compatibility coordinate, not a credential: a build answers an
 internal launch only when it carries a worker for that provider at that exact
 release, program and snapshot digest, and refuses every other one. `<program>`
@@ -1983,13 +1985,13 @@ still owns keys, routes, selector matching and the `agent_command` a session
 saves, a session the worker opened reopens against the carried archive and the
 reverse.
 
-Such a worker speaks ACP v1 on stdio and drives the host-selected `codex`
-executable's own app server, which it starts at the first request that needs a
-backend rather than at `initialize`, so asking what a build is costs no provider
-process. It reports itself rather than the archive — `agentInfo` name
-`xmd-acp-bridge`, title `Codex`, the XMD release version — and states the
-adapter dialect it is compatible with on its `initialize` result, which a
-session retains whole:
+Such a worker speaks ACP v1 on stdio and drives the host-selected provider
+executable, which it starts at the first request that needs a backend rather
+than at `initialize`, so asking what a build is costs no provider process. It
+reports itself rather than the archive — `agentInfo` name `xmd-acp-bridge`, the
+provider's own title, the XMD release version — and states the adapter dialect
+it is compatible with on its `initialize` result, which a session retains
+whole:
 
 ```json
 {
@@ -2002,6 +2004,12 @@ session retains whole:
 }
 ```
 
+The Claude worker states `"backend": "claude"` and the
+`@agentclientprotocol/claude-agent-acp` snapshot the same way, and the vendored
+runtime recognizes that private launch as the provider's own ACP route, so the
+session options, the creation timeout and the saved-model forwarding the route
+decides are the ones a bridged conversation runs under.
+
 That statement is a compatibility declaration, not authentication: it says which
 release's configuration meanings the worker answers with, and the version it
 names is the snapshot this build carries. A saved session restores a Codex
@@ -2012,11 +2020,12 @@ archive persists nothing it did not genuinely defer. A worker carries the
 provider's model, reasoning effort and speed configuration, its turns,
 cancellation and agent message updates, the approvals its backend asks about,
 the command, edit and tool activity it reports, the compactions it confirms and
-the token readings it reports; it advertises neither embedded prompt context,
-images nor MCP transports. Replayed history on load, sign-in, slash commands,
-plan review, steering, MCP servers, and the provider's
-failure dialect are **absent on a host that answers for the provider itself** —
-not served elsewhere, because that host runs no archive to serve them. A
+the token readings it reports; it advertises no MCP transports, and embedded
+prompt context only where the provider's own worker states it. Replayed history
+on load, sign-in, slash commands, plan review, steering, MCP servers, and the
+provider's failure dialect are **absent on a host that answers for the provider
+itself** — not served elsewhere, because that host runs no archive to serve
+them. A
 question only a client that declared it answers can answer — an MCP server's
 elicitation, a tool's own prompt — is answered with the same fail-safe the
 traced release answers it with when no such client is attached: the question is
@@ -2061,6 +2070,21 @@ carry that same generated snapshot. The installed Claude payload contains one
 patched SDK runtime and no original SDK dependency or platform executable. Its
 host executable selection, identity confirmation, first-turn acceptance and
 cleanup behavior retain their existing contracts.
+
+A host that answers for Claude itself drives that same host-selected `claude`
+executable in its stream-json mode: newline JSON on the CLI's own standard
+streams, control requests for the session's catalog, model, effort and token
+report, and the CLI's own permission question in the other direction. A
+conversation is the exact session the host asked for — a fresh one names its own
+identity and a reopened one resumes that identity — and nothing is answered
+until a `SessionStart` hook reports that identity back, which is the one
+confirmation the carried adapter accepts. Settings that disable every hook
+therefore refuse the session rather than open an unconfirmed one. The CLI reads
+the setting sources the route states — the project and its local overlay, and a
+person's own only where they opted in — and the question tool stays disabled for
+a client that presents no form. A turn the CLI accepted is interrupted before
+its input closes, because the CLI does not leave on its own while a tool it
+started is still running, and nothing it started outlives the worker.
 
 Codex retains its maintained archive and generated snapshot route, with
 readable source changes and reproducible source/build correspondence under
