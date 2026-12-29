@@ -880,7 +880,15 @@ directory: eval blocks against the source entrypoint, packaged documents and
 documentation, a build with the documents left out, help, formatting, a Plugin,
 a worker relaunch, a reopened REPL session, and two Codex documents in one named
 session that the executable answers for itself against a compiled script of the
-host CLI, with nothing materialized under `~/.xmd/adapters`. No runtime is
+host CLI, with nothing materialized under `~/.xmd/adapters`. Two further rows
+ask whether an invocation that owns subprocesses returns. An ordinary run comes
+back only once the child it owns and that child's own child have both ended,
+and what the grandchild wrote to the standard output it inherited is in what
+the command is reported to have produced. An interrupted run returns through
+its own interrupt status, with the whole process group it owned gone and its
+command stopped where it stood. Both read process groups and process state, so
+they run on POSIX; Windows owns a child through the addon below, which the row
+that gives up on a command covers there. No runtime is
 on the executable's `PATH`, its package cache is empty and its registry is
 unreachable. Reading any document runs the WebAssembly boundary module (§13), and
 the REPL draws through the WebAssembly terminal engine (§12); neither has a
