@@ -1384,7 +1384,7 @@ workflow, branch, event or head commit. GitHub alone applies a workflow
 filename. A failed read binds and renders nothing, and its error withholds the
 provider's body and the transport's own text.
 
-An ordinary run reads afresh. A REPL entry or a workflow run retains each
+An ordinary run reads afresh. A REPL entry or a retaining run retains each
 admitted repository, request and result as one `github_actions_runs` read.
 Pagination mode is part of the listing's request identity. Replay validates the
 retained page or array of pages against the request and restores it without

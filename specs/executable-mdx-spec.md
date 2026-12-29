@@ -10531,7 +10531,7 @@ steps and reaches the same Elicitation Api, and it may retain the answer by its
 own durable protocol instead of an `elicit` record. A repository component of the
 same name still shadows it in its own scope.
 
-The workflow host's registration takes the same fields. The waiting
+Such a host's registration takes the same fields. The waiting
 request retains the rendered message and the derived response schema, and there is no `elicit` record beside it. A delivered answer is
 judged by that schema before it is retained, and the resumed run binds it once.
 A question with a protected answer does not wait durably: it is asked in the
@@ -10601,7 +10601,8 @@ and refuse without one, and `xmd plan` and an embedded `<Plan>` ask for
 [their review](plan-command-spec.md#the-authorship-workflow-the-plan-component-owns)
 the same way on stderr. A child REPL offers them to
 its client [over ACP](acp-client-spec.md#the-cli-sidekick-attachment-as-an-acp-backend).
-A workflow run retains the derived schema instead of showing a form.
+A run that retains its answers records the derived schema instead of showing
+a form.
 
 It returns an unknown structured value through an Effection operation. It does
 not receive `as`, run identifiers, journal details, or component
