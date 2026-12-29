@@ -1014,8 +1014,17 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
    * asserts that whole contract and says which of the two it proved, so a job
    * that is green this way is never read as Linux qualification it did not
    * earn.
+   *
+   * The wrapper goes onto this run's `PATH` the way the positive rows put it
+   * there, because the two refusals a machine can produce are not the same
+   * statement: a wrapper the launch cannot find refuses for want of a program,
+   * and that is not what this proves. What this proves is the wrapper present
+   * and the sandbox still refusing to start.
    */
-  function* provesRefusalWithoutSandbox(row: string): Operation<void> {
+  function* provesRefusalWithoutSandbox(
+    sandbox: { wrapper: string; found: string },
+    row: string,
+  ): Operation<void> {
     const xmd = yield* useElsewhere(binary);
     const git = yield* exec(shellQuote("/bin/sh"), {
       arguments: ["-c", "command -v git"],
@@ -1024,6 +1033,8 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const tools = join(xmd.directory, "tools");
     yield* ensureDir(tools);
     yield* until(symlink(git.stdout.trim(), join(tools, "git")));
+    const linked = yield* useSandboxOnPath(sandbox, tools);
+    expect(yield* until(readdir(tools))).toEqual(["git", ...linked].sort());
     const checkout = join(xmd.directory, "checkout");
     yield* ensureDir(checkout);
     for (const args of [["init", "-q", checkout]]) {
@@ -1054,15 +1065,15 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     expect(outcome.stderr).toContain("Diagnosis could not start the read-only checkout sandbox.");
     expect(yield* exists(join(xmd.directory, ".xmd", "adapters"))).toBe(false);
     console.log(
-      `${row}: this machine will not start the sandbox, so this row proved the refusal ` +
-        "and no diagnosis ran here",
+      `${row}: ${sandbox.found} is here and will not start, so this row proved the ` +
+        "refusal and no diagnosis ran here",
     );
   }
 
   itSandboxed("diagnoses inside its own sandbox, with no Node to run either archive", function* () {
     const sandbox = yield* sandboxCommand();
     if (!sandbox.starts) {
-      yield* provesRefusalWithoutSandbox("diagnoses inside its own sandbox");
+      yield* provesRefusalWithoutSandbox(sandbox, "diagnoses inside its own sandbox");
       return;
     }
     const xmd = yield* useElsewhere(binary);
@@ -1314,7 +1325,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     function* () {
       const sandbox = yield* sandboxCommand();
       if (!sandbox.starts) {
-        yield* provesRefusalWithoutSandbox("leaves no backend or tool behind");
+        yield* provesRefusalWithoutSandbox(sandbox, "leaves no backend or tool behind");
         return;
       }
       const xmd = yield* useElsewhere(binary);
@@ -1538,7 +1549,10 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   itSandboxed("reopens one diagnosis across the carried archive and its own worker", function* () {
     const sandbox = yield* sandboxCommand();
     if (!sandbox.starts) {
-      yield* provesRefusalWithoutSandbox("reopens one diagnosis across the carried archive");
+      yield* provesRefusalWithoutSandbox(
+        sandbox,
+        "reopens one diagnosis across the carried archive",
+      );
       return;
     }
     const doubles = yield* useTempDirectory("xmd-bun-interchange-double-");

@@ -818,9 +818,11 @@ jobs:
       # first run of this job on hosted 24.04 showed. The profile below is that
       # per-application one, and the probe after it starts the sandbox in the
       # shape the product's own preflight uses, so this step's receipt says
-      # whether the real boundary works on this image. It reports rather than
-      # refuses: where the sandbox cannot start, the rows below prove the
-      # fail-closed refusal instead, and say which they proved.
+      # whether the real boundary works on this image. Loading the profile is
+      # the one thing here allowed to fail: an image that refuses it still gets
+      # probed, and the rows below still prove the fail-closed refusal. The
+      # package and the wrapper itself are not — a row cannot prove anything
+      # about a sandbox this job never installed.
       - name: Bubblewrap, for the sandbox a diagnosis runs its adapter inside
         if: ${{ !cancelled() && steps.host.outcome == 'success' && runner.os == 'Linux' }}
         run: |
@@ -835,7 +837,8 @@ jobs:
             include if exists <local/bwrap>
           }
           PROFILE
-          sudo apparmor_parser --replace --write-cache /etc/apparmor.d/bwrap
+          sudo apparmor_parser --replace --write-cache /etc/apparmor.d/bwrap ||
+            echo "sandbox: this image would not load the profile"
           if bwrap --unshare-user --unshare-pid --disable-userns --die-with-parent \
             --bind / / --dev /dev --proc /proc -- /usr/bin/true
           then

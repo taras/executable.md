@@ -170,6 +170,11 @@ const STANDALONE_BUN_GHOSTTY = "bun --no-install scripts/verify-ghostty-bun.ts";
  * starts the sandbox in the shape the product's own preflight uses. The probe
  * reports: an image that refuses it leaves the diagnosis rows to prove the
  * refusal instead, which is a result rather than a silence.
+ *
+ * Loading the profile is the one command here that may fail without ending the
+ * step, because an image that will not load it is one the probe should still
+ * answer for. The package and the wrapper are not: a row proves nothing about a
+ * sandbox this job never installed, so those stay fixture failures.
  */
 const STANDALONE_BUN_SANDBOX = [
   "sudo apt-get update",
@@ -183,7 +188,8 @@ const STANDALONE_BUN_SANDBOX = [
   "  include if exists <local/bwrap>",
   "}",
   "PROFILE",
-  "sudo apparmor_parser --replace --write-cache /etc/apparmor.d/bwrap",
+  "sudo apparmor_parser --replace --write-cache /etc/apparmor.d/bwrap ||",
+  '  echo "sandbox: this image would not load the profile"',
   "if bwrap --unshare-user --unshare-pid --disable-userns --die-with-parent \\",
   "  --bind / / --dev /dev --proc /proc -- /usr/bin/true",
   "then",
