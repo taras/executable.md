@@ -180,7 +180,7 @@ the choices rather than on one, so a key already in flight decides nothing.
         ~~~~
       </Let>
       <ReplBench.Type text={questionRound} />
-      <ReplBench.WaitForText text="</AgentProvider>" />
+      <ReplBench.WaitForText text="<All>" />
       <ReplBench.Key key="Tab" />
       <ReplBench.Key key="Tab" />
       <ReplBench.WaitForText text="Submit" focused={true} />
