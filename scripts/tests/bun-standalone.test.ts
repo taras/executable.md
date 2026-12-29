@@ -33,11 +33,11 @@ import { expect } from "@executablemd/test-support/expect";
 import { runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { cp, readdir, readFile, realpath, stat } from "node:fs/promises";
-import { delimiter, isAbsolute, join, relative } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { fetch } from "@effectionx/fetch";
-import { copyFile, ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
+import { copyFile, ensureDir, exists, FsApi, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
@@ -248,9 +248,48 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   });
 
   it("names the packaged document a build left out", function* () {
+    let incompleteDirectory: string | undefined;
+    if (WINDOWS && process.env.XMD_DIAGNOSE_1913 === "1") {
+      yield* FsApi.around({
+        *rm(args, next) {
+          const directory = incompleteDirectory;
+          if (directory === undefined || args[0] !== directory) {
+            return yield* next(...args);
+          }
+          try {
+            return yield* next(...args);
+          } catch (error) {
+            console.error(`[1913:lock] original removal failed epochMs=${Date.now()} path=${directory} error=${String(error)}`);
+            for (const target of [join(directory, "xmd.exe"), directory]) {
+              const startedMs = Date.now();
+              try {
+                const query = yield* timebox(30_000, () => exec("pwsh", {
+                  arguments: ["-NoProfile", "-NonInteractive", "-File", join(ROOT, "scripts/tests/windows-lock-owner.ps1")],
+                  env: {
+                    ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+                    XMD_LOCK_QUERY_PATH: target,
+                  },
+                }).join());
+                console.error(`[1913:lock] query path=${target} startEpochMs=${startedMs} endEpochMs=${Date.now()} result=${query.timeout ? "timed out" : JSON.stringify(query.value)}`);
+              } catch (queryError) {
+                console.error(`[1913:lock] query path=${target} startEpochMs=${startedMs} endEpochMs=${Date.now()} error=${String(queryError)}`);
+              }
+            }
+            try {
+              yield* next(...args);
+              console.error(`[1913:lock] diagnostic recheck succeeded epochMs=${Date.now()}`);
+            } catch (recheckError) {
+              console.error(`[1913:lock] diagnostic recheck failed epochMs=${Date.now()} error=${String(recheckError)}`);
+            }
+            throw error;
+          }
+        },
+      });
+    }
     const incomplete = yield* build(
       EMBEDDED_ASSETS.filter((asset) => !PACKAGED_DOCUMENTS.includes(asset)),
     );
+    incompleteDirectory = dirname(incomplete);
     const xmd = yield* useElsewhere(incomplete);
     yield* writeTextFile(join(xmd.directory, "example.md"), CALCULATED);
     const run = yield* xmd.run(["run", "example.md", "--raw"]);
