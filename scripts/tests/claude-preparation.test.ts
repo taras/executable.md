@@ -40,6 +40,7 @@ import { useTempDirectory } from "@executablemd/test-support/temp";
 import { ClaudeRecipe, recipeInputsSha256 } from "../lib/claude-recipe.ts";
 import {
   buildClaudePayload,
+  downloadClaudeInput,
   packClaude,
   prepareClaude,
   publishClaude,
@@ -519,6 +520,34 @@ function useArchives(
     yield* provide(`http://127.0.0.1:${port(server.address())}`);
   });
 }
+
+describe("pinned producer archive requests", () => {
+  for (const [name, statuses, expected] of [
+    ["Claude source recovers from 503", [503, 200], "ok"],
+    ["WASI SDK recovers from 502 and 504", [502, 504, 200], "ok"],
+    ["persistent 503 reports the asset", [503, 503, 503], "HTTP 503"],
+    ["missing archive fails integrity", [503, 200], "expected SHA-256"],
+  ] as const) {
+    it(name, function* () {
+      const good = new TextEncoder().encode("pinned archive");
+      const seen: number[] = [];
+      const origin = yield* useArchives(() => {
+        const status = statuses[seen.length] ?? 200;
+        seen.push(status);
+        return { status, bytes: name.startsWith("missing") ? new Uint8Array() : good };
+      });
+      const pin = { url: `${origin}/archive.tgz`, sha256: sha256(good), bytes: good.length };
+      let outcome = "ok";
+      try {
+        yield* downloadClaudeInput(pin);
+      } catch (error) {
+        outcome = String(error);
+      }
+      expect(outcome).toContain(expected);
+      expect(seen).toEqual(statuses);
+    });
+  }
+});
 
 function ended(code: number): Process {
   const silent = createSignal<Uint8Array, void>();
