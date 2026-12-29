@@ -1204,12 +1204,12 @@ its own decision and a migration for each holder.
 
 ### Context
 
-The workflow Plugin keeps each checkout at a path it chose and works on a
+A retaining host keeps each checkout at a path it chose and works on a
 temporary copy. `selectWorktree()` always creates `<slot>/checkout`, and Git
-names a worktree's administration after that last segment. The Plugin would have
-retained `checkout` and `checkout1` instead of its own names. Moving the checkout
-afterwards leaves Git's back-pointer on the old path, so Git reports the worktree
-as prunable and the next materialization is refused.
+names a worktree's administration after that last segment. Such a host would
+have retained `checkout` and `checkout1` instead of its own names. Moving the
+checkout afterwards leaves Git's back-pointer on the old path, so Git reports
+the worktree as prunable and the next materialization is refused.
 
 ### Decision
 
@@ -1219,10 +1219,10 @@ caller keeps selection, locking, siblings, import and cleanup.
 
 ### Alternatives
 
-- Rewriting Git's administration after `selectWorktree()` would make the Plugin
+- Rewriting Git's administration after `selectWorktree()` would make the caller
   maintain a private Git layout.
-- Changing the Plugin's retained paths to end in `/checkout` would change
-  retained state to suit another host's layout.
+- Changing a host's retained paths to end in `/checkout` would change retained
+  state to suit another host's layout.
 - Exposing the Git session would hand callers a command runner.
 
 ### Consequences
@@ -1239,8 +1239,8 @@ that cannot discard its directories after a refusal should use
 
 ### Context
 
-The workflow Plugin rebuilds a checkout from retained files and must prove it
-is the one its record names before it runs anything there. It needs the common
+A retaining host rebuilds a checkout from retained files and must prove it is
+the one its record names before it runs anything there. It needs the common
 Git directory, the object format and the origin's fingerprint.
 `ambientRepository()` answers those too, but it starts from the working tree. It
 finds nothing in a checkout configured `core.bare` or with a `core.worktree`
@@ -1276,10 +1276,10 @@ command.
 
 ### Context
 
-A workflow run reads only the projects its operator listed, at the endpoint that
-configuration names, and retains each read under the run.
+A retaining run reads only the projects its operator listed, at the endpoint
+that configuration names, and retains each read under the run.
 `useReplProjectItems()` fixes the REPL's policy instead: it has no list, uses the
-REPL's API base, retains under the entry and allows `watch`. The Plugin could
+REPL's API base, retains under the entry and allows `watch`. Such a host could
 not add its list around that installer, because the operations it would wrap are
 private.
 
@@ -1292,11 +1292,11 @@ whether `watch` may wait. The Product Owner approved exactly these four names.
 
 ### Alternatives
 
-- A second fixed installer for workflow runs would put one Plugin's environment
+- A second fixed installer for retaining runs would put one host's environment
   variable and policy in the Git package.
 - Publishing the project operations as contextual APIs would let any middleware
   answer a read.
-- Parsing project URLs in the Plugin would leave two grammars deciding one
+- Parsing project URLs in the host would leave two grammars deciding one
   access list.
 
 ### Consequences
@@ -1313,10 +1313,10 @@ fixed policies.
 
 ### Context
 
-A workflow run reads pull requests, searches a repository and saves check logs
-under one operator list and endpoint, and retains each one under the run. The
-workflow Plugin assembled these from seven private parts of the Git package,
-two of which can open a GitHub session. The REPL's installers fix a different
+A retaining run reads pull requests, searches a repository and saves check logs
+under one operator list and endpoint, and retains each one under the run.
+Assembling that outside the package took seven of its private parts, two of
+which can open a GitHub session. The REPL's installers fix a different
 policy: they have no list, use the REPL's API base, retain under the entry and
 write logs to host files.
 
@@ -1531,8 +1531,8 @@ children, as `<Scenario>` reads its steps.
 A provider has to be able to show fields. The REPL shows them for a Round's
 question and a Sidekick's, `xmd run` and nested `host="run"` children show them
 in the terminal and refuse them without one, and `xmd plan` and embedded
-`<Plan>` ask for their review the same way on stderr. A workflow run suspends
-with the schema they derive.
+`<Plan>` ask for their review the same way on stderr. A run that retains its
+answers suspends with the schema they derive.
 A child REPL's question crosses to its client as the derived schema, in the envelope
 schema questions already use. Core reads the fields back from it only when they
 derive that exact schema again. This is the author's own form arriving, and not a

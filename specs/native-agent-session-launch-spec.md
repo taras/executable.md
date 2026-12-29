@@ -1609,7 +1609,7 @@ stays unsupported rather than weakening `Session.Launch` semantics.
 
 Native UI event mirroring, XMD-rendered interactive chat, simultaneous root
 foreground sessions, automatic nested `AGENTS.md`
-discovery, bootstrap model turns, and workflow role scheduling are outside this
+discovery, bootstrap model turns, and role scheduling are outside this
 contract.
 
 ## Structural checklist
