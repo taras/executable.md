@@ -1339,6 +1339,56 @@ function* filledQuestion(): Operation<ReplPage> {
 
 describe("Sidekick question announcement and modal ownership", () => {
   beforeEach(journalBeforeEach(OWNER));
+  it("keeps an offscreen password focused when Enter and text arrive together", function* () {
+    const page = yield* useReplPage({ size: { columns: 120, rows: 30 } });
+    const names = [
+      "Harbour",
+      "Station",
+      "Market",
+      "Mill",
+      "Quarry",
+      "Depot",
+      "North",
+      "South",
+      "East",
+      "West",
+    ];
+    const fields =
+      names.map((name) => `<Form.Input name="${name.toLowerCase()}" label="${name}" />`).join("") +
+      '<Form.Secret name="token" label="Token" />';
+    const fieldLine = (one: ScreenReading, name: string) => {
+      const at = one.rows.findIndex((row) => row.trim().endsWith(`┃ ${name}`));
+      return at < 0 ? undefined : one.rows[at + 1]?.split("┃").at(-1)?.trim();
+    };
+    yield* pendingQuestion(page, "Where?", fields);
+    yield* openedQuestion(page);
+    yield* page.until("Harbour focused", (one) => fieldLine(one, "Harbour") === "▎");
+    for (const [at, name] of names.entries()) {
+      yield* page.type(String(at + 1));
+      yield* page.until(
+        `${name} holding its value`,
+        (one) => fieldLine(one, name) === `▎ ${at + 1}`,
+      );
+      if (at + 1 < names.length) {
+        yield* page.key("Enter");
+        yield* page.until(
+          `${names[at + 1]} focused`,
+          (one) => fieldLine(one, names[at + 1]) === "▎",
+        );
+      }
+    }
+    expect(fieldLine(page.screen(), "Token")).toBe(undefined);
+    const secret = "synthetic-7319";
+    yield* page.type(`\r\x1b[200~${secret}\x1b[201~`);
+    const shown = yield* page.until(
+      "Token holding a masked value",
+      (one) => fieldLine(one, "Token") === `▎ ${"•".repeat(secret.length)}`,
+    );
+    expect(shown.rows.join("\n")).not.toContain(secret);
+    expect(
+      page.repl.terminal.presented.map((part) => new TextDecoder().decode(part)).join(""),
+    ).not.toContain(secret);
+  });
   it("MQ1: the form arrives with nothing pressed, and only opening it takes the keys", function* () {
     const gate = appendGate();
     const page = yield* useReplPage({ gate });
