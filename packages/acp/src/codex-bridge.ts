@@ -155,6 +155,60 @@ function trusted(cwd: string): Json {
   return { projects: { [cwd]: { trust_level: "trusted" } } };
 }
 
+/**
+ * The approval and sandboxing preset a launch selects for this worker's turns.
+ *
+ * The carried adapter reads `INITIAL_AGENT_MODE` when it installs session state,
+ * so a copy answering for Codex itself reads the same selection rather than
+ * inventing a second name for it. Only the host's own launch selection writes it:
+ * `embeddedAdapterDependencies` states {@link CODEX_AGENT_MODE.ordinary} on every
+ * bridged launch, which is why an inherited or authored value cannot reach a turn
+ * — the explicit selection replaces it before the child starts.
+ */
+export const CODEX_AGENT_MODE: Readonly<{
+  /** The variable the carried adapter and this worker read the preset from. */
+  variable: string;
+  /** The preset every launch but a diagnosis runs under, and the dialect's own default. */
+  ordinary: string;
+  /** The preset a diagnosis selects, leaving filesystem restriction to its outer sandbox. */
+  diagnostic: string;
+}> = Object.freeze({
+  variable: "INITIAL_AGENT_MODE",
+  ordinary: "agent",
+  diagnostic: "agent-full-access",
+});
+
+/**
+ * What every `turn/start` states about approvals and sandboxing.
+ *
+ * The carried adapter's own presets, restated so the app-server sees one request
+ * rather than a configuration exchange this worker invented. A diagnosis already
+ * runs this process inside a sandbox that owns the checkout restriction, and
+ * putting a second one under it is what the full-access preset exists to avoid;
+ * every other selection, including one this worker does not recognize, is the
+ * ordinary preset, exactly as the carried adapter resolves an unknown mode.
+ */
+function turnPolicy(): Json {
+  if (process.env[CODEX_AGENT_MODE.variable] === CODEX_AGENT_MODE.diagnostic) {
+    return {
+      approvalPolicy: "never",
+      approvalsReviewer: "user",
+      sandboxPolicy: { type: "dangerFullAccess" },
+    };
+  }
+  return {
+    approvalPolicy: "on-request",
+    approvalsReviewer: "auto_review",
+    sandboxPolicy: {
+      type: "workspaceWrite",
+      writableRoots: [],
+      networkAccess: false,
+      excludeTmpdirEnvVar: false,
+      excludeSlashTmp: false,
+    },
+  };
+}
+
 function titled(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
@@ -967,17 +1021,7 @@ export function* runCodexBridge(build: string): Operation<void> {
       const started = yield* (yield* appServer()).request("turn/start", {
         threadId: session.threadId,
         input,
-        // The carried adapter's own preset, restated so the app-server sees one
-        // request rather than a configuration exchange this worker invented.
-        approvalPolicy: "on-request",
-        approvalsReviewer: "auto_review",
-        sandboxPolicy: {
-          type: "workspaceWrite",
-          writableRoots: [],
-          networkAccess: false,
-          excludeTmpdirEnvVar: false,
-          excludeSlashTmp: false,
-        },
+        ...turnPolicy(),
         summary: "auto",
         effort: session.effort ?? null,
         model: session.model,

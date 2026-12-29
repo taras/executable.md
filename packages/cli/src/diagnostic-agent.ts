@@ -1,5 +1,9 @@
 import { createAcpxProvider } from "@executablemd/acp";
 import type { AcpxProviderDependencies } from "@executablemd/acp";
+import {
+  CODEX_AGENT_MODE,
+  sandboxedAdapterDependencies,
+} from "@executablemd/acp/embedded-adapters";
 import type { EmbeddedAdapters } from "@executablemd/acp/embedded-adapters";
 import type { AgentProviderFactory } from "@executablemd/agent/api";
 import { scoped } from "effection";
@@ -47,6 +51,9 @@ export function diagnosticAgent(
     if (probe.exitCode !== 0) {
       throw new Error("Diagnosis could not start the read-only checkout sandbox.");
     }
+    // One selection for all three: what ACPX launches inside the sandbox, whether
+    // an archive reaches the disk first, and which build a turn belongs to.
+    const sandboxed = sandboxedAdapterDependencies(adapters, prefix);
     yield* createAcpxProvider({
       ...dependencies,
       coordinator: undefined,
@@ -56,27 +63,19 @@ export function diagnosticAgent(
       adapterBuild(agent) {
         return dependencies.adapterBuild?.(agent, adapters.command(agent));
       },
-      // The command below runs the adapter from its archive with `node` on every
-      // host, including one that otherwise answers for that provider itself.
-      ...(dependencies.prepareAgent === undefined
-        ? {}
-        : { prepareAgent: (agent: string) => adapters.materialize(agent) }),
-      agentRegistry: {
-        resolve(agent) {
-          return [...prefix, "node", adapters.executablePath(agent)];
-        },
-        list() {
-          return ["claude", "codex"];
-        },
-      },
+      ...(dependencies.prepareAgent === undefined ? {} : { prepareAgent: sandboxed.prepareAgent }),
+      agentRegistry: sandboxed.agentRegistry,
       *agentProcessEnv(agent) {
         const environment =
           dependencies.agentProcessEnv === undefined
             ? undefined
             : yield* dependencies.agentProcessEnv(agent, adapters.command(agent));
         if (agent === "codex") {
-          // The outer diagnostic sandbox owns the checkout restriction.
-          return { ...environment, INITIAL_AGENT_MODE: "agent-full-access" };
+          // The outer diagnostic sandbox owns the checkout restriction, so the
+          // adapter is asked for the preset that puts no second one under it.
+          // Stated here and nowhere a document, an ACP option or a saved
+          // preference can reach, and last, so an inherited value cannot win.
+          return { ...environment, [CODEX_AGENT_MODE.variable]: CODEX_AGENT_MODE.diagnostic };
         }
         return { ...environment, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" };
       },

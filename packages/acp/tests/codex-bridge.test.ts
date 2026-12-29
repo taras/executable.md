@@ -26,9 +26,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  agentCommandIdentity,
   carriedSessionStore,
   createAcpRuntime,
   launchesBridge,
+  resolveAgentCommand,
   tagCarriedAgentArgv,
 } from "../src/acpx-runtime.ts";
 import type {
@@ -36,15 +38,19 @@ import type {
   AcpRuntimeEvent,
   AcpRuntimeTurn,
   AcpRuntimeTurnResult,
+  AcpSessionRecord,
+  AcpSessionStore,
   CarriedAgentLaunch,
 } from "../src/acpx-runtime.ts";
-import { appServerVector } from "../src/codex-bridge.ts";
+import { appServerVector, CODEX_AGENT_MODE } from "../src/codex-bridge.ts";
 import {
   adapterBridgeProgram,
   createEmbeddedAdapters,
+  embeddedAdapterDependencies,
   embeddedAdapterIdentities,
   isAdapterBridgeMode,
   overlaidAdapterRegistry,
+  sandboxedAdapterDependencies,
 } from "../src/adapter-snapshots.ts";
 import type { AdapterBridges } from "../src/adapter-snapshots.ts";
 import { createAcpxSessionStore } from "../src/session-store.ts";
@@ -139,6 +145,158 @@ describe("Tier CB — the launch a bridged provider answers to", () => {
       );
     }
     expect(adapterBridgeProgram(launch(BUILD), bridges(BUILD))).toBe("codex");
+  });
+
+  /**
+   * The wrapper a diagnosis proved before it inspected anything, spelled the way
+   * the diagnostic provider spells it on macOS: a profile argument holding
+   * spaces, parentheses and quotes, which is exactly the member a coordinate
+   * built by splitting a command line would lose.
+   */
+  const SANDBOX: readonly string[] = [
+    "/usr/bin/sandbox-exec",
+    "-p",
+    '(version 1)(allow default)(deny file-write* (subpath "/checkout"))',
+  ];
+
+  /** A store a row can read back, with nothing between it and the record. */
+  function recordingStore(): AcpSessionStore & { saved: AcpSessionRecord[] } {
+    const saved: AcpSessionRecord[] = [];
+    return {
+      saved,
+      load: () => Promise.resolve(saved.at(-1)),
+      save(record) {
+        saved.push(record);
+        return Promise.resolve();
+      },
+    };
+  }
+
+  function diagnosticRecord(agentCommand: string, agentArgv?: readonly string[]): AcpSessionRecord {
+    return {
+      schema: "acpx.session.v1",
+      acpxRecordId: "diagnosis",
+      acpSessionId: "acp:diagnosis",
+      agentCommand,
+      ...(agentArgv === undefined ? {} : { agentArgv: [...agentArgv] }),
+      cwd: "/checkout",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      lastUsedAt: "2026-01-01T00:00:00.000Z",
+      lastSeq: 0,
+      eventLog: { active_path: "", segment_count: 0, max_segment_bytes: 0, max_segments: 0 },
+      messages: [],
+      updated_at: "2026-01-01T00:00:00.000Z",
+      cumulative_token_usage: {},
+      request_token_usage: {},
+    };
+  }
+
+  it("CB4a: starts a diagnosis's worker inside the sandbox and saves the archive's record", function* () {
+    const root = yield* useTempDirectory("xmd-bridge-diagnostic-");
+    const adapters = createEmbeddedAdapters(root, { bridges: bridges(BUILD) });
+    const { agentRegistry } = sandboxedAdapterDependencies(adapters, SANDBOX);
+    const entry = adapters.executablePath("codex");
+
+    // The wrapper is the program launched, so the worker and everything it
+    // starts are inside it.
+    expect([...agentRegistry.resolve("codex")]).toEqual([
+      ...SANDBOX,
+      "/opt/xmd",
+      "__xmd-acp-bridge",
+      "codex",
+      `xmd-bridge@${BUILD}+${CODEX.sha256}`,
+    ]);
+    // A provider this build answers for itself and one it does not, under the
+    // same wrapper: the second still runs its archive with `node`.
+    expect([...agentRegistry.resolve("claude")]).toEqual([
+      ...SANDBOX,
+      "node",
+      adapters.executablePath("claude"),
+    ]);
+    expect([...agentRegistry.list()].sort()).toEqual(["claude", "codex"]);
+    expect([
+      launchesBridge(agentRegistry, "codex"),
+      launchesBridge(agentRegistry, "claude"),
+    ]).toEqual([true, false]);
+
+    // What a record names: the sandboxed archive coordinate a Node-carrying
+    // host would have saved, quoted member by member and not the ordinary
+    // `node "<entry>"` one.
+    const saved = `/usr/bin/sandbox-exec -p ${JSON.stringify(SANDBOX[2])} node ${entry}`;
+    expect(resolveAgentCommand(agentRegistry, "codex")).toBe(saved);
+    expect(saved).not.toBe(adapters.command("codex"));
+  });
+
+  it("CB4b: pairs that record with the live launch in both directions", function* () {
+    const root = yield* useTempDirectory("xmd-bridge-diagnostic-store-");
+    const adapters = createEmbeddedAdapters(root, { bridges: bridges(BUILD) });
+    const { agentRegistry } = sandboxedAdapterDependencies(adapters, SANDBOX);
+    const savedArgv = [...SANDBOX, "node", adapters.executablePath("codex")];
+    const savedCommand = resolveAgentCommand(agentRegistry, "codex");
+    const liveArgv = [...agentRegistry.resolve("codex")];
+    const liveCommand = agentCommandIdentity(liveArgv);
+    const store = recordingStore();
+    const view = carriedSessionStore(store, agentRegistry, "codex");
+
+    // Saving what this host ran writes the released pair, whole.
+    yield* until(view.save(diagnosticRecord(liveCommand, liveArgv)));
+    expect([store.saved.at(-1)?.agentCommand, store.saved.at(-1)?.agentArgv]).toEqual([
+      savedCommand,
+      savedArgv,
+    ]);
+    // Loading it back reads as this host's own launch, whole.
+    expect([
+      (yield* until(view.load("diagnosis")))?.agentCommand,
+      (yield* until(view.load("diagnosis")))?.agentArgv,
+    ]).toEqual([liveCommand, liveArgv]);
+
+    // A record the sandbox prefix was dropped from is a different launch, and
+    // one holding no vector at all is left to ACPX's own exact resume.
+    yield* until(
+      view.save(
+        diagnosticRecord(adapters.command("codex"), ["node", adapters.executablePath("codex")]),
+      ),
+    );
+    expect(store.saved.at(-1)?.agentCommand).toBe(adapters.command("codex"));
+    yield* until(view.save(diagnosticRecord(savedCommand)));
+    expect([store.saved.at(-1)?.agentCommand, store.saved.at(-1)?.agentArgv]).toEqual([
+      savedCommand,
+      undefined,
+    ]);
+  });
+
+  it("CB4c: puts no archive on disk for a worker, and the archive's on disk for the rest", function* () {
+    const root = yield* useTempDirectory("xmd-bridge-diagnostic-prepare-");
+    const prepared: string[] = [];
+    const adapters = createEmbeddedAdapters(root, { bridges: bridges(BUILD) });
+    const watched: typeof adapters = {
+      ...adapters,
+      *materialize(provider: string) {
+        prepared.push(provider);
+      },
+    };
+    const { prepareAgent } = sandboxedAdapterDependencies(watched, SANDBOX);
+    yield* prepareAgent("codex");
+    yield* prepareAgent("claude");
+    expect(prepared).toEqual(["claude"]);
+  });
+
+  it("CB4d: states the ordinary preset on every bridged launch and nothing on an archive's", function* () {
+    const root = yield* useTempDirectory("xmd-bridge-diagnostic-mode-");
+    const selected = function* (options: { bridges?: AdapterBridges }) {
+      const adapters = createEmbeddedAdapters(root, options);
+      const { agentProcessEnv } = embeddedAdapterDependencies(adapters);
+      return yield* agentProcessEnv!("codex", adapters.command("codex"));
+    };
+    // A host answering for Codex itself names the preset, so an inherited or
+    // session-supplied value is replaced before the worker starts.
+    expect((yield* selected({ bridges: bridges(BUILD) }))?.[CODEX_AGENT_MODE.variable]).toBe(
+      CODEX_AGENT_MODE.ordinary,
+    );
+    // A profile that runs the archive keeps whatever it was given.
+    expect(Object.keys((yield* selected({})) ?? {}).includes(CODEX_AGENT_MODE.variable)).toBe(
+      false,
+    );
   });
 
   it("CB4: a refreshed Codex snapshot would change the program a build answers to", function* () {
@@ -866,5 +1024,108 @@ describe(
         args: ["app-server"],
       });
     });
+  },
+);
+
+/**
+ * The preset a turn runs under, and who gets to choose it.
+ *
+ * Two rows, differing only in the order the launch's environment assignments are
+ * written — which is the order the product writes them in. A bridged launch
+ * states the ordinary preset in the host's own child-environment selection, and
+ * that selection is applied over the inherited environment, so an ambient value
+ * is replaced before the worker starts. A diagnosis overlays the full-access
+ * preset on top of that same selection, because its own outer sandbox already
+ * owns the checkout restriction and a second sandbox under it is what the
+ * selection exists to avoid.
+ *
+ * The assertion is what the App Server was asked for, because that is the only
+ * statement that decides what the backend may do.
+ */
+describe(
+  "Tier CB — the preset a worker's turn runs under",
+  { sanitizeOps: false, sanitizeResources: false },
+  () => {
+    const ORDINARY = {
+      approvalPolicy: "on-request",
+      approvalsReviewer: "auto_review",
+      sandboxPolicy: {
+        type: "workspaceWrite",
+        writableRoots: [],
+        networkAccess: false,
+        excludeTmpdirEnvVar: false,
+        excludeSlashTmp: false,
+      },
+    };
+    const FULL_ACCESS = {
+      approvalPolicy: "never",
+      approvalsReviewer: "user",
+      sandboxPolicy: { type: "dangerFullAccess" },
+    };
+
+    for (const [name, inherited, selected, expected] of [
+      // An ordinary run of a host whose environment already asked for full
+      // access: the host's own selection is written last and wins.
+      [
+        "an ordinary launch under an ambient full-access value",
+        CODEX_AGENT_MODE.diagnostic,
+        CODEX_AGENT_MODE.ordinary,
+        ORDINARY,
+      ],
+      // A diagnosis, whose provider overlays its preset over that selection.
+      [
+        "a diagnosis over the ordinary selection",
+        CODEX_AGENT_MODE.ordinary,
+        CODEX_AGENT_MODE.diagnostic,
+        FULL_ACCESS,
+      ],
+    ] as const) {
+      it(`CB12: ${name}`, function* () {
+        const dir = yield* useTempDirectory("xmd-bridge-preset-");
+        const host = join(dir, "codex.jsonl");
+        const store = createAcpxSessionStore(dir);
+        const registry = bridgedRegistry(dir, [
+          `FAKE_CODEX_LOG=${host}`,
+          `${CODEX_AGENT_MODE.variable}=${inherited}`,
+          `${CODEX_AGENT_MODE.variable}=${selected}`,
+        ]);
+        const runtime = createAcpRuntime({
+          cwd: dir,
+          sessionStore: carriedSessionStore(store, registry, "codex"),
+          agentRegistry: registry,
+          permissionMode: "approve-all",
+          nonInteractivePermissions: "deny",
+        });
+        yield* ensure(() => until(runtime.shutdown()));
+        const handle = yield* until(
+          runtime.ensureSession({
+            sessionKey: "bridged-preset",
+            agent: "codex",
+            mode: "persistent",
+          }),
+        );
+        const turn = runtime.startTurn({
+          handle,
+          text: "say something",
+          requestId: "preset",
+          mode: "prompt",
+        });
+        for (const _event of yield* each(stream(turn.events))) {
+          yield* each.next();
+        }
+        expect((yield* until(turn.result)).status).toBe("completed");
+
+        const started = (yield* recorded(host)).filter(
+          (message) => message["method"] === "turn/start",
+        );
+        expect(started.length).toBe(1);
+        const params = Object(started[0]!["params"]);
+        expect({
+          approvalPolicy: params["approvalPolicy"],
+          approvalsReviewer: params["approvalsReviewer"],
+          sandboxPolicy: params["sandboxPolicy"],
+        }).toEqual(expected);
+      });
+    }
   },
 );

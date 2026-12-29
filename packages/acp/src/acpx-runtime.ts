@@ -20,8 +20,14 @@ import type { AcpAgentRegistry, AcpSessionStore } from "../vendor/acpx/generated
 export interface CarriedAgentLaunch {
   /** The released quoted XMD coordinate that owns keys, routes and selectors. */
   readonly legacyCommand: string;
-  /** The released vector a saved record keeps beside that coordinate. */
-  readonly argv: readonly [string, string];
+  /**
+   * The released vector a saved record keeps beside that coordinate.
+   *
+   * Nonempty and otherwise unconstrained in length: an ordinary carried launch
+   * saves two members, and a diagnosis saves the sandbox it starts its adapter
+   * inside before them.
+   */
+  readonly argv: readonly [string, ...string[]];
   /** The vector ACPX executes on this host. */
   readonly live: readonly string[];
   /** The build of XMD's own worker `live` runs in the archive's place, when it runs one. */
@@ -74,15 +80,18 @@ function carriedLaunchOf(resolved: string | readonly string[]): CarriedAgentLaun
   if (
     typeof legacyCommand !== "string" ||
     !isVector(argv) ||
-    argv.length !== 2 ||
     !isVector(live) ||
     !matchesCarriedArgv(resolved, live)
   ) {
     return undefined;
   }
+  const [saved, ...rest] = argv;
+  if (saved === undefined) {
+    return undefined;
+  }
   return {
     legacyCommand,
-    argv: [argv[0]!, argv[1]!],
+    argv: [saved, ...rest],
     live,
     ...(typeof bridge === "string" ? { bridge } : {}),
   };

@@ -812,8 +812,29 @@ private PID namespace, a private `/dev` for terminal allocation, and read-only
 mounts for those directories. The provider checks that the sandbox starts before
 inspecting model options. Unsupported hosts and failed sandbox setup stop
 dispatch before any agent is started.
+
+A build that answers for one of those providers itself (§Adapter snapshots)
+starts its own worker inside that same sandbox and materializes nothing, while a
+host that runs the archive keeps running it inside that sandbox with `node`.
+The sandbox is the program launched either way, so the backend and the tools it
+starts are inside it whichever runs, and a sandbox that fails to start never
+leaves an unwrapped worker behind it. Both kinds of host save one record: the
+sandboxed archive coordinate, and the vector
+`[<sandbox…>, "node", <entry>]` beside it, so a diagnostic conversation reopens
+on either. A diagnostic session is found by that whole command and vector rather
+than by an agent name, a basename or the ordinary `node "<entry>"` coordinate.
+A turn a worker answered is attributed to `xmd-bridge` with no adapter digest,
+as any other bridged turn is, and a host running the archive keeps the archive's
+own attribution.
+
 The Codex adapter runs tools under the outer process sandbox. The provider
-selects the adapter mode that avoids applying a second sandbox to those tools.
+selects the adapter mode that avoids applying a second sandbox to those tools,
+and it selects it through the trusted child-environment selection the host
+already makes for that provider's executable; a worker consumes that selection
+on every turn it starts. Every other launch of that worker states the adapter's
+ordinary preset in the same selection, so an inherited environment value, an ACP
+option, an authored knob or a saved preference neither changes what an ordinary
+turn runs under nor selects the diagnostic preset outside a diagnosis.
 
 The profile denies ACP permission requests, supplies no ACP MCP servers and
 uses its sandboxed adapter command for session resolution. A diagnostic
@@ -1752,8 +1773,9 @@ permissions — into one `session/request_permission` on the session that turn
 belongs to. The options are the ones the carried adapter offers for the
 decisions the backend stated, in the same order and with the same words, and the
 decision the selected option stands for is what the backend is told. The sandbox
-the worker states for a turn is the carried adapter's own default preset, so what
-the backend may do without asking is unchanged.
+the worker states for a turn is the preset its host's own launch selection names,
+which is the carried adapter's default on every launch but a diagnosis
+(§Diagnostic profile), so what the backend may do without asking is unchanged.
 
 Anything that is not a decision answers with the carried adapter's own fail-safe
 and grants nothing: cancel for a command or a set of edits, and no permissions at
@@ -1960,7 +1982,8 @@ Each carried adapter keeps two representations of that same invocation. Live
 probing and session execution pass a structured argument vector to ACPX so
 spaces and platform path separators survive without command-line splitting or
 Windows raw-string refusal; where this host runs the archive that vector is the
-two members `["node", <entry>]`, and the adapter entry is separate from the
+two members `["node", <entry>]`, which a diagnosis prefixes with the sandbox it
+proved (§Diagnostic profile), and the adapter entry is separate from the
 host-selected `claude` or `codex` CLI executable that the adapter launches
 privately. Session keys, ownership tuples, construction routes, usage
 attribution and host selector matching retain the released quoted command

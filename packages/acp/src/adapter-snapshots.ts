@@ -33,9 +33,10 @@ import {
   hostCodexExecutable,
   useQuietProcessOutput,
 } from "@executablemd/runtime";
-import { createAgentRegistry, tagCarriedAgentArgv } from "./acpx-runtime.ts";
+import { agentCommandIdentity, createAgentRegistry, tagCarriedAgentArgv } from "./acpx-runtime.ts";
 import type { AcpAgentRegistry, CarriedAgentLaunch } from "./acpx-runtime.ts";
 import type { AcpxProviderDependencies } from "./provider.ts";
+import { CODEX_AGENT_MODE } from "./codex-bridge.ts";
 import { ensure, type Operation, scoped, sleep } from "effection";
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
@@ -923,7 +924,12 @@ export function embeddedAdapterDependencies(
         return { CLAUDE_CODE_EXECUTABLE: yield* hostClaudeExecutable() };
       }
       if (agentName === "codex") {
-        return { CODEX_PATH: yield* hostCodexExecutable() };
+        const CODEX_PATH = yield* hostCodexExecutable();
+        // Only where this host answers for Codex itself. The archive reads the
+        // same variable, and a profile that runs it keeps whatever it was given.
+        return carriedLaunchFor(adapters, agentName)?.bridge === undefined
+          ? { CODEX_PATH }
+          : { CODEX_PATH, [CODEX_AGENT_MODE.variable]: CODEX_AGENT_MODE.ordinary };
       }
       return undefined;
     },
@@ -935,6 +941,76 @@ export function embeddedAdapterDependencies(
         return;
       }
       yield* adapters.materialize(agentName);
+    },
+  };
+}
+
+/**
+ * `members` as a vector a session record can keep, refusing an empty one.
+ *
+ * A launch is at least a program, and a record holding no program names nothing
+ * a later host could compare against.
+ */
+function launchVector(members: readonly string[]): readonly [string, ...string[]] {
+  const [program, ...rest] = members;
+  if (program === undefined) {
+    throw new AdapterSnapshotError("a carried adapter launch names no program to run");
+  }
+  return [program, ...rest];
+}
+
+/**
+ * How a diagnosis launches the providers this build carries, inside the sandbox
+ * it has already started.
+ *
+ * `sandbox` is the wrapper the diagnostic provider proved before it inspected
+ * anything — `sandbox-exec` on macOS, Bubblewrap on Linux — and it comes first in
+ * both halves of the pair, so the backend and every tool it starts stay inside
+ * it. A build that answers for the provider itself runs its own worker there, and
+ * one that does not still runs the archive with `node`; either way nothing
+ * escapes the wrapper, because the wrapper is the program being launched.
+ *
+ * The saved half is the sandboxed archive coordinate and vector a Node-carrying
+ * host would have written, so one diagnostic conversation is reopened by either
+ * kind of host under the same record. The live half is this host's own way to run
+ * it, and reaches no record. Usage attribution, store conversion and launch
+ * refusal all read that pairing through
+ * {@link tagCarriedAgentArgv}, which is why a bridged diagnosis needs nothing
+ * stated about it anywhere else.
+ *
+ * One selection answers all three questions a diagnosis asks of a provider: what
+ * ACPX resolves, whether an archive has to reach the disk first, and which build
+ * a completed turn belongs to. A compiled worker is never materialized, and a
+ * host without one keeps its current sandboxed archive path.
+ */
+export function sandboxedAdapterDependencies(
+  adapters: EmbeddedAdapters,
+  sandbox: readonly string[],
+): Required<Pick<AcpxProviderDependencies, "agentRegistry" | "prepareAgent">> {
+  function sandboxed(agentName: string): CarriedAgentLaunch {
+    const argv = launchVector([...sandbox, "node", adapters.executablePath(agentName)]);
+    const legacyCommand = agentCommandIdentity(argv);
+    const carried = carriedLaunchFor(adapters, agentName);
+    if (carried?.bridge === undefined) {
+      return Object.freeze({ legacyCommand, argv, live: argv });
+    }
+    return Object.freeze({
+      legacyCommand,
+      argv,
+      live: [...sandbox, ...carried.live],
+      bridge: carried.bridge,
+    });
+  }
+
+  return {
+    agentRegistry: {
+      resolve: (agentName: string) => tagCarriedAgentArgv(sandboxed(agentName)),
+      list: () => [...adapters.providers],
+    },
+    *prepareAgent(agentName: string): Operation<void> {
+      if (sandboxed(agentName).bridge === undefined) {
+        yield* adapters.materialize(agentName);
+      }
     },
   };
 }

@@ -26,6 +26,7 @@ export {
   embeddedAdapterIdentities,
   isAdapterBridgeMode,
   overlaidAdapterRegistry,
+  sandboxedAdapterDependencies,
 } from "./src/adapter-snapshots.ts";
 export type {
   AdapterBridges,
@@ -33,4 +34,4 @@ export type {
   EmbeddedAdapterSnapshot,
 } from "./src/adapter-snapshots.ts";
 export { runClaudeBridge } from "./src/claude-bridge.ts";
-export { runCodexBridge } from "./src/codex-bridge.ts";
+export { CODEX_AGENT_MODE, runCodexBridge } from "./src/codex-bridge.ts";

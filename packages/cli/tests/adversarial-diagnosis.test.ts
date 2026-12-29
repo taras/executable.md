@@ -5,13 +5,20 @@ import { useComponentModuleLoader } from "@executablemd/test-support/host";
 import { scoped, spawn } from "effection";
 import type { Operation } from "effection";
 import { join, resolve } from "node:path";
-import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
+import process from "node:process";
+import { ensureDir, exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { collect, registerComponents, useNormalizedOutput } from "@executablemd/core";
 import { agentIdentityComponents } from "@executablemd/agent/host";
 import { API, cwd, Permissions, realpath, useHostFiles } from "@executablemd/runtime";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { z } from "zod";
-import { createEmbeddedAdapters } from "@executablemd/acp/embedded-adapters";
+import {
+  CODEX_AGENT_MODE,
+  createEmbeddedAdapters,
+  embeddedAdapterIdentities,
+} from "@executablemd/acp/embedded-adapters";
+import type { EmbeddedAdapters } from "@executablemd/acp/embedded-adapters";
+import { resolveAgentCommand } from "../../acp/src/acpx-runtime.ts";
 import { executeInstalled } from "@executablemd/core/host";
 import { installAgentProviderStack } from "../src/agent-stack.ts";
 import { git, gitOutput } from "../../git/tests/support/git-remotes.ts";
@@ -185,6 +192,85 @@ function* fixture() {
       expectedRevision = "f".repeat(40);
     },
   };
+}
+
+/**
+ * The diagnostic provider on a host that answers for its providers itself, with
+ * nothing of the workflow above it.
+ *
+ * The document is the smallest one that reaches the provider: a diagnostic
+ * Agent, one session and one turn. What the row then reads is what the provider
+ * handed the runtime — the launch, the saved coordinate, the child environment
+ * and the servers — because those are the facts the sandbox, the record and the
+ * attribution are all decided from.
+ */
+function* bridgedDiagnosis(bridge: string) {
+  const temp = yield* useTempDirectory("xmd-diagnosis-bridged-");
+  const root = (yield* realpath(temp)) ?? temp;
+  const repository = join(root, "repo");
+  git(["init", repository], root, root);
+  const fake = createFakeAcp();
+  fake.script({ reply: "diagnosed" });
+  const prepared: string[] = [];
+  const carried = createEmbeddedAdapters(join(root, "adapters"), {
+    bridges: { relaunch: [join(root, "xmd")], builds: { claude: bridge, codex: bridge } },
+  });
+  // A spread copy keeps the factory's own launch pairs, so the provider still
+  // selects the worker while this row sees every archive it would have written.
+  const adapters: EmbeddedAdapters = {
+    ...carried,
+    *materialize(provider: string) {
+      prepared.push(provider);
+      yield* carried.materialize(provider);
+    },
+  };
+  yield* scoped(function* () {
+    yield* useHostFiles();
+    yield* useComponentModuleLoader();
+    yield* Permissions.around({ files: () => true });
+    yield* useNormalizedOutput();
+    yield* API.Process.around({
+      *exec([options], next) {
+        if (options.command.includes("/usr/bin/true")) {
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        return yield* next(options);
+      },
+    });
+    yield* installAgentProviderStack(
+      {
+        provider: "acpx",
+        defaultAgent: "codex",
+        permissionMode: "approve-all",
+        adapters,
+      },
+      {
+        createRuntime: fake.create,
+        sessionStore: makeStore(),
+        // Stated so the provider installs its own preparation over it, which is
+        // what every production host does.
+        prepareAgent: () => adapters.materialize("codex"),
+      },
+    );
+    const doc = join(root, "diagnosis.md");
+    yield* writeTextFile(
+      doc,
+      [
+        `<Dir path=${JSON.stringify(repository)}>`,
+        '<AgentProvider name="diagnostic-acpx" defaultAgent="codex">',
+        '<Session name="bridged-diagnosis"><Prompt text="why" /></Session>',
+        "</AgentProvider>",
+        "</Dir>",
+        "",
+      ].join("\n"),
+    );
+    yield* collect(
+      yield* executeInstalled({ path: doc, stream: new InMemoryStream(), includes: [components] }, [
+        { components: agentIdentityComponents() },
+      ]),
+    );
+  });
+  return { adapters, fake, prepared, repository, root };
 }
 
 function offer(fake: ReturnType<typeof createFakeAcp>, models: string[]) {
@@ -732,6 +818,58 @@ describe("adversarial problem-solver phase", () => {
     test.changeRevision();
     yield* expectRefusal(test.run(join(test.root, "stale")), "exact assigned revision");
     expect(test.fake.prompts).toHaveLength(1);
+  });
+});
+
+/**
+ * The launch a diagnosis makes on a host that carries its own workers.
+ *
+ * The sandbox the provider proved is the program, and this build's worker runs
+ * inside it: nothing reaches the disk for it, and the record still names the
+ * sandboxed archive a Node-carrying host would have run, so the same diagnostic
+ * conversation reopens on either. Codex is additionally asked for the preset
+ * that puts no second sandbox under the outer one.
+ */
+describe("a diagnosis on a host that answers for its providers itself", () => {
+  it("runs the carried worker inside the sandbox and records the sandboxed archive", function* () {
+    const build = `0.0.0-test+${"c".repeat(64)}`;
+    const test = yield* bridgedDiagnosis(build);
+    const created = test.fake.created.at(-1)!;
+    const registry = created.agentRegistry;
+    const snapshot = embeddedAdapterIdentities().find(({ provider }) => provider === "codex")!;
+    const sandbox = [...registry.resolve("codex")].slice(0, -4);
+
+    // The wrapper comes first, and it is the one the provider proved: the
+    // resolved checkout, Git directory and common Git directory, deduplicated.
+    expect(sandbox[0]).toBe(process.platform === "darwin" ? "/usr/bin/sandbox-exec" : "bwrap");
+    expect(sandbox.join(" ")).toContain(test.repository);
+    // Inside it, this build's own worker rather than the archive.
+    expect([...registry.resolve("codex")].slice(sandbox.length)).toEqual([
+      join(test.root, "xmd"),
+      "__xmd-acp-bridge",
+      "codex",
+      `xmd-bridge@${build}+${snapshot.sha256}`,
+    ]);
+    // The record names the sandboxed archive, which is what makes it the same
+    // record a host with Node writes — and not the ordinary coordinate.
+    expect(resolveAgentCommand(registry, "codex")).toBe(
+      [...sandbox, "node", test.adapters.executablePath("codex")]
+        .map((member) =>
+          /^[A-Za-z0-9_@%+=:,./^~-]+$/u.test(member) ? member : JSON.stringify(member),
+        )
+        .join(" "),
+    );
+    expect(resolveAgentCommand(registry, "codex")).not.toBe(test.adapters.command("codex"));
+
+    // Nothing reached the disk for it: the worker is what runs, so the archive
+    // the record names was never written.
+    expect(test.prepared).toEqual([]);
+    expect(yield* exists(join(test.root, "adapters", snapshot.sha256))).toBe(false);
+
+    // The strict profile the diagnosis keeps, and the one selection Codex's
+    // worker reads its preset from.
+    expect(created.mcpServers).toEqual([]);
+    expect(created.agentProcessEnv?.[CODEX_AGENT_MODE.variable]).toBe(CODEX_AGENT_MODE.diagnostic);
   });
 });
 
