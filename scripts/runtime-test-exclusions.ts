@@ -338,9 +338,9 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     issue: DERIVED_SCOPE,
   },
   {
-    path: "packages/cli/tests/repl-repositories.test.ts",
+    path: "packages/cli/tests/repl-repositories-lock.test.ts",
     reason:
-      "drives the production entry host, which only Deno and the compiled binary register. That Node and Bun start a REPL and perform ordinary File and Dir work without it is proven by packages/cli/tests/repl-repositories-pty.test.ts, which runs everywhere",
+      "the three managed Repository cases hold their checkout slots under kernel-released exclusive advisory locks taken through the Deno runtime; Node and Bun expose no equivalent",
     issue: DERIVED_SCOPE,
   },
   {
