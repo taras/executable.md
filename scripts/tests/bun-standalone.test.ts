@@ -1365,15 +1365,25 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
         }).join()).code,
       ).toBe(0);
 
-      // Killed here whatever the rows below conclude, so one failing check cannot
+      // Ended here whatever the rows below conclude, so one failing check cannot
       // leave a process of this suite's making behind it.
-      const started: number[] = [];
-      yield* ensure(() => {
-        for (const pid of started) {
-          try {
-            process.kill(pid, "SIGKILL");
-          } catch {
-            // Already gone, which is what every row here expects.
+      //
+      // What is ended is resolved again at this moment rather than carried from
+      // when it was seen: an id recorded earlier is a number, and by the time a
+      // row is over the host may have given that number to something else. The
+      // names below are this run's, so asking which processes still carry one —
+      // the same question every check in this row asks — is what makes a signal
+      // this suite's to send.
+      const names: string[] = [];
+      yield* ensure(function* () {
+        for (const name of names) {
+          for (const { pid } of yield* owned(name)) {
+            try {
+              process.kill(pid, "SIGKILL");
+            } catch {
+              // Already gone between that answer and this signal, which is what
+              // every row here expects anyway.
+            }
           }
         }
       });
@@ -1397,6 +1407,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       const named = function* (name: string): Operation<string> {
         const path = join(witness, `xmd-tool-witness-${name}`);
         yield* until(symlink("/bin/sleep", path));
+        names.push(path);
         return path;
       };
 
@@ -1537,9 +1548,6 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
           true,
           true,
         ]);
-        // Anything of this run's still on the host is this suite's to end,
-        // whatever the rows below conclude — and these are the host's own ids.
-        started.push(...(yield* owned(token)).map(({ pid }) => pid));
         // The whole chain was alive, observed from outside while the run was
         // still going, before any of it is asked to be gone.
         if (hold) {
@@ -1563,7 +1571,6 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       // rather than answering the same way to everything.
       expect(yield* owned(control)).toEqual([]);
       const alive = spawnChild(control, ["60"], { stdio: "ignore" });
-      started.push(alive.pid ?? 0);
       expect(yield* owned(control)).toEqual([{ role: "tool", pid: alive.pid }]);
       // And the same name stops counting once that process is gone, which is
       // what the rows above read as quiescence.
