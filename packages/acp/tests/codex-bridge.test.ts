@@ -23,6 +23,7 @@ import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { each, ensure, spawn, stream, until } from "effection";
 import type { Operation } from "effection";
 import { join } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -313,6 +314,19 @@ describe("Tier CB — the launch a bridged provider answers to", () => {
    */
   it("CB4d: names the preset in the launch a diagnosis builds and in no environment", function* () {
     const root = yield* useTempDirectory("xmd-bridge-diagnostic-mode-");
+    // An archive host states the executable it found for the agent, and this row
+    // is about the keys beside it. The runtime running this test is a launchable
+    // executable on every platform, so the selection answers without asking the
+    // machine for a Codex it may not carry.
+    const saved = process.env.CODEX_PATH;
+    process.env.CODEX_PATH = process.execPath;
+    yield* ensure(() => {
+      if (saved === undefined) {
+        delete process.env.CODEX_PATH;
+      } else {
+        process.env.CODEX_PATH = saved;
+      }
+    });
     const selected = function* (options: { bridges?: AdapterBridges }) {
       const adapters = createEmbeddedAdapters(root, options);
       const { agentProcessEnv } = embeddedAdapterDependencies(adapters);
