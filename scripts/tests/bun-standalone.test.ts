@@ -239,14 +239,6 @@ interface Launched {
   settle(within: number): Operation<Closed | undefined>;
   /** Ask it to stop the way a keyboard does. */
   interrupt(): void;
-  /**
-   * Force-stop a still-live invocation once, and say what that established.
-   *
-   * Bounded, and it never throws: a row calling this is already reporting
-   * something, and a cleanup that threw would replace that report with its own.
-   * Calling it again answers with what the one attempt established.
-   */
-  stop(): Operation<string>;
 }
 
 /**
@@ -283,8 +275,6 @@ function* useLaunched(
   const fromStderr = new TextDecoder();
   const closed = withResolvers<Closed>();
   let settled: Closed | undefined;
-  /** What the one forced stop established, so a second caller sends nothing. */
-  let stopped: string | undefined;
   // Declared before the cleanup below and assigned after it: `yield* ensure` is
   // itself a suspension, so an invocation that existed before its release was
   // registered could be stranded by a halt landing in between.
@@ -319,22 +309,16 @@ function* useLaunched(
    * asked. One `SIGKILL` and no escalation, so the single-delivery limit on a
    * handle never applies.
    */
-  function* forceStop(): Operation<string> {
-    if (child === undefined) {
-      return "it never started";
-    }
-    if (settled !== undefined) {
-      return "it had already closed";
-    }
+  function* forceStop(handle: ChildProcess): Operation<string> {
     // `SIGKILL`, not `SIGTERM`: this runs when an invocation is already failing
     // to finish, and the shutdown that is failing is the one a `SIGTERM` would
     // be delivered to.
     const delivery =
-      child.exitCode === null && child.signalCode === null
-        ? child.kill("SIGKILL")
+      handle.exitCode === null && handle.signalCode === null
+        ? handle.kill("SIGKILL")
           ? "SIGKILL delivered"
           : "SIGKILL reached nothing"
-        : `it had already exited (code ${child.exitCode}, signal ${child.signalCode})`;
+        : `it had already exited (code ${handle.exitCode}, signal ${handle.signalCode})`;
     const ended = yield* timebox(STOP_BOUND, () => closed.operation);
     if (!ended.timeout) {
       return `${delivery}, and it closed`;
@@ -342,28 +326,25 @@ function* useLaunched(
     // Something this row does not own still holds that output open. Whatever
     // was going to be reported has already been taken, so the read handles go
     // now rather than leaving the row attached to writers it cannot reach.
-    child.stdout?.destroy();
-    child.stderr?.destroy();
+    handle.stdout?.destroy();
+    handle.stderr?.destroy();
     return `${delivery}, and its output was still open ${STOP_BOUND}ms later`;
   }
 
-  function* stop(): Operation<string> {
-    if (stopped === undefined) {
-      stopped = yield* forceStop();
-    }
-    return stopped;
-  }
-
+  // The finalizer owns forced cleanup, and is the only thing that calls it.
+  // Effection releases a scope once — on success, on a row's failure and on a
+  // halt from outside — so one attempt exists and there is no second one to
+  // reconcile with it. A row never asks for cleanup, so no report can race one.
   yield* ensure(function* () {
     if (child === undefined) {
       return;
     }
     try {
-      // Only a row that is already failing reaches a live invocation here, so
-      // the outcome is reported rather than thrown: the row's own error is the
-      // one worth keeping, and a cleanup that threw would replace it.
-      if (settled === undefined && stopped === undefined) {
-        console.error(`stopping the invocation this row left running: ${yield* stop()}`);
+      // Reported, never thrown: a row that reaches here with an invocation
+      // still open is already carrying its own error, and that is the one worth
+      // keeping.
+      if (settled === undefined) {
+        console.error(`stopping the invocation this row left running: ${yield* forceStop(child)}`);
       }
     } finally {
       child.stdout?.off("data", onStdout);
@@ -412,7 +393,6 @@ function* useLaunched(
     interrupt: () => {
       handle.kill("SIGINT");
     },
-    stop,
   };
 }
 
@@ -832,10 +812,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       // row is reporting, and one that stalled would push the report past it.
       // The handle already says everything a hang needs said.
       const seen = `${launched.state()}. It had written:\n${delimited(launched.output())}`;
-      throw new Error(
-        `the run did not finish within ${TIMEOUT}ms (${seen}). ` +
-          `Stopping it: ${yield* launched.stop()}`,
-      );
+      throw new Error(`the run did not finish within ${TIMEOUT}ms (${seen})`);
     }
     const output = launched.output();
 
@@ -918,8 +895,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       // Taken first, and from the handle alone: see the ordinary row above.
       const seen = `${launched.state()}. It had written:\n${delimited(launched.output())}`;
       throw new Error(
-        `the interrupted invocation never returned within ${CANCELLATION_BOUND}ms (${seen}). ` +
-          `Stopping it: ${yield* launched.stop()}`,
+        `the interrupted invocation never returned within ${CANCELLATION_BOUND}ms (${seen})`,
       );
     }
 
