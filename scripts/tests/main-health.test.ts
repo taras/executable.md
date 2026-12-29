@@ -923,6 +923,24 @@ describe("a lost npm download", () => {
     expect(lostNpmDownload("")).toEqual(false);
   });
 
+  it("classifies the terminal prefetch or preparation failure after recovery", function* () {
+    const body =
+      "error: Failed caching npm package 'zod@4.6.7'\n\nCaused by:\n    error reading a body from connection\n";
+    const lock = "error: The lockfile is out of date\n";
+    expect(lostNpmDownload(`${body}Deno npm prefetch retry\n${lock}`)).toBe(false);
+    expect(lostNpmDownload(`${body}Deno npm prefetch retry\n${body}`)).toBe(true);
+    expect(
+      lostNpmDownload(
+        `${body}Deno npm prefetch retry\nDeno npm prefetch complete\nTask deps\n${lock}`,
+      ),
+    ).toBe(false);
+    expect(
+      lostNpmDownload(
+        `${body}Deno npm prefetch retry\nDeno npm prefetch complete\nTask deps\n${body}`,
+      ),
+    ).toBe(true);
+  });
+
   it("asks for no report and no assignment, even with an incident already open", function* () {
     expect(decide({ authoritative: run(), report: undefined, recoverable: true })).toEqual({
       report: "none",
