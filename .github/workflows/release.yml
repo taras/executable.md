@@ -99,7 +99,9 @@ jobs:
           deno-version: v2.9.6
 
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       # The compile below is `--cached-only`, and `deno compile --target`
       # resolves the npm packages of the platform it compiles *for* — which host

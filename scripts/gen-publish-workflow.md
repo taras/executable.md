@@ -149,7 +149,9 @@ npm stays per-package in `publish-one.yml`, and this job runs in the same
 
         # A build installs nothing, so a fresh checkout prepares first (spec §8).
         - name: Install dependencies
-          run: deno task deps
+          run: |
+            bash scripts/ci-prefetch.sh
+            deno task deps
 
         # deno publish filters already-published members itself, so a rerun after
         # a partial publish completes the members that are missing (spec §7).

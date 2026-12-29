@@ -72,7 +72,9 @@ jobs:
           deno-version: v2.9.6
 
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       - run: pnpm install
 
@@ -120,7 +122,9 @@ jobs:
 
       # Preparing is its own step: a build installs nothing (AGENTS.md).
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       - name: Typecheck
         run: deno task check
@@ -194,6 +198,7 @@ jobs:
         working-directory: repl bench checkout
         shell: bash
         run: |
+          bash scripts/ci-prefetch.sh
           deno task setup
           test "$(bun --version)" = "1.5.0"
 
@@ -303,7 +308,9 @@ jobs:
           deno-version: v2.9.6
 
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       - name: The workspace is publishable to JSR
         run: deno task check:jsr
@@ -340,7 +347,9 @@ jobs:
       # preamble and every target inherits it. The repeat is deliberate: what
       # the document does is not conditional on who ran it.
       - name: Prepare the checkout
-        run: deno task setup
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task setup
 
       # The README documents how a contributor prepares a checkout and builds
       # the binary, and this is that document doing it. Everything below
@@ -683,7 +692,9 @@ jobs:
           test "$(deno --version | awk 'NR == 1 { print $2 }')" = "2.9.6"
 
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       # Entries keep their path beneath `packages/`. A rerun replaces them.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -915,7 +926,9 @@ jobs:
 
       # Caches the harness's own graph, so it can run --cached-only below.
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       - name: Confirm the pinned Bun
         run: test "$(bun --version)" = "1.5.0"
@@ -973,7 +986,9 @@ jobs:
           deno-version: v2.9.6
 
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       - run: pnpm install
 
@@ -1017,7 +1032,9 @@ jobs:
           deno-version: v2.9.6
 
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       - run: bun install
 

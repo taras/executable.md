@@ -554,6 +554,14 @@ job adds target preparation on top, for the target it is compiling:
   before `deno publish`.
 - **`release.yml`**, before target preparation and `scripts/compile.ts`.
 
+CI and release preparation run `scripts/ci-prefetch.sh` in the same preparation
+step before invoking `deno task deps` or `deno task setup`. The script runs
+`deno task --frozen --eval true` and repeats it once after an ordinary failure.
+It does not repeat after signal termination. This is where Deno can first fetch
+npm packages, before a task's script starts. Both attempts print their output;
+a second failure stops the step. Subsequent preparation and checks run once.
+Contributor setup commands do not run the prefetch.
+
 `ci.yml`'s `smoke` job is where every compiled-binary property is proved,
 because each one depends on `deno compile` having kept something:
 `scripts/smoke-foreground.ts` for a foreground command's live output and exit

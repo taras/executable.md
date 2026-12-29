@@ -47,7 +47,9 @@ jobs:
           registry-url: https://registry.npmjs.org
 
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       # One attempt. The builder constructs this package's internal closure from
       # this checkout, so nothing here waits on npm indexing a sibling the
