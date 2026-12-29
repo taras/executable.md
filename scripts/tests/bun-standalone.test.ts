@@ -19,7 +19,9 @@
  * `bun-session-ownership.test.ts` and `bun-sidekick-sessions.test.ts`.
  *
  * The REPL row needs a POSIX terminal, so on Windows this suite runs no terminal
- * engine.
+ * engine, and the diagnosis row needs a process sandbox this host provides, so
+ * it runs on macOS and Linux and the unsupported-host refusal is held by
+ * `packages/cli/tests/adversarial-diagnosis.test.ts`.
  *
  * The suite builds one executable and every row but the incomplete build's runs
  * it. The file is only read; what a row writes lands in its own directory.
@@ -32,7 +34,7 @@ import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { cp, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { cp, readdir, readFile, realpath, stat, symlink } from "node:fs/promises";
 import { delimiter, isAbsolute, join, relative } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -864,6 +866,253 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       expect(events.filter((entry) => entry["event"] === "turn/accepted").length).toBe(1);
     },
   );
+
+  /**
+   * The standalone problem-solver profile, on the executable that carries no
+   * Node to run either provider's archive with.
+   *
+   * Three things have to be true at once, and only a real run can show it. The
+   * provider has to prove a process sandbox before it inspects anything; what
+   * runs inside that sandbox has to be this build's own worker, because the row
+   * keeps `PATH` free of `node` and `npm` and leaves the adapter cache empty; and
+   * the record the run saves has to stay the sandboxed archive's, so the same
+   * diagnostic conversation reopens on a host that does carry Node.
+   *
+   * The checkout is a linked worktree, so the three protected roots are three
+   * distinct directories rather than one repeated: the worktree, its own Git
+   * directory under the main checkout, and the common Git directory. The
+   * backend's tool child then writes to each of them and to a control outside,
+   * which is the only statement that the restriction reached a descendant rather
+   * than the wrapped process alone.
+   *
+   * `--approve-all` is on the command line on purpose. An authored allow policy
+   * is exactly what the strict profile has to refuse, and the backend asks for a
+   * command approval so that refusal is something the CLI double records.
+   */
+  const itSandboxed = WINDOWS ? it.skip : it;
+
+  itSandboxed("diagnoses inside its own sandbox, with no Node to run either archive", function* () {
+    const xmd = yield* useElsewhere(binary);
+    const doubles = yield* useTempDirectory("xmd-bun-diagnosis-double-");
+    const compiled = function* (fixture: string, name: string): Operation<string> {
+      const target = join(doubles, name);
+      const built = yield* exec(shellQuote(process.execPath), {
+        arguments: ["--no-install", "build", "--compile", join(ROOT, fixture), "--outfile", target],
+        cwd: ROOT,
+        env: { ...process.env, BUN_INSTALL_CACHE_DIR: doubles },
+      }).join();
+      expect([name, built.code, built.stderr]).toEqual([name, 0, ""]);
+      return target;
+    };
+    const codex = yield* compiled("packages/acp/tests/fixtures/fake-codex-app-server.cjs", "codex");
+    const claude = yield* compiled(
+      "packages/acp/tests/fixtures/fake-claude-stream-cli.cjs",
+      "claude",
+    );
+
+    // The one command the provider needs from this machine, and nothing else:
+    // the sandbox and the liveness probe are named by absolute path, so what is
+    // on `PATH` is `git` alone — no `node`, no `npm`, nothing that could run
+    // either archive.
+    const found = yield* exec(shellQuote("/bin/sh"), {
+      arguments: ["-c", "command -v git"],
+    }).join();
+    expect(found.code).toBe(0);
+    const tools = join(xmd.directory, "tools");
+    yield* ensureDir(tools);
+    yield* until(symlink(found.stdout.trim(), join(tools, "git")));
+    expect(yield* until(readdir(tools))).toEqual(["git"]);
+
+    const run = function* (args: readonly string[]): Operation<ProcessResult> {
+      return yield* exec(shellQuote(found.stdout.trim()), {
+        arguments: [...args],
+        cwd: xmd.directory,
+      }).join();
+    };
+    const main = join(xmd.directory, "main");
+    const checkout = join(xmd.directory, "checkout");
+    yield* ensureDir(main);
+    for (const args of [
+      ["init", "-q", main],
+      ["-C", main, "config", "user.name", "Fixture"],
+      ["-C", main, "config", "user.email", "f@example.test"],
+    ]) {
+      expect(args.join(" ") + String((yield* run(args)).code)).toBe(args.join(" ") + "0");
+    }
+    yield* writeTextFile(join(main, "tracked"), "unchanged\n");
+    for (const args of [
+      ["-C", main, "add", "tracked"],
+      ["-C", main, "commit", "-qm", "fixture"],
+      ["-C", main, "worktree", "add", "-q", checkout],
+    ]) {
+      expect(args.join(" ") + String((yield* run(args)).code)).toBe(args.join(" ") + "0");
+    }
+
+    // The three roots the provider protects, as it resolves them.
+    const resolved = function* (path: string): Operation<string> {
+      return yield* until(realpath(path));
+    };
+    const protectedRoots = [
+      yield* resolved(checkout),
+      yield* resolved(join(main, ".git", "worktrees", "checkout")),
+      yield* resolved(join(main, ".git")),
+    ];
+    expect(new Set(protectedRoots).size).toBe(3);
+
+    const control = join(xmd.directory, "control.txt");
+    const report = join(xmd.directory, "write-probe.json");
+    const state = join(xmd.directory, "codex-state");
+    yield* ensureDir(join(state, "holders"));
+    yield* ensureDir(join(state, "replies"));
+    for (const turn of [1, 2, 3]) {
+      yield* writeTextFile(join(state, "replies", `${turn}.txt`), `diagnosis answer ${turn}`);
+    }
+    const provider = {
+      PATH: tools,
+      CODEX_PATH: codex,
+      CLAUDE_CODE_EXECUTABLE: claude,
+      FAKE_CODEX_WRITERS: state,
+      FAKE_CODEX_CATALOG: "sol",
+      FAKE_CODEX_WRITE_PROBE: JSON.stringify({
+        paths: [control, ...protectedRoots.map((root) => join(root, "witness"))],
+        report,
+      }),
+      // What an inherited environment would ask for. The host's own selection
+      // decides the preset, and a diagnosis is the one launch that selects this.
+      INITIAL_AGENT_MODE: "read-only",
+    };
+
+    const asked = function* (
+      name: string,
+      agent: string,
+      extra: Record<string, string> = {},
+    ): Operation<Record<string, unknown>> {
+      const trace = join(xmd.directory, `${name}.jsonl`);
+      yield* writeTextFile(
+        join(xmd.directory, `${name}.md`),
+        [
+          `<Dir path=${JSON.stringify(checkout)}>`,
+          `<AgentProvider name="diagnostic-acpx" defaultAgent=${JSON.stringify(agent)}>`,
+          `<Session name="standalone-diagnosis-${agent}"` +
+            (agent === "codex" ? ' model="gpt-5.6-sol" effort="low"' : "") +
+            `><Prompt text="${name} question" /></Session>`,
+          "</AgentProvider>",
+          "</Dir>",
+          "",
+        ].join("\n"),
+      );
+      const outcome = yield* xmd.run(
+        ["run", `${name}.md`, "--allow-absolute", "--approve-all", "--journal", trace, "--raw"],
+        { ...provider, ...extra },
+      );
+      const records = (yield* readTextFile(trace))
+        .split("\n")
+        .filter((line) => line.includes('"agent_prompt"'))
+        .map((line) => Object(Reflect.get(Object(JSON.parse(line)), "result")))
+        .map((result) => Object(Reflect.get(result, "value")));
+      expect([name, records.length]).toEqual([name, 1]);
+      return records[0]!;
+    };
+
+    const first = yield* asked("codex-first", "codex");
+    // The same named session in another process: a reopen, not a second thread.
+    const second = yield* asked("codex-reopen", "codex");
+    expect([first["status"], second["status"]]).toEqual(["completed", "completed"]);
+    expect([first["text"], second["text"]]).toEqual([
+      expect.stringContaining("diagnosis answer 1"),
+      expect.stringContaining("diagnosis answer 2"),
+    ]);
+
+    // An authored allow policy does not reach a diagnosis. The backend asks for
+    // one command approval, the strict profile grants nothing, and the turn it
+    // belongs to fails rather than running under a decision nobody made.
+    const refused = yield* asked("codex-refused", "codex", { FAKE_CODEX_APPROVAL: "command" });
+    expect(refused["status"]).toBe("failed");
+    expect(Reflect.get(Object(refused["error"]), "name")).toBe("AgentToolPermissionRefused");
+
+    const events = (yield* readTextFile(join(state, "events.jsonl")))
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => Object(JSON.parse(line)) as Record<string, unknown>);
+    const threads = new Set(
+      events.flatMap((entry) => (entry["thread"] === undefined ? [] : [String(entry["thread"])])),
+    );
+    expect([...threads].length).toBe(1);
+    const started = events.filter((entry) => entry["event"] === "turn/start");
+    // The configuration the document asked for reached the backend, and so did
+    // the preset the diagnosis selected — not the `read-only` the environment
+    // this run inherited asked for, and not the ordinary workspace preset.
+    expect(
+      started.map((entry) => [
+        entry["model"],
+        entry["effort"],
+        entry["approvalPolicy"],
+        entry["sandbox"],
+      ]),
+    ).toEqual(Array.from({ length: 3 }, () => ["gpt-5.6-sol", "low", "never", "dangerFullAccess"]));
+    expect(events.filter((entry) => entry["event"] === "turn/accepted").length).toBe(3);
+    expect(events.some((entry) => entry["event"] === "thread/resume")).toBe(true);
+
+    // The refusal is what the backend was told, and the only decision it got.
+    expect(
+      events
+        .filter((entry) => entry["event"] === "approval-decision")
+        .map((entry) => entry["decision"]),
+    ).toEqual(["decline"]);
+
+    // A tool the backend started — a child of a child of the wrapped process —
+    // reaches a control outside the checkout and none of the three roots.
+    const attempted = JSON.parse(yield* readTextFile(report)) as {
+      path: string;
+      status: number | null;
+    }[];
+    expect(attempted.map(({ path, status }) => [path, status === 0])).toEqual([
+      [control, true],
+      ...protectedRoots.map((root) => [join(root, "witness"), false]),
+    ]);
+    expect(yield* exists(control)).toBe(true);
+    for (const root of protectedRoots) {
+      expect(yield* exists(join(root, "witness"))).toBe(false);
+    }
+
+    const claudeTurn = yield* asked("claude-first", "claude");
+    expect(claudeTurn["text"]).toContain("fixture answer");
+
+    // Both providers saved the sandboxed archive's record, which is the record a
+    // host carrying Node writes for the same conversation.
+    const sessions = join(xmd.directory, ".acpx", "sessions");
+    const saved = [];
+    for (const name of yield* until(readdir(sessions))) {
+      saved.push(JSON.parse(yield* readTextFile(join(sessions, name))));
+    }
+    expect(saved.length).toBe(2);
+    const wrapper = process.platform === "darwin" ? "/usr/bin/sandbox-exec" : "bwrap";
+    for (const record of saved) {
+      const command = String(record.agent_command);
+      expect(command.startsWith(`${wrapper} `)).toBe(true);
+      expect(command).toMatch(/ node .*index\.js$/u);
+      for (const root of protectedRoots) {
+        expect(command).toContain(root);
+      }
+      // The worker is what spoke, and it says which backend and dialect it drove.
+      expect(record.agent_info?.name).toBe("xmd-acp-bridge");
+      expect(Object.keys(record.initialize_meta ?? {})).toContain("executablemd.acp-bridge/v1");
+    }
+    expect(saved.map((record) => record.agent_info?.title).sort()).toEqual(["Claude", "Codex"]);
+
+    // Nothing was put on disk for either: the archives the records name were
+    // never written, because the workers are what ran.
+    expect(yield* exists(join(xmd.directory, ".xmd", "adapters"))).toBe(false);
+
+    // A turn a worker answered is attributed to the worker, with no adapter
+    // digest, and the host that measured it is the compiled one.
+    for (const retained of [first, second, refused, claudeTurn]) {
+      const usage = Object(retained["usage"]);
+      const provenance = Object(usage["provenance"]);
+      expect(Reflect.get(provenance, "adapter")).toEqual({ version: "xmd-bridge" });
+      expect(Reflect.get(provenance, "host")).toBe("compiled");
+    }
+  });
 
   const itInTerminal = WINDOWS ? it.skip : it;
 

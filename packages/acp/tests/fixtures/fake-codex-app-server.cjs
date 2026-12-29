@@ -35,6 +35,34 @@ const { randomBytes } = require("node:crypto");
  * carries, and `turn/accepted` follows only for a start the holder made.
  */
 const WRITERS = process.env.FAKE_CODEX_WRITERS;
+
+/**
+ * What a tool this backend starts can reach, when `FAKE_CODEX_WRITE_PROBE` asks.
+ *
+ * A child of this process, which is itself a child of whatever started the App
+ * Server: a case watching a process sandbox needs the answer from a descendant
+ * rather than from the wrapped process, because an outer sandbox that reached
+ * only its direct child would pass a check made on that child alone. The report
+ * names every path it tried and what the write there did, so one run states both
+ * the control it could reach and each root it could not.
+ */
+const WRITE_PROBE = process.env.FAKE_CODEX_WRITE_PROBE;
+
+function writeProbe() {
+  if (!WRITE_PROBE) {
+    return;
+  }
+  const { paths, report } = JSON.parse(WRITE_PROBE);
+  const attempted = paths.map((path) => {
+    const outcome = require("node:child_process").spawnSync(
+      "/bin/sh",
+      ["-c", `: > ${JSON.stringify(path)}`],
+      { encoding: "utf8" },
+    );
+    return { path, status: outcome.status, stderr: (outcome.stderr ?? "").trim() };
+  });
+  fs.writeFileSync(report, JSON.stringify(attempted) + "\n");
+}
 const CONNECTION = `connection-${randomBytes(4).toString("hex")}`;
 const WRITER = `writer-${randomBytes(4).toString("hex")}`;
 let retaining = false;
@@ -775,6 +803,10 @@ function writerTable(message) {
         markers: markersIn(message.params),
         model: message.params?.model ?? null,
         effort: message.params?.effort ?? null,
+        // What the caller stated this turn may do without asking, which is the
+        // only statement about it the backend acts on.
+        approvalPolicy: message.params?.approvalPolicy ?? null,
+        sandbox: message.params?.sandboxPolicy?.type ?? null,
       });
       if (!holds(threadId)) {
         event({ event: "turn/start refused", thread: threadId });
@@ -789,6 +821,7 @@ function writerTable(message) {
       const turnId = `turn:${threadId}:${ordinal}`;
       retaining ||= fs.existsSync(join(WRITERS, "retain", String(ordinal)));
       event({ event: "turn/accepted", thread: threadId, turn: turnId });
+      writeProbe();
       send({
         jsonrpc: "2.0",
         method: "turn/started",

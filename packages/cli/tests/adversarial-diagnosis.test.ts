@@ -204,7 +204,10 @@ function* fixture() {
  * and the servers — because those are the facts the sandbox, the record and the
  * attribution are all decided from.
  */
-function* bridgedDiagnosis(bridge: string) {
+function* bridgedDiagnosis(
+  bridge: string,
+  host: { readonly os?: string; readonly preflight?: number } = {},
+) {
   const temp = yield* useTempDirectory("xmd-diagnosis-bridged-");
   const root = (yield* realpath(temp)) ?? temp;
   const repository = join(root, "repo");
@@ -212,6 +215,7 @@ function* bridgedDiagnosis(bridge: string) {
   const fake = createFakeAcp();
   fake.script({ reply: "diagnosed" });
   const prepared: string[] = [];
+  let refusal: string | undefined;
   const carried = createEmbeddedAdapters(join(root, "adapters"), {
     bridges: { relaunch: [join(root, "xmd")], builds: { claude: bridge, codex: bridge } },
   });
@@ -232,11 +236,19 @@ function* bridgedDiagnosis(bridge: string) {
     yield* API.Process.around({
       *exec([options], next) {
         if (options.command.includes("/usr/bin/true")) {
-          return { exitCode: 0, stdout: "", stderr: "" };
+          return { exitCode: host.preflight ?? 0, stdout: "", stderr: "" };
         }
         return yield* next(options);
       },
     });
+    if (host.os !== undefined) {
+      const os = host.os;
+      yield* API.Env.around({
+        *platform([], next) {
+          return { ...(yield* next()), os };
+        },
+      });
+    }
     yield* installAgentProviderStack(
       {
         provider: "acpx",
@@ -264,13 +276,18 @@ function* bridgedDiagnosis(bridge: string) {
         "",
       ].join("\n"),
     );
-    yield* collect(
-      yield* executeInstalled({ path: doc, stream: new InMemoryStream(), includes: [components] }, [
-        { components: agentIdentityComponents() },
-      ]),
-    );
+    try {
+      yield* collect(
+        yield* executeInstalled(
+          { path: doc, stream: new InMemoryStream(), includes: [components] },
+          [{ components: agentIdentityComponents() }],
+        ),
+      );
+    } catch (error) {
+      refusal = String(error);
+    }
   });
-  return { adapters, fake, prepared, repository, root };
+  return { adapters, fake, prepared, refusal, repository, root };
 }
 
 function offer(fake: ReturnType<typeof createFakeAcp>, models: string[]) {
@@ -871,6 +888,30 @@ describe("a diagnosis on a host that answers for its providers itself", () => {
     expect(created.mcpServers).toEqual([]);
     expect(created.agentProcessEnv?.[CODEX_AGENT_MODE.variable]).toBe(CODEX_AGENT_MODE.diagnostic);
   });
+
+  /**
+   * The two refusals that have to happen before anything starts.
+   *
+   * A host with no process sandbox is one a diagnosis cannot be run on at all,
+   * and a sandbox that will not start is the same situation discovered a moment
+   * later. Neither may fall back to an unwrapped worker, so the statement each
+   * row makes is that no runtime was created and no session was asked for —
+   * which is also what a Windows host reaches, whatever it carries.
+   */
+  for (const [name, host, message] of [
+    ["an unsupported host", { os: "win32" }, "macOS sandbox-exec or Linux bubblewrap"],
+    [
+      "a sandbox that will not start",
+      { preflight: 1 },
+      "could not start the read-only checkout sandbox",
+    ],
+  ] as const) {
+    it(`starts no worker on ${name}`, function* () {
+      const test = yield* bridgedDiagnosis(`0.0.0-test+${"d".repeat(64)}`, host);
+      expect(test.refusal).toContain(message);
+      expect([test.fake.created, test.fake.ensured, test.prepared]).toEqual([[], [], []]);
+    });
+  }
 });
 
 function* expectRefusal(operation: Operation<string>, message: string) {
