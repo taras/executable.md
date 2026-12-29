@@ -194,6 +194,11 @@ describe("xmd run: asking in the terminal", () => {
     const narrowed = host.rows();
     const from = narrowed.findLastIndex((line) => line.startsWith("? "));
     expect(narrowed.slice(from).join(" ")).toMatch(/else does\?.*▎ 2\.4\.0.*Submit.*Ctrl\+C stop/);
+    expect(
+      host.terminal.presented.some((bytes) =>
+        new TextDecoder().decode(bytes).includes("\x1b[?2026"),
+      ),
+    ).toBe(false);
 
     host.terminal.feed("\r\r");
     expect(yield* run).toContain("Ship 2.4.0.");

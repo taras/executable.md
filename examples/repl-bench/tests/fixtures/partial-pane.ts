@@ -17,6 +17,7 @@ const scenarioSchema = z.object({
   delayMs: z.int().nonnegative().optional(),
   timeout: z.int().positive().optional(),
   cancelAfterMs: z.int().nonnegative().optional(),
+  endAfterHead: z.boolean().optional(),
 });
 
 function microtask() {
@@ -66,6 +67,12 @@ main(function* ([rawOptions, rawScenario]) {
     for (const chunk of scenario.head) {
       pty.deliver(chunk);
       yield* microtask();
+    }
+    if (scenario.endAfterHead === true) {
+      pty.eof();
+      pty.exit(0);
+      outcome = yield* reading;
+      return;
     }
     if (scenario.cancelAfterMs !== undefined) {
       if (scenario.cancelAfterMs > 0) {

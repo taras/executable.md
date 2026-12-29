@@ -2054,7 +2054,7 @@ describe("REPL terminal: giving the terminal back", () => {
     givenBack(terminal.log);
   });
 
-  it("H2: renderer brackets non-empty frames with DEC mode 2026 and teardown releases it", function* () {
+  it("H2: the REPL screen brackets presentations while renderer bytes stay raw", function* () {
     const renderer = yield* useReplRenderer({ columns: 20, rows: 3 });
     const ops = [
       open("root", { layout: { width: fixed(20), height: fixed(3) } }),
@@ -2076,9 +2076,20 @@ describe("REPL terminal: giving the terminal back", () => {
       throw first.error;
     }
     const output = new TextDecoder().decode(first.value.output);
-    expect(output.startsWith("\x1b[?2026h")).toBe(true);
-    expect(output.endsWith("\x1b[?2026l")).toBe(true);
+    expect(output.startsWith("\x1b[?2026h")).toBe(false);
+    expect(output.endsWith("\x1b[?2026l")).toBe(false);
     expect(output).toContain("frame one");
+
+    const terminal = recordingTerminal();
+    yield* terminal.install();
+    const screen = yield* useReplScreen();
+    yield* screen.present(first.value.output);
+    const applied = terminal.log.applied.at(-1) ?? "";
+    expect(applied.startsWith("\x1b[?2026h")).toBe(true);
+    expect(applied.endsWith("\x1b[?2026l")).toBe(true);
+    expect(applied).toContain("frame one");
+    yield* screen.present(new Uint8Array());
+    expect(terminal.log.applied.at(-1)).toBe("");
 
     const unchanged = yield* renderer.draw({ ...request, tree: 2 });
     if (!unchanged.ok) {
@@ -2189,9 +2200,9 @@ describe("REPL terminal background", () => {
     expect(screen.lightBackground?.()).toBe(false);
 
     yield* screen.present(BYTES.encode("first frame"));
-    expect(terminal.log.applied.at(-1)).toBe("first frame\x1b]11;?\x1b\\");
+    expect(terminal.log.applied.at(-1)).toBe("\x1b[?2026hfirst frame\x1b]11;?\x1b\\\x1b[?2026l");
     yield* screen.present(BYTES.encode("next frame"));
-    expect(terminal.log.applied.at(-1)).toBe("next frame");
+    expect(terminal.log.applied.at(-1)).toBe("\x1b[?2026hnext frame\x1b[?2026l");
 
     terminal.log.feed(BYTES.encode("a\x1b]11;rgb:ffff/"));
     terminal.log.feed(BYTES.encode("ffff/ffff\x1b"));
