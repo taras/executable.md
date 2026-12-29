@@ -526,7 +526,8 @@ describe("pinned producer archive requests", () => {
     ["Claude source recovers from 503", [503, 200], "ok"],
     ["WASI SDK recovers from 502 and 504", [502, 504, 200], "ok"],
     ["persistent 503 reports the asset", [503, 503, 503], "HTTP 503"],
-    ["missing archive fails integrity", [503, 200], "expected SHA-256"],
+    ["corrupt archive after 503 fails integrity", [503, 200], "expected SHA-256"],
+    ["404 is reported without retry", [404], "HTTP 404"],
   ] as const) {
     it(name, function* () {
       const good = new TextEncoder().encode("pinned archive");
@@ -534,7 +535,10 @@ describe("pinned producer archive requests", () => {
       const origin = yield* useArchives(() => {
         const status = statuses[seen.length] ?? 200;
         seen.push(status);
-        return { status, bytes: name.startsWith("missing") ? new Uint8Array() : good };
+        return {
+          status,
+          bytes: name.startsWith("corrupt") ? new Uint8Array() : good,
+        };
       });
       const pin = { url: `${origin}/archive.tgz`, sha256: sha256(good), bytes: good.length };
       let outcome = "ok";
@@ -547,6 +551,38 @@ describe("pinned producer archive requests", () => {
       expect(seen).toEqual(statuses);
     });
   }
+
+  it("closes unfinished 503 bodies before successful retry returns", function* () {
+    const good = new TextEncoder().encode("pinned archive");
+    let requests = 0;
+    let open = 0;
+    const origin = yield* resource(function* (provide) {
+      const server = createHttpServer((_request, response) => {
+        requests++;
+        open++;
+        response.on("close", () => open--);
+        if (requests < 3) {
+          response.writeHead(503);
+          response.write("unfinished");
+        } else {
+          response.end(good);
+        }
+      });
+      yield* ensure(() => close(server));
+      server.listen(0, "127.0.0.1");
+      yield* once(server, "listening");
+      yield* provide(`http://127.0.0.1:${port(server.address())}`);
+    });
+    const bytes = yield* downloadClaudeInput({
+      url: `${origin}/archive.tgz`,
+      sha256: sha256(good),
+      bytes: good.length,
+    });
+    yield* sleep(50);
+    expect(bytes).toEqual(good);
+    expect(requests).toBe(3);
+    expect(open).toBe(0);
+  });
 });
 
 function ended(code: number): Process {

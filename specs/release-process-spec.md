@@ -1059,7 +1059,7 @@ ACP explicitly includes the generated module in JSR publication. The npm builder
 
 Exact public source and SDK hashes, patch and compiler pins, deterministic file/container metadata, expected archive/module hashes and runtime correspondence are verified independently. Fresh preparation reproduces identical output. Distribution checks inspect JSR contents, execute the emitted npm package and exercise the host binary's prepared Claude path with a fake backend. `verify:clean` prepares a clone and proves the subsequent builds stay offline and leave dependency state and locks unchanged.
 
-Each pinned producer archive request in Claude and terminal preparation permits three HTTP attempts after transient 5xx responses, with a short delay between attempts. Other HTTP failures and downloaded bytes that fail a pin stop preparation. Deno and native Bun preparation use the same archive request path; retrying an archive does not repeat the producer build or publish partial output.
+The shared Claude and terminal input archive path makes up to three total HTTP attempts when a response is 5xx, releasing each unsuccessful response before another attempt or refusal. Other HTTP failures and downloaded bytes that fail a pin stop preparation. Deno and native Bun preparation use this path; retrying an archive does not repeat the producer build or publish partial output. Ghostty's separate release fetch is outside this path.
 
 ### Preparing it with Bun
 
