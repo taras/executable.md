@@ -34,6 +34,9 @@ interface LockingRuntime {
   ): AdvisoryLockFile;
 }
 
+/** Open or create a sidecar for reading and writing without truncating it. */
+export type AdvisoryLockOpener = (path: string) => AdvisoryLockFile;
+
 /**
  * Whether the global this host found is one that opens files.
  *
@@ -91,7 +94,11 @@ export function releaseAdvisoryLock(file: AdvisoryLockFile): void {
  * ordering a descriptor outliving its owner comes from: `ensure` suspends, and
  * an owner halted while it registers unwinds with no cleanup on it at all.
  */
-export function useAdvisoryLock(path: string): Operation<AdvisoryLockFile | undefined> {
+export function useAdvisoryLock(
+  path: string,
+  open: AdvisoryLockOpener = (name) =>
+    locking().openSync(name, { read: true, write: true, create: true }),
+): Operation<AdvisoryLockFile | undefined> {
   return resource<AdvisoryLockFile | undefined>(function* (provide) {
     yield* ensureDir(dirname(path));
 
@@ -110,7 +117,7 @@ export function useAdvisoryLock(path: string): Operation<AdvisoryLockFile | unde
       }
     });
 
-    file = locking().openSync(path, { read: true, write: true, create: true });
+    file = open(path);
     try {
       locked = file.tryLockSync(true);
     } catch (error) {
