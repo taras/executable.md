@@ -59,6 +59,7 @@ import type { Operation } from "effection";
 
 import { replMountsJourney } from "../../packages/cli/tests/support/repl-mounts-journey.ts";
 import type { Json } from "../../packages/web/src/json.ts";
+import { diagnosticSandbox } from "../../packages/cli/src/diagnostic-agent.ts";
 import { livePage } from "../../packages/web/src/live-page.ts";
 import { renderBody } from "../../packages/web/src/markdown.ts";
 import { FormOpener } from "../../packages/web/src/opener.ts";
@@ -968,7 +969,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
    * It is the sandbox and not a runtime: linking it adds nothing that could run
    * either provider's archive, which is what the Node-free row is about.
    */
-  function* sandboxCommand(): Operation<{ wrapper: string; found: string }> {
+  function* sandboxCommand(): Operation<{ wrapper: string; found: string; starts: boolean }> {
     const wrapper = process.platform === "darwin" ? "/usr/bin/sandbox-exec" : "bwrap";
     const read = yield* exec(shellQuote("/bin/sh"), {
       arguments: ["-c", `command -v ${wrapper}`],
@@ -976,7 +977,15 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     // Named before anything is built: a host without it cannot run a diagnosis at
     // all, and that is a missing program rather than a product failure.
     expect([wrapper, read.code, read.stdout.trim() === ""]).toEqual([wrapper, 0, false]);
-    return { wrapper, found: read.stdout.trim() };
+    // Here and able to start are different questions, and the second is the
+    // product's: these are the flags its preflight uses, run against a real
+    // directory. Hosted Ubuntu answers no — it refuses an unprivileged user
+    // namespace to a program carrying no AppArmor profile that names `userns`
+    // — and a machine that answers no has a refusal to prove, not a diagnosis.
+    const probe = yield* exec(shellQuote(read.stdout.trim()), {
+      arguments: [...diagnosticSandbox(process.platform, [ROOT]).slice(1), "/usr/bin/true"],
+    }).join();
+    return { wrapper, found: read.stdout.trim(), starts: probe.code === 0 };
   }
 
   /**
@@ -996,8 +1005,66 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     return [sandbox.wrapper];
   }
 
+  /**
+   * What a row proves on a machine whose sandbox will not start.
+   *
+   * A diagnosis is the one route that must never reach an adapter outside its
+   * sandbox, so where the sandbox cannot start there is exactly one thing to
+   * observe: the refusal, before any adapter, any archive and any turn. The row
+   * asserts that whole contract and says which of the two it proved, so a job
+   * that is green this way is never read as Linux qualification it did not
+   * earn.
+   */
+  function* provesRefusalWithoutSandbox(row: string): Operation<void> {
+    const xmd = yield* useElsewhere(binary);
+    const git = yield* exec(shellQuote("/bin/sh"), {
+      arguments: ["-c", "command -v git"],
+    }).join();
+    expect(git.code).toBe(0);
+    const tools = join(xmd.directory, "tools");
+    yield* ensureDir(tools);
+    yield* until(symlink(git.stdout.trim(), join(tools, "git")));
+    const checkout = join(xmd.directory, "checkout");
+    yield* ensureDir(checkout);
+    for (const args of [["init", "-q", checkout]]) {
+      expect((yield* exec(shellQuote(git.stdout.trim()), { arguments: args }).join()).code).toBe(0);
+    }
+    const trace = join(xmd.directory, "refusal.jsonl");
+    yield* writeTextFile(
+      join(xmd.directory, "refusal.md"),
+      [
+        `<Dir path=${JSON.stringify(checkout)}>`,
+        '<AgentProvider name="diagnostic-acpx" defaultAgent="codex">',
+        '<Session name="refused"><Prompt text="refused question" /></Session>',
+        "</AgentProvider>",
+        "</Dir>",
+        "",
+      ].join("\n"),
+    );
+    const outcome = yield* xmd.run(
+      ["run", "refusal.md", "--allow-absolute", "--deny-all", "--journal", trace, "--raw"],
+      { PATH: tools },
+    );
+    // The refusal, and nothing started: no prompt result, and no archive on
+    // disk for the adapter the document asked for.
+    const prompts = (yield* readTextFile(trace))
+      .split("\n")
+      .filter((line) => line.includes('"agent_prompt"'));
+    expect([row, outcome.code === 0, prompts.length]).toEqual([row, false, 0]);
+    expect(outcome.stderr).toContain("Diagnosis could not start the read-only checkout sandbox.");
+    expect(yield* exists(join(xmd.directory, ".xmd", "adapters"))).toBe(false);
+    console.log(
+      `${row}: this machine will not start the sandbox, so this row proved the refusal ` +
+        "and no diagnosis ran here",
+    );
+  }
+
   itSandboxed("diagnoses inside its own sandbox, with no Node to run either archive", function* () {
     const sandbox = yield* sandboxCommand();
+    if (!sandbox.starts) {
+      yield* provesRefusalWithoutSandbox("diagnoses inside its own sandbox");
+      return;
+    }
     const xmd = yield* useElsewhere(binary);
     const doubles = yield* useTempDirectory("xmd-bun-diagnosis-double-");
     const compiled = function* (fixture: string, name: string): Operation<string> {
@@ -1246,6 +1313,10 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     "leaves no backend or tool behind when a diagnosis ends or is cancelled",
     function* () {
       const sandbox = yield* sandboxCommand();
+      if (!sandbox.starts) {
+        yield* provesRefusalWithoutSandbox("leaves no backend or tool behind");
+        return;
+      }
       const xmd = yield* useElsewhere(binary);
       const doubles = yield* useTempDirectory("xmd-bun-quiescence-double-");
       const codex = join(doubles, "codex");
@@ -1466,6 +1537,10 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
    */
   itSandboxed("reopens one diagnosis across the carried archive and its own worker", function* () {
     const sandbox = yield* sandboxCommand();
+    if (!sandbox.starts) {
+      yield* provesRefusalWithoutSandbox("reopens one diagnosis across the carried archive");
+      return;
+    }
     const doubles = yield* useTempDirectory("xmd-bun-interchange-double-");
     const codex = join(doubles, "codex");
     const built = yield* exec(shellQuote(process.execPath), {

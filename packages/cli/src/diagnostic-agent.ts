@@ -85,7 +85,14 @@ export function diagnosticAgent(
   };
 }
 
-function diagnosticSandbox(os: string, paths: readonly string[]): string[] {
+/**
+ * The sandbox a diagnosis starts its adapter inside, as one grammar.
+ *
+ * Published for the standalone rows, which ask this machine whether the
+ * boundary starts before they decide what a diagnosis there can prove. A second
+ * copy of these flags in a test would be a test of the copy.
+ */
+export function diagnosticSandbox(os: string, paths: readonly string[]): string[] {
   if (os === "darwin") {
     const protectedPaths = paths.map((path) => `(subpath ${JSON.stringify(path)})`).join(" ");
     return [
