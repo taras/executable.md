@@ -107,7 +107,10 @@
         <Terminal.Key key="Enter" />
         <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
         <Terminal.WaitForText text="Submit" as="submit" />
-        <Terminal.Click at={submit} />
+        <Terminal.Key key="Tab" />
+        <Terminal.Key key="Tab" />
+        <Terminal.WaitForText text="Submit" at={submit} focused={true} />
+        <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Answer" row={size[1] - 1} />
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
