@@ -273,64 +273,151 @@ function at(row: number, text: string): string {
   return `\u001b[${row};1H${text}`;
 }
 
-Deno.test("driver reads the whole Round pane when one paint spans two PTY reads", () =>
+function* runPartialPane(scenario: {
+  readonly text: string;
+  readonly head: readonly string[];
+  readonly tail?: readonly string[];
+  readonly delayMs?: number;
+  readonly timeout?: number;
+  readonly cancelAfterMs?: number;
+}) {
+  const cwd = yield* useTempDirectory("xmd-bench-driver-project-");
+  const directory = yield* useTempDirectory("xmd-bench-driver-run-");
+  const size = { columns: 66, rows: 10 };
+  const launch: Launch = {
+    ...size,
+    directory,
+    cwd,
+    home: join(directory, "home"),
+    command: ["controlled-pty"],
+    args: [],
+  };
+  yield* Stdio.around(
+    {
+      // deno-lint-ignore require-yield
+      *stdout() {},
+    },
+    { at: "min" },
+  );
+  const result = yield* exec("bun", {
+    cwd: root,
+    arguments: [
+      "--no-install",
+      partialPaneFixture,
+      JSON.stringify(launch),
+      JSON.stringify(scenario),
+    ],
+  }).expect();
+  const closed = JSON.parse(yield* readTextFile(join(directory, "closed.json")));
+  return {
+    outcome: JSON.parse(result.stdout),
+    ansi: yield* readTextFile(join(directory, "terminal.ansi")),
+    closed,
+  };
+}
+
+function roundPaneFrame(tailText: string) {
+  // One DEC mode 2026 synchronized paint, drawn footer first, whose body ends
+  // after the requested text.
+  const prefix = [
+    "\u001b[?2026h",
+    "\u001b[2J",
+    at(1, " XMD REPL"),
+    at(2, divider(" Sessions   Transcript", "Round 1 › Pickup", " SIDEKICK")),
+    at(6, divider("", " + New Round", "")),
+    at(7, " 1 ✓"),
+  ].join("");
+  const row3 = at(3, divider("", "Pickup call returned", ""));
+  const row4 = `${at(4, divider("", tailText, ""))}\u001b[?2026l`;
+  const markerMid = row3.indexOf("returned");
+  const markerEnd = markerMid + "returned".length;
+  const syncEndMid = row4.length - 4;
+  return {
+    // Split both the opening synchronized marker and the requested text so the
+    // waiting reader would match mid-paint without mode 2026 buffering.
+    head: [
+      prefix.slice(0, 5),
+      prefix.slice(5) + row3.slice(0, markerMid),
+      row3.slice(markerMid, markerEnd),
+    ],
+    // Split the closing `\x1b[?2026l` across two chunks as well.
+    tail: [row3.slice(markerEnd) + row4.slice(0, syncEndMid), row4.slice(syncEndMid)],
+    paint: prefix + row3 + row4,
+  };
+}
+
+Deno.test("driver reads the whole Round pane when a synchronized paint spans delayed PTY reads", () =>
   run(function* () {
-    const cwd = yield* useTempDirectory("xmd-bench-driver-project-");
-    const directory = yield* useTempDirectory("xmd-bench-driver-run-");
-    const size = { columns: 66, rows: 10 };
-    // One paint, drawn footer first, whose body ends after the requested text.
-    const prefix = [
-      "\u001b[2J",
-      at(1, " XMD REPL"),
-      at(2, divider(" Sessions   Transcript", "Round 1 › Pickup", " SIDEKICK")),
-      at(6, divider("", " + New Round", "")),
-      at(7, " 1 ✓"),
-    ].join("");
-    const row3 = at(3, divider("", "Pickup call returned", ""));
-    const row4 = at(4, divider("", "Final note arrived", ""));
-    const markerMid = row3.indexOf("returned");
-    const markerEnd = markerMid + "returned".length;
-    const tailMid = row4.indexOf("arrived");
-    // Split across the requested text and end the first part right at it, so
-    // the waiting reader observes a matching pane before the rest arrives.
-    const head = [prefix + row3.slice(0, markerMid), row3.slice(markerMid, markerEnd)];
-    const tail = [row3.slice(markerEnd) + row4.slice(0, tailMid), row4.slice(tailMid)];
-    const paint = prefix + row3 + row4;
-    const launch: Launch = {
-      ...size,
-      directory,
-      cwd,
-      home: join(directory, "home"),
-      command: ["controlled-pty"],
-      args: [],
-    };
-    yield* Stdio.around(
-      {
-        // deno-lint-ignore require-yield
-        *stdout() {},
-      },
-      { at: "min" },
-    );
-    const result = yield* exec("bun", {
-      cwd: root,
-      arguments: [
-        "--no-install",
-        partialPaneFixture,
-        JSON.stringify(launch),
-        JSON.stringify({ text: "Pickup call returned", head, tail }),
-      ],
-    }).expect();
-    assert.deepEqual(JSON.parse(result.stdout), {
-      heading: "Round 1 › Pickup",
-      body: "Pickup call returned\nFinal note arrived",
-      bar: "",
-      actions: "+ New Round",
-      right: 54,
-      actionsEnd: { row: 5, column: 36 },
-      brackets: [],
+    const { head, tail, paint } = roundPaneFrame("Final note arrived");
+    const { outcome, ansi, closed } = yield* runPartialPane({
+      text: "Pickup call returned",
+      head,
+      tail,
+      delayMs: 100,
     });
-    assert.equal(yield* readTextFile(join(directory, "terminal.ansi")), paint);
-    const closed = JSON.parse(yield* readTextFile(join(directory, "closed.json")));
+    assert.deepEqual(outcome, {
+      status: "pane",
+      pane: {
+        heading: "Round 1 › Pickup",
+        body: "Pickup call returned\nFinal note arrived",
+        bar: "",
+        actions: "+ New Round",
+        right: 54,
+        actionsEnd: { row: 5, column: 36 },
+        brackets: [],
+      },
+    });
+    assert.equal(ansi, paint);
+    assert.equal(closed.step, "read-round-pane");
+    assert.equal(closed.joined, true);
+    assert.equal(closed.providerQuiescent, true);
+  }));
+
+Deno.test("driver times out when a synchronized Round pane never closes, and reports a wrong tail", () =>
+  run(function* () {
+    const missing = roundPaneFrame("Final note arrived");
+    const timedOut = yield* runPartialPane({
+      text: "Pickup call returned",
+      head: missing.head,
+      tail: [],
+      timeout: 150,
+    });
+    assert.equal(timedOut.outcome.status, "error");
+    assert.ok(
+      timedOut.outcome.message.includes(
+        'read-round-pane failed: Timed out waiting for Round pane containing "Pickup call returned"',
+      ),
+      timedOut.outcome.message,
+    );
+    assert.equal(timedOut.closed.joined, true);
+    assert.equal(timedOut.closed.providerQuiescent, true);
+
+    const wrong = roundPaneFrame("Wrong note arrived");
+    const wrongResult = yield* runPartialPane({
+      text: "Pickup call returned",
+      head: wrong.head,
+      tail: wrong.tail,
+      delayMs: 100,
+    });
+    assert.equal(wrongResult.outcome.status, "pane");
+    assert.equal(wrongResult.outcome.pane.body, "Pickup call returned\nWrong note arrived");
+    assert.notEqual(wrongResult.outcome.pane.body, "Pickup call returned\nFinal note arrived");
+    assert.equal(wrongResult.closed.joined, true);
+  }));
+
+Deno.test("driver cancels read-round-pane cleanly while waiting for a synchronized paint to finish", () =>
+  run(function* () {
+    const { head } = roundPaneFrame("Final note arrived");
+    const started = performance.now();
+    const { outcome, closed } = yield* runPartialPane({
+      text: "Pickup call returned",
+      head,
+      tail: [],
+      timeout: 60_000,
+      cancelAfterMs: 50,
+    });
+    assert.deepEqual(outcome, { status: "cancelled" });
+    assert.ok(performance.now() - started < 5_000);
     assert.equal(closed.step, "read-round-pane");
     assert.equal(closed.joined, true);
     assert.equal(closed.providerQuiescent, true);

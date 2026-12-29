@@ -2053,6 +2053,43 @@ describe("REPL terminal: giving the terminal back", () => {
     yield* settled();
     givenBack(terminal.log);
   });
+
+  it("H2: renderer brackets non-empty frames with DEC mode 2026 and teardown releases it", function* () {
+    const renderer = yield* useReplRenderer({ columns: 20, rows: 3 });
+    const ops = [
+      open("root", { layout: { width: fixed(20), height: fixed(3) } }),
+      text("frame one"),
+      close(),
+    ];
+    const request = {
+      ops,
+      boxes: [],
+      scrolls: [],
+      regions: [],
+      tree: 1,
+      size: { columns: 20, rows: 3 },
+      deltaTime: 0,
+      pointer: undefined,
+    };
+    const first = yield* renderer.draw(request);
+    if (!first.ok) {
+      throw first.error;
+    }
+    const output = new TextDecoder().decode(first.value.output);
+    expect(output.startsWith("\x1b[?2026h")).toBe(true);
+    expect(output.endsWith("\x1b[?2026l")).toBe(true);
+    expect(output).toContain("frame one");
+
+    const unchanged = yield* renderer.draw({ ...request, tree: 2 });
+    if (!unchanged.ok) {
+      throw unchanged.error;
+    }
+    expect(unchanged.value.output.length).toBe(0);
+
+    const revert = new TextDecoder().decode(replModes().revert);
+    expect(revert.indexOf("\x1b[?2026l")).toBeGreaterThanOrEqual(0);
+    expect(revert.indexOf("\x1b[?2026l")).toBeLessThan(revert.indexOf("\x1b[?1049l"));
+  });
 });
 
 /** Read the next event the screen reports, failing if the stream ended. */

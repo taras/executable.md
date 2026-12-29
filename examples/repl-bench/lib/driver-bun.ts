@@ -72,6 +72,171 @@ const FINAL_OUTPUT_LIMIT = 4_000;
 // How long an exit report waits for the end it has not yet seen, so a late
 // exit code or final output can join it without either end being required.
 const EXIT_DRAIN = 500;
+const SYNC_MODE = 2026;
+const MAX_PENDING_CSI = 64;
+
+/** Whether a DEC private mode CSI (`ESC [ ? <params> h/l`) names mode 2026. */
+function namesSyncMode(sequence: readonly number[]): boolean {
+  let value = 0;
+  let hasDigits = false;
+  for (let index = 3; index < sequence.length - 1; index += 1) {
+    const byte = sequence[index];
+    if (byte === 0x3b) {
+      if (hasDigits && value === SYNC_MODE) {
+        return true;
+      }
+      value = 0;
+      hasDigits = false;
+    } else {
+      value = value * 10 + (byte - 0x30);
+      hasDigits = true;
+    }
+  }
+  return hasDigits && value === SYNC_MODE;
+}
+
+/**
+ * Buffers DEC mode 2026 synchronized updates (`CSI ?2026h` .. `CSI ?2026l`)
+ * across arbitrary PTY byte chunks so the emulator applies each frame whole
+ * when its closing `CSI ?2026l` arrives.
+ */
+function createSyncOutputBuffer(onReady: (bytes: Uint8Array) => void) {
+  let synchronized = false;
+  let pending: number[] = [];
+  let held: number[] = [];
+
+  function emitHeld(): boolean {
+    if (held.length === 0) {
+      return false;
+    }
+    const batch = Uint8Array.from(held);
+    held = [];
+    onReady(batch);
+    return true;
+  }
+
+  function appendPending(immediate: number[]): void {
+    const target = synchronized ? held : immediate;
+    for (const byte of pending) {
+      target.push(byte);
+    }
+    pending = [];
+  }
+
+  return {
+    push(bytes: Uint8Array): boolean {
+      let emitted = false;
+      let immediate: number[] = [];
+      function flushImmediate(): void {
+        if (immediate.length === 0) {
+          return;
+        }
+        const batch = Uint8Array.from(immediate);
+        immediate = [];
+        onReady(batch);
+        emitted = true;
+      }
+
+      for (const byte of bytes) {
+        if (pending.length === 0) {
+          if (byte === 0x1b) {
+            pending.push(byte);
+          } else if (synchronized) {
+            held.push(byte);
+          } else {
+            immediate.push(byte);
+          }
+          continue;
+        }
+        if (pending.length === 1) {
+          if (byte === 0x5b) {
+            pending.push(byte);
+            continue;
+          }
+          appendPending(immediate);
+          if (byte === 0x1b) {
+            pending.push(byte);
+          } else if (synchronized) {
+            held.push(byte);
+          } else {
+            immediate.push(byte);
+          }
+          continue;
+        }
+        if (pending.length === 2) {
+          if (byte === 0x3f) {
+            pending.push(byte);
+            continue;
+          }
+          appendPending(immediate);
+          if (byte === 0x1b) {
+            pending.push(byte);
+          } else if (synchronized) {
+            held.push(byte);
+          } else {
+            immediate.push(byte);
+          }
+          continue;
+        }
+        if ((byte >= 0x30 && byte <= 0x39) || byte === 0x3b) {
+          pending.push(byte);
+          if (pending.length >= MAX_PENDING_CSI) {
+            appendPending(immediate);
+          }
+          continue;
+        }
+        if (byte === 0x68 || byte === 0x6c) {
+          pending.push(byte);
+          if (namesSyncMode(pending)) {
+            if (byte === 0x68) {
+              if (!synchronized) {
+                flushImmediate();
+                synchronized = true;
+              }
+              appendPending(immediate);
+            } else if (synchronized) {
+              appendPending(immediate);
+              synchronized = false;
+              if (emitHeld()) {
+                emitted = true;
+              }
+            } else {
+              appendPending(immediate);
+            }
+          } else {
+            appendPending(immediate);
+          }
+          continue;
+        }
+        appendPending(immediate);
+        if (byte === 0x1b) {
+          pending.push(byte);
+        } else if (synchronized) {
+          held.push(byte);
+        } else {
+          immediate.push(byte);
+        }
+      }
+      if (!synchronized) {
+        flushImmediate();
+      }
+      return emitted;
+    },
+    flush(): boolean {
+      const target: number[] = [];
+      appendPending(target);
+      if (synchronized) {
+        synchronized = false;
+        return emitHeld();
+      }
+      if (target.length === 0) {
+        return false;
+      }
+      onReady(Uint8Array.from(target));
+      return true;
+    },
+  };
+}
 
 /** What the child printed after releasing the alternate buffer. */
 function afterRestore(raw: string): string {
@@ -119,9 +284,17 @@ export function useDriver(options: Launch) {
       previous.resolve();
     }
     const backend = createXtermBackend({ cols: size.columns, rows: size.rows });
+    const syncOutput = createSyncOutputBuffer((ready) => {
+      backend.feed(ready);
+      if (backend.getMode("altScreen")) {
+        // Keep the last application screen when the child restores the normal buffer.
+        screen = backend.getText();
+      }
+    });
     let stopped = false;
 
     function* save(): Operation<string> {
+      syncOutput.flush();
       const text = screen || lastFrame().text;
       yield* writeTextFile(join(directory, "screen.txt"), `${text}\n`);
       const raw = Buffer.concat(chunks);
@@ -204,15 +377,13 @@ export function useDriver(options: Launch) {
           rows: size.rows,
           data(_terminal, bytes) {
             chunks.push(Uint8Array.from(bytes));
-            backend.feed(bytes);
-            if (backend.getMode("altScreen")) {
-              // Keep the last application screen when the child restores the normal buffer.
-              screen = backend.getText();
+            if (syncOutput.push(bytes)) {
+              update();
             }
-            update();
           },
           exit() {
             ptyEnded = true;
+            syncOutput.flush();
             eof.resolve();
             update();
           },
@@ -434,35 +605,11 @@ export function useDriver(options: Launch) {
                   ? reading
                   : undefined;
               };
-              return yield* race([
-                (function* () {
-                  while (true) {
-                    const found = yield* wait(
-                      "Round pane",
-                      read,
-                      command.timeout ?? ACTION_TIMEOUT,
-                    );
-                    // One paint can span several PTY reads. Sample the pane again
-                    // after a frame interval so its new title and old tail never mix.
-                    yield* sleep(25);
-                    const settled = read(lastFrame());
-                    if (
-                      settled &&
-                      found.heading === settled.heading &&
-                      found.body === settled.body &&
-                      found.bar === settled.bar
-                    ) {
-                      return settled;
-                    }
-                  }
-                })(),
-                (function* () {
-                  yield* sleep(command.timeout ?? ACTION_TIMEOUT);
-                  throw new Error(
-                    `Timed out waiting for Round pane containing ${JSON.stringify(command.text)}`,
-                  );
-                })(),
-              ]);
+              return yield* wait(
+                `Round pane containing ${JSON.stringify(command.text)}`,
+                read,
+                command.timeout ?? ACTION_TIMEOUT,
+              );
             }
             case "read-composer": {
               const reading = lastFrame().readComposer();
