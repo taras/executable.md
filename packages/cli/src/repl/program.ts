@@ -3735,13 +3735,6 @@ function* drive(
     }
 
     function* act(event: ReplInputEvent): Operation<boolean> {
-      if (claimed && event.kind === "key") {
-        // A click that entered a reading asked for focus, and Home pressed
-        // behind it is that reading's.
-        claimed = false;
-        yield* remount();
-        focused = keyOfFocus(tree);
-      }
       // The session error page leaves on its own control or Control-C. Escape
       // puts its details away and otherwise does nothing, so a stray key cannot
       // stop a running Round.
@@ -4675,10 +4668,10 @@ function* drive(
 
     let focused: string | undefined;
     /**
-     * A reduction asked for focus that no mount has granted yet. A key is
-     * dispatched to the focused control, so that focus is mounted before the
-     * next key; a press is resolved against the frame that was drawn, so it
-     * leaves that frame standing.
+     * A reduction asked for focus that no mount has granted yet. Keys and text
+     * go to the focused control, so that focus is mounted as the next of them
+     * is delivered; a press is resolved against the frame that was drawn, so
+     * it leaves that frame standing.
      */
     let claimed = false;
     let committedFrame: ReplCommittedFrame | undefined;
@@ -5468,6 +5461,14 @@ function* drive(
           const delivered = wake.event.event;
           if (delivered === undefined) {
             continue;
+          }
+          if (claimed) {
+            // A click asked for focus that no mount has granted yet. Text and
+            // keys behind it in the same burst, and every check below of what
+            // holds focus, are the control the click entered.
+            claimed = false;
+            yield* remount();
+            focused = keyOfFocus(tree);
           }
           if (
             selectionSettlesAt !== undefined &&
