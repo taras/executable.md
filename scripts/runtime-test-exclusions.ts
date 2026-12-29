@@ -768,9 +768,9 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     issue: DERIVED_SCOPE,
   },
   {
-    path: "packages/cli/tests/repl-directory-repository.test.ts",
+    path: "packages/cli/tests/repl-directory-repository-lock.test.ts",
     reason:
-      "drives the production per-entry capability, which only Deno and the compiled binary select, to show which checkout a REPL Git element's directory selects, and its managed Repository and Worktree rows hold slots under a kernel-released exclusive advisory lock taken through the Deno runtime, which Node refuses. That a runtime selecting no entry capability reports no Git provider is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
+      "these two cases select a managed Repository or Worktree under the kernel-released advisory lock provided by Deno",
     issue: "https://github.com/taras/executable.md/issues/1720",
   },
   {
