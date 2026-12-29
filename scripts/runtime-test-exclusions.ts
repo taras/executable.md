@@ -756,7 +756,7 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/967",
   },
   {
-    path: "packages/cli/tests/repl-project-items.test.ts",
+    path: "packages/cli/tests/repl-project-items-deno.test.ts",
     reason:
       "exercises the production REPL entry installation and launches the Deno ordinary command against a loopback GitHub; only Deno and the compiled binary install that Git provider. The provider-free Project.Items refusal and registration are covered on all runtimes by packages/cli/tests/run-composition.test.ts.",
     issue: "https://github.com/taras/executable.md/issues/1552",
