@@ -4592,6 +4592,7 @@ function* drive(
         (tabs.length > 0 &&
           (state.sidekickTab !== before.sidekickTab || action?.kind === "select-sidekick-tab")) ||
         (state.draftOpen === true) !== (before.draftOpen === true) ||
+        (state.draftOpen === true && (state.draft.length === 0) !== (before.draft.length === 0)) ||
         state.documentLeft !== before.documentLeft ||
         movesWithinQuestion(before, state)
       ) {

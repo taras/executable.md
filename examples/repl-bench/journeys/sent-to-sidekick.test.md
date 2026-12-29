@@ -35,7 +35,11 @@
         <Repl.Focus.Message />
         <Terminal.Type text="Count the parcels." />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="Parcels counted." timeout="30s" />
+        <XMD.Repl.Entry entry={1} status="completed" timeout="30s" />
+        <XMD.Repl.SidekickStatus as="chat" />
+        <AssertEquals actual={chat.messages.length} expected={2} />
+        <XMD.Repl.Sidekick.AwaitMessageHandled message={chat.messages.at(-1)} />
+        <Terminal.WaitForText text="Parcels counted." />
         <Repl.Focus.Transcript />
         <Terminal.WaitForText text="☐ Show token usage" as="toggle" />
         <Terminal.Region name="transcript">

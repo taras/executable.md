@@ -47,7 +47,7 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - name: CI has proven main's exact current head
         env:
@@ -69,10 +69,12 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       - run: pnpm install
 
@@ -110,7 +112,7 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       # `deno task test` covers `scripts/tests/**`, where the runtime drivers
       # spawn a literal `bun`. The runner image ships Node but not bun.
@@ -120,7 +122,9 @@ jobs:
 
       # Preparing is its own step: a build installs nothing (AGENTS.md).
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       - name: Typecheck
         run: deno task check
@@ -181,7 +185,7 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -194,6 +198,7 @@ jobs:
         working-directory: repl bench checkout
         shell: bash
         run: |
+          bash scripts/ci-prefetch.sh
           deno task setup
           test "$(bun --version)" = "1.5.0"
 
@@ -300,10 +305,12 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       - name: The workspace is publishable to JSR
         run: deno task check:jsr
@@ -319,7 +326,7 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       # `README.md#Build` prepares the checkout before it compiles, and
       # preparation owns both dependency layouts — so this job needs the Node
@@ -340,7 +347,9 @@ jobs:
       # preamble and every target inherits it. The repeat is deliberate: what
       # the document does is not conditional on who ran it.
       - name: Prepare the checkout
-        run: deno task setup
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task setup
 
       # The README documents how a contributor prepares a checkout and builds
       # the binary, and this is that document doing it. Everything below
@@ -600,7 +609,7 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -672,7 +681,7 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - name: Confirm the pinned Deno and x86_64 glibc host
         shell: bash
@@ -680,10 +689,12 @@ jobs:
           set -euo pipefail
           test "$(uname -s)-$(uname -m)" = "Linux-x86_64"
           ldd --version 2>&1 | grep -qiE 'glibc|gnu libc'
-          test "$(deno --version | awk 'NR == 1 { print $2 }')" = "2.9.5"
+          test "$(deno --version | awk 'NR == 1 { print $2 }')" = "2.9.6"
 
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       # Entries keep their path beneath `packages/`. A rerun replaces them.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -698,11 +709,11 @@ jobs:
       # same prepared checkout, without executing generated code.
       - name: Package the verified Markdown transfer packet
         shell: bash
-        run: bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-2.9.5 markdown "$RUNNER_TEMP/bun-markdown"
+        run: bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-2.9.6 markdown "$RUNNER_TEMP/bun-markdown"
 
       - name: Package the verified Markdown and terminal transfer packet
         shell: bash
-        run: bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-2.9.5 markdown+tty "$RUNNER_TEMP/bun-markdown-tty"
+        run: bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-2.9.6 markdown+tty "$RUNNER_TEMP/bun-markdown-tty"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
@@ -760,7 +771,7 @@ jobs:
       # The peer the lock and session suites race Bun against, and nothing else.
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -950,11 +961,13 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       # Caches the harness's own graph, so it can run --cached-only below.
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       - name: Confirm the pinned Bun
         run: test "$(bun --version)" = "1.5.0"
@@ -974,7 +987,7 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - name: Install site dependencies
         run: deno install --entrypoint --frozen site/main.ts site/client.ts site/vite.config.ts
@@ -1009,10 +1022,12 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       - run: pnpm install
 
@@ -1053,10 +1068,12 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       - run: bun install
 

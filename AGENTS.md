@@ -27,9 +27,12 @@ For Effection-based code, consult the
 
 ## Setup
 
-- `deno task setup` prepares a worktree; nothing else installs into one. Run it
-  again after any dependency change, and after changing pinned producer recipe
-  inputs — changed recipe inputs require preparation again.
+- `deno task setup` prepares a contributor worktree; nothing else installs into
+  one. CI preparation first runs the frozen no-op prefetch in
+  `scripts/ci-prefetch.sh`, which may install npm packages before Deno starts
+  the setup task. Run setup again after any dependency change, and after
+  changing pinned producer recipe inputs — changed recipe inputs require
+  preparation again.
 - `bun --no-install --no-env-file scripts/setup-bun.ts` (with `--from <dir>` on
   receiving hosts) prepares a separate disposable Bun-only checkout for offline
   builds through `scripts/build-bun.ts` and `scripts/compile-bun.ts`

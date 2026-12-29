@@ -161,13 +161,27 @@ if (process.env.FAKE_CLAUDE_LAUNCH_LOG) {
 }
 if (STATE_DIR && !process.argv.includes("--version")) {
   persist();
-  log({ event: "started", session: SESSION, resumed: RESUMED, model: state.model });
+  log({
+    event: "started",
+    pid: process.pid,
+    session: SESSION,
+    resumed: RESUMED,
+    model: state.model,
+  });
 }
 if (process.argv.includes("--version")) {
   console.log("Fake Claude Code 0.0.0");
   return;
 }
 process.on("exit", () => log({ event: "exit", pid: process.pid }));
+process.on("SIGTERM", () => {
+  log({ event: "signal", pid: process.pid, signal: "SIGTERM" });
+  process.removeAllListeners("SIGTERM");
+  process.kill(process.pid, "SIGTERM");
+});
+if (process.env.FAKE_CLAUDE_HOLD_AFTER_STDIN_END) {
+  process.stdin.on("end", () => setInterval(() => {}, 1000));
+}
 
 emit({
   type: "system",

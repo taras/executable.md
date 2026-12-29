@@ -554,6 +554,14 @@ job adds target preparation on top, for the target it is compiling:
   before `deno publish`.
 - **`release.yml`**, before target preparation and `scripts/compile.ts`.
 
+CI and release preparation run `scripts/ci-prefetch.sh` in the same preparation
+step before invoking `deno task deps` or `deno task setup`. The script runs
+`deno task --frozen --eval true` and repeats it once after an ordinary failure.
+It does not repeat after signal termination. This is where Deno can first fetch
+npm packages, before a task's script starts. Both attempts print their output;
+a second failure stops the step. Subsequent preparation and checks run once.
+Contributor setup commands do not run the prefetch.
+
 `ci.yml`'s `smoke` job is where every compiled-binary property is proved,
 because each one depends on `deno compile` having kept something:
 `scripts/smoke-foreground.ts` for a foreground command's live output and exit
@@ -811,7 +819,7 @@ Effection.
    On receiving hosts, `scripts/lib/bun-transfer.ts` admits `--from <dir>` before
    installation. Packets are produced on a trusted Linux x64 or Apple silicon
    checkout by `scripts/bun-transfer.sh <REV> <sender-target> <producer-mode> <markdown|markdown+tty> <OUT>`
-   (`bun-1.5.0` on either self-producing host, or `deno-2.9.5` on Linux x64
+   (`bun-1.5.0` on either self-producing host, or `deno-2.9.6` on Linux x64
    alone). The packet contains only `receipt` (ASCII LF: `xmd-bun-inputs-1`,
    full commit, full tree, sender target, producer mode, sorted SHA-256 lines),
    `markdown-boundary.ts`, and (for Windows) the 21 regular files under `tty/`.
@@ -842,7 +850,7 @@ Effection.
 clone ([testing spec](testing-spec.md#verify-a-commit-from-a-clean-bun-checkout)).
 
 `ci.yml`'s `standalone-bun-inputs` job runs on `ubuntu-24.04`, verifies Deno
-2.9.5, and uploads `bun-markdown` and `bun-markdown-tty` alongside
+2.9.6, and uploads `bun-markdown` and `bun-markdown-tty` alongside
 `standalone-bun-inputs`. After the existing suites, every `standalone-bun` row
 downloads its matching packet (for the three receiving rows) and runs
 `scripts/test-bun-setup.ts` in a separate disposable checkout within 35 minutes,

@@ -365,12 +365,15 @@ const BODY_READ_CAUSE = /^(?:\d+: )?error reading a body from connection$/;
  */
 export function lostNpmDownload(log: string): boolean {
   const lines = log.split(/\r?\n/).map((line) => line.replace(TIMESTAMP, "").replace(ANSI, ""));
-  for (const [index, line] of lines.entries()) {
+  const boundary = lines.findLastIndex(
+    (line) => line === "Deno npm prefetch retry" || line === "Deno npm prefetch complete",
+  );
+  for (const [index, line] of lines.slice(boundary + 1).entries()) {
     if (!NPM_CACHE_ERROR.test(line)) {
       continue;
     }
     let caused = false;
-    for (const next of lines.slice(index + 1)) {
+    for (const next of lines.slice(boundary + index + 2)) {
       if (next === "Caused by:") {
         caused = true;
       } else if (next.trim() === "") {

@@ -1294,6 +1294,14 @@ run as named files do. An empty selection says so and exits with 0.
 
 ### CI topology
 
+CI jobs that prepare a Deno worktree run the frozen no-op npm prefetch in their
+preparation step before `deno task deps` or `deno task setup`. Its single
+repeat recovers an interrupted initial download while leaving the later
+preparation command and checks single-attempt. The `Install dependencies` step
+retains its name. The prefetch prints retry and completion boundaries so Main
+Health classifies only the final failed attempt in that step's log, including a
+download failure in the later dependency task.
+
 `test-deno`, `test-node`, and `test-bun` are `fail-fast: false` matrices under
 those same job IDs. Each shows its selection in its name, passes that selection
 only to its `Test` step, and keeps that runtime's own preparation unchanged and
@@ -1360,7 +1368,7 @@ matching verified transfer packet (`bun-markdown` or `bun-markdown-tty`) into
 runner temp, and every row runs `scripts/test-bun-setup.ts` within 35 minutes in
 a fresh detached checkout of `GITHUB_SHA` without mutating the reference row's
 supplied Linux modules. The job needs the required `standalone-bun-inputs` job,
-which runs on `ubuntu-24.04`, verifies Deno 2.9.5, prepares the generated modules
+which runs on `ubuntu-24.04`, verifies Deno 2.9.6, prepares the generated modules
 every row embeds, and packages both transfer packets through
 `scripts/bun-transfer.sh`. After downloading the reference modules, each row
 installs its packages through [the native dependency
