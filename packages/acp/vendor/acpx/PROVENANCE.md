@@ -44,7 +44,7 @@ closure. The ordinary published dependency supports independent client probes.
 
 ## Retained changes
 
-Seven behavioral changes remain. #1709 tracks each with its counterpart and the
+Eight behavioral changes remain. #1709 tracks each with its counterpart and the
 condition for removing it; the sections below state the behavior.
 
 | Seam | Counterpart or owner | Remove when |
@@ -56,6 +56,7 @@ condition for removing it; the sections below state the behavior.
 | `XMD retained command:` | #1709, downstream only | XMD finds and reopens retained sessions across command spelling and range changes. |
 | `XMD bridged codex speed:` | #1834, downstream only | A release reads a worker's stated backend and adapter dialect instead of its reported name. |
 | `XMD bridged codex permissions:` | #1834, downstream only | A release presents and explains a Codex refusal from the stated dialect instead of the reported name. |
+| `XMD bridged claude recognition:` | #1834, downstream only | A release recognizes a worker answering for Claude as the Claude ACP route. |
 
 ## Materialization patch (#648)
 
@@ -287,6 +288,30 @@ preference.
 Remove this seam when a published runtime presents and explains a Codex
 refusal from a worker's stated dialect rather than its reported name, and
 passes the same permission regressions and offline vendor verification.
+
+## Bridged Claude recognition (#1834)
+
+`isClaudeAcpCommand` recognized the Claude ACP route by the carried archive's
+own path: the `claude-agent-acp` basename, or that name inside an argument. A
+copy of XMD that carries no Node runs its own worker for Claude instead, under
+the private launch shape `__xmd-acp-bridge claude <identity>`, which names that
+archive nowhere. Under the released code that launch is not the Claude route, so
+it loses everything the route decides: the session options meta that carries the
+setting sources and drops a literal `default` model, the retryable session
+creation timeout a slow first Claude session needs, the Windows executable
+resolution, and — the one that ends a conversation — the forwarding of a saved
+model the agent no longer advertises, so reopening a conversation pinned to a
+retired model refuses instead of letting Claude Code decide.
+
+The `XMD bridged claude recognition:` seam also recognizes that exact launch
+shape: the private mode token followed by the `claude` provider, which is the
+grammar the host writes and nothing else produces. The scope is one predicate,
+so every route decision made from it follows, and a command that names neither
+the archive nor that shape is unaffected.
+
+Remove this seam when a published runtime recognizes a worker answering for
+Claude as the Claude ACP route, and passes the same bridged session regressions
+and offline vendor verification.
 
 ## Exact-model replay (#1177)
 

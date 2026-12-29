@@ -96,10 +96,12 @@ jobs:
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.5
+          deno-version: v2.9.6
 
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       # The compile below is `--cached-only`, and `deno compile --target`
       # resolves the npm packages of the platform it compiles *for* — which host

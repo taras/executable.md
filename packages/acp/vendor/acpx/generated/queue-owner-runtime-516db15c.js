@@ -735,6 +735,10 @@ function isGeminiAcpCommand(command, args) {
 }
 function isClaudeAcpCommand(command, args) {
 	if (basenameToken(command) === "claude-agent-acp") return true;
+	// XMD bridged claude recognition: a worker answering for Claude runs under the
+	// private launch shape rather than the carried archive's own path (#1834).
+	const mode = args.indexOf("__xmd-acp-bridge");
+	if (mode !== -1 && args[mode + 1] === "claude") return true;
 	return args.some((arg) => arg.includes("claude-agent-acp"));
 }
 function isCopilotAcpCommand(command, args) {

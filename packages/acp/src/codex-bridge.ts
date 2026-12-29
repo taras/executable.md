@@ -31,13 +31,25 @@
  * with such servers cancels that question instead of failing on it.
  */
 
-import { ensure, race, resource, sleep, spawn, suspend, useScope, withResolvers } from "effection";
+import { spawn, suspend, useScope, withResolvers } from "effection";
 import type { Operation, Scope } from "effection";
-import { Buffer } from "node:buffer";
-import { spawn as spawnChild } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import process from "node:process";
-import type { Readable, Writable } from "node:stream";
+
+import {
+  arrayAt,
+  booleanAt,
+  currentLaunchHost,
+  hostAgentVector,
+  numberAt,
+  objectAt,
+  recordOf,
+  Refusal,
+  stringAt,
+  useHostAgent,
+  usePeer,
+} from "./bridge-worker.ts";
+import type { Json, LaunchHost, LaunchVector, Peer } from "./bridge-worker.ts";
 
 import { EMBEDDED_ADAPTER_SNAPSHOTS as CODEX_SNAPSHOTS } from "../vendor/adapters/generated/snapshots.ts";
 
@@ -53,12 +65,6 @@ const MATERIALIZATION = "executablemd.session-materialization/v1";
  */
 const BRIDGED = "executablemd.acp-bridge/v1";
 
-/** How long the app-server has after its input ends, before it is signalled. */
-const CHILD_EOF_GRACE_MS = 500;
-const CHILD_TERM_GRACE_MS = 2000;
-
-type Json = Record<string, unknown>;
-
 /**
  * The carried Codex adapter whose configuration dialect this worker speaks.
  *
@@ -72,194 +78,6 @@ function codexDialect(): { name: string; version: string } {
     throw new Error("this build carries no Codex adapter snapshot for its worker to speak for");
   }
   return { name: snapshot.package, version: snapshot.version };
-}
-
-function recordOf(value: unknown): Json | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? { ...value }
-    : undefined;
-}
-
-function objectAt(value: unknown, key: string): Json | undefined {
-  return recordOf(Reflect.get(Object(value), key));
-}
-
-function stringAt(value: unknown, key: string): string | undefined {
-  const member: unknown = Reflect.get(Object(value), key);
-  return typeof member === "string" ? member : undefined;
-}
-
-function numberAt(value: unknown, key: string): number | undefined {
-  const member: unknown = Reflect.get(Object(value), key);
-  return typeof member === "number" && Number.isFinite(member) ? member : undefined;
-}
-
-function booleanAt(value: unknown, key: string): boolean | undefined {
-  const member: unknown = Reflect.get(Object(value), key);
-  return typeof member === "boolean" ? member : undefined;
-}
-
-function arrayAt(value: unknown, key: string): unknown[] {
-  const member: unknown = Reflect.get(Object(value), key);
-  return Array.isArray(member) ? member : [];
-}
-
-/** A JSON-RPC refusal this worker answers a request with. */
-class Refusal extends Error {
-  override name = "Refusal";
-  constructor(
-    readonly code: number,
-    message: string,
-    readonly data?: unknown,
-  ) {
-    super(message);
-  }
-}
-
-function refusalBody(error: unknown): Json {
-  if (error instanceof Refusal) {
-    return {
-      code: error.code,
-      message: error.message,
-      ...(error.data === undefined ? {} : { data: error.data }),
-    };
-  }
-  return { code: -32603, message: error instanceof Error ? error.message : String(error) };
-}
-
-/** One newline-delimited JSON-RPC 2.0 peer over a pair of byte streams. */
-interface Peer {
-  request(method: string, params: unknown): Operation<Json>;
-  notify(method: string, params: unknown): void;
-}
-
-interface PeerHandlers {
-  request(method: string, params: Json): Operation<Json>;
-  notification(method: string, params: Json): void;
-}
-
-/**
- * Speak JSON-RPC over `input` and `output` for this scope's lifetime.
- *
- * The data listener is removed in a synchronous `finally`, established before
- * the first byte can arrive. A peer whose input ends refuses everything still
- * waiting for an answer rather than leaving those requests suspended: a child
- * that has gone answers nothing, and a turn waiting on it would otherwise hold
- * the conversation open forever.
- */
-function usePeer(input: Readable, output: Writable, handlers: PeerHandlers): Operation<Peer> {
-  return resource(function* (provide) {
-    const scope = yield* useScope();
-    const pending = new Map<number, ReturnType<typeof withResolvers<Json>>>();
-    let next = 0;
-    let buffer = "";
-    let failure: Error | undefined;
-
-    function write(message: Json): void {
-      if (output.writable) {
-        output.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-      }
-    }
-
-    function answer(id: unknown, method: string, params: Json): void {
-      // The handler runs in this peer's own scope, so a halt takes it with the
-      // connection and a failure becomes the refusal rather than raising here.
-      void scope.run(function* () {
-        try {
-          write({ id, result: yield* handlers.request(method, params) });
-        } catch (error) {
-          write({ id, error: refusalBody(error) });
-        }
-      });
-    }
-
-    function receive(message: Json): void {
-      const method: unknown = message["method"];
-      const id: unknown = message["id"];
-      const params = objectAt(message, "params") ?? {};
-      if (typeof method === "string" && id !== undefined) {
-        answer(id, method, params);
-        return;
-      }
-      if (typeof method === "string") {
-        handlers.notification(method, params);
-        return;
-      }
-      if (typeof id !== "number") {
-        return;
-      }
-      const waiting = pending.get(id);
-      if (waiting === undefined) {
-        return;
-      }
-      pending.delete(id);
-      const error = objectAt(message, "error");
-      if (error !== undefined) {
-        const code: unknown = error["code"];
-        waiting.reject(
-          new Refusal(
-            typeof code === "number" ? code : -32603,
-            stringAt(error, "message") ?? "the peer refused the request",
-            error["data"],
-          ),
-        );
-        return;
-      }
-      waiting.resolve(objectAt(message, "result") ?? {});
-    }
-
-    function onData(chunk: Uint8Array): void {
-      buffer += Buffer.from(chunk).toString("utf8");
-      let index = buffer.indexOf("\n");
-      while (index >= 0) {
-        const line = buffer.slice(0, index);
-        buffer = buffer.slice(index + 1);
-        index = buffer.indexOf("\n");
-        if (line.trim() !== "") {
-          try {
-            receive(JSON.parse(line));
-          } catch {
-            // A line this peer cannot read is not a message it can answer.
-          }
-        }
-      }
-    }
-
-    const closed = withResolvers<void>();
-    function onEnd(): void {
-      failure ??= new Error("the peer's input ended");
-      for (const waiting of pending.values()) {
-        waiting.reject(failure);
-      }
-      pending.clear();
-      closed.resolve();
-    }
-
-    try {
-      input.on("data", onData);
-      input.on("end", onEnd);
-      input.on("close", onEnd);
-      yield* provide({
-        *request(method, params) {
-          if (failure !== undefined) {
-            throw failure;
-          }
-          const id = next++;
-          const answered = withResolvers<Json>();
-          pending.set(id, answered);
-          write({ id, method, params });
-          return yield* answered.operation;
-        },
-        notify(method, params) {
-          write({ method, params });
-        },
-      });
-    } finally {
-      input.off("data", onData);
-      input.off("end", onEnd);
-      input.off("close", onEnd);
-    }
-  });
 }
 
 /** One model of the host's catalog, as `model/list` reports it. */
@@ -648,142 +466,24 @@ const UNGRANTED: Json = Object.freeze({
 });
 
 /**
- * What Windows starts itself. Everything else — a `.cmd` or `.bat` shim, and
- * the extensionless name an npm installation is normally resolved to — goes
- * through the command processor, which is the rule cross-spawn applies to every
- * command this repository already launches on Windows (cross-spawn's
- * `lib/parse.js`, reached from `@effectionx/process`'s own `src/exec/win32.ts`,
- * which is what resolves and runs the host's `--version` check).
- */
-const WINDOWS_DIRECT = /\.(?:com|exe)$/i;
-
-/**
- * What a Windows command processor reads as syntax, which a launcher path
- * carries as text. Each is escaped with `^` rather than removed — the set and
- * the escape are the vendored runtime's own, which launches a carried adapter's
- * `.cmd` the same way (`../vendor/acpx/generated/agent-registry-*.js`,
- * `buildAgentSpawnCommand`).
- */
-const CMD_SYNTAX = /([()\][%!^"`<>&|;, *?])/g;
-
-/**
- * What no escaping carries through a command line: a quote, which would end the
- * one the path sits in and which Windows forbids in a path anyway, a per cent
- * sign, which the processor expands before any escape is read, and a line
- * break, which ends the command. A path holding one is refused.
- */
-const UNRUNNABLE = /["%\r\n]/;
-
-/**
  * The program and arguments this host starts `codex app-server` with.
  *
- * Everywhere but Windows, and on Windows for a `.exe` or `.com`, that is the
- * launcher itself with one argument — the same structured vector ACPX passes a
- * carried adapter, so spaces and platform separators survive without
- * command-line splitting.
- *
- * Windows cannot execute anything else, and an npm installation gives it two
- * things it cannot: the `.cmd` shim, and the extensionless file beside it that
- * the host's own executable search normally returns first. Both go to the
- * command processor, which finds the shim from either name by appending
- * `PATHEXT` itself, in the form that processor documents: `/d /s /c` followed
- * by one argument holding the whole command line in a single pair of quotes,
- * with every character the processor reads as syntax escaped inside it. `/s` is
- * what makes that outer pair the one it strips; without it the processor strips
- * the quotes around a path instead, and a path like `C:\Program Files
- * (x86)\nodejs\codex.cmd` stops being one path. The line is therefore
- * pre-escaped and spawned verbatim, which is how the vendored runtime starts
- * the same shim for a carried adapter.
+ * The shared Windows rules apply: a `.exe` or `.com` is started directly, and
+ * everything else goes through the command processor, which is how the vendored
+ * runtime starts the same shim for a carried adapter.
  */
-export function appServerVector(
-  executable: string,
-  host: { readonly platform: string; readonly comSpec?: string },
-): { command: string; args: readonly string[]; verbatim?: true } {
-  if (host.platform !== "win32" || WINDOWS_DIRECT.test(executable)) {
-    return { command: executable, args: ["app-server"] };
-  }
-  if (UNRUNNABLE.test(executable)) {
-    throw new Error("the Codex launcher path cannot be run through the Windows command processor");
-  }
-  return {
-    // A host that states no processor, and one that states an empty one, both
-    // mean the processor every Windows host has.
-    command: host.comSpec === undefined || host.comSpec === "" ? "cmd.exe" : host.comSpec,
-    // `^"app-server^"` is that one argument escaped the way the vendored runtime
-    // escapes an argument: quoted, then with the quotes themselves escaped.
-    args: ["/d", "/s", "/c", `"${executable.replace(CMD_SYNTAX, "^$1")} ^"app-server^""`],
-    verbatim: true,
-  };
+export function appServerVector(executable: string, host: LaunchHost): LaunchVector {
+  return hostAgentVector(executable, ["app-server"], host, "Codex");
 }
 
 /**
  * Start the host CLI's app-server, as the only child this worker ever has.
  *
  * The cleanup is registered before the child exists, and it waits for the
- * child's own `close`: its input ends, then it is signalled, and nothing
- * outlives the worker. XMD selects the executable and states it here.
+ * child's own `close`. XMD selects the executable and states it here.
  */
 function useAppServer(executable: string): Operation<ChildProcess> {
-  return resource(function* (provide) {
-    let child: ChildProcess | undefined;
-    const closed = withResolvers<void>();
-    let settled = false;
-    const onClose = (): void => {
-      settled = true;
-      closed.resolve();
-    };
-    // Established before the child exists, and it keeps the handler attached
-    // through the wait it needs it for: `closed` is what that handler resolves,
-    // so removing it first would leave this waiting on an event nothing reports.
-    yield* ensure(function* () {
-      if (child === undefined) {
-        return;
-      }
-      try {
-        if (!settled) {
-          child.stdin?.end();
-          if (!(yield* within(closed.operation, CHILD_EOF_GRACE_MS))) {
-            child.kill("SIGTERM");
-            if (!(yield* within(closed.operation, CHILD_TERM_GRACE_MS))) {
-              child.kill("SIGKILL");
-              yield* closed.operation;
-            }
-          }
-        }
-      } finally {
-        child.off("close", onClose);
-        child.off("exit", onClose);
-      }
-    });
-    const vector = appServerVector(executable, {
-      platform: process.platform,
-      ...(process.env["ComSpec"] === undefined ? {} : { comSpec: process.env["ComSpec"] }),
-    });
-    child = spawnChild(vector.command, [...vector.args], {
-      stdio: ["pipe", "pipe", "inherit"],
-      // The command line was escaped for the processor, so nothing escapes it
-      // again on the way there.
-      ...(vector.verbatim === true ? { windowsVerbatimArguments: true } : {}),
-    });
-    child.on("close", onClose);
-    child.on("exit", onClose);
-    yield* provide(child);
-  });
-}
-
-function* settles(operation: Operation<void>): Operation<boolean> {
-  yield* operation;
-  return true;
-}
-
-function* expires(ms: number): Operation<boolean> {
-  yield* sleep(ms);
-  return false;
-}
-
-/** Whether `operation` settled inside `ms`. */
-function within(operation: Operation<void>, ms: number): Operation<boolean> {
-  return race([settles(operation), expires(ms)]);
+  return useHostAgent(appServerVector(executable, currentLaunchHost()));
 }
 
 /**
