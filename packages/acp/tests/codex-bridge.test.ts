@@ -119,9 +119,10 @@ describe("Tier CB — the launch a bridged provider answers to", () => {
     };
     for (const started of [BUILD, REBUILT, OTHER]) {
       for (const found of [BUILD, REBUILT, OTHER]) {
-        const answer = (): string => adapterBridgeProgram(launch(started), bridges(found));
+        const answer = () => adapterBridgeProgram(launch(started), bridges(found));
         if (started === found) {
-          expect(answer()).toBe("codex");
+          // An ordinary launch names no preset, and that is what it gets.
+          expect(answer()).toEqual({ provider: "codex", turns: "ordinary" });
         } else {
           expect(answer).toThrow("did not name a worker");
         }
@@ -138,13 +139,32 @@ describe("Tier CB — the launch a bridged provider answers to", () => {
       ["__xmd-acp-bridge", "codex", `xmd-bridge@${BUILD}+${"0".repeat(64)}`],
       ["__xmd-acp-bridge", "claude", `xmd-bridge@${BUILD}+${CODEX.sha256}`],
       ["__xmd-acp-bridge", "codex", `xmd-bridge@${BUILD}+${CODEX.sha256}`, "extra"],
+      // The one preset it does accept, named twice or named loosely, is not one
+      // of the fixed answers either.
+      ["__xmd-acp-bridge", "codex", `xmd-bridge@${BUILD}+${CODEX.sha256}`, "Diagnostic"],
+      [
+        "__xmd-acp-bridge",
+        "codex",
+        `xmd-bridge@${BUILD}+${CODEX.sha256}`,
+        "diagnostic",
+        "diagnostic",
+      ],
       ["__xmd-acp-bridge"],
     ]) {
       expect(() => adapterBridgeProgram(named, bridges(BUILD))).toThrow(
         "did not name a worker this build carries",
       );
     }
-    expect(adapterBridgeProgram(launch(BUILD), bridges(BUILD))).toBe("codex");
+    expect(adapterBridgeProgram(launch(BUILD), bridges(BUILD))).toEqual({
+      provider: "codex",
+      turns: "ordinary",
+    });
+    // And the member a diagnosis's own factory writes, which is the only way any
+    // launch asks for that preset.
+    expect(adapterBridgeProgram([...launch(BUILD), "diagnostic"], bridges(BUILD))).toEqual({
+      provider: "codex",
+      turns: "diagnostic",
+    });
   });
 
   /**
@@ -205,6 +225,8 @@ describe("Tier CB — the launch a bridged provider answers to", () => {
       "__xmd-acp-bridge",
       "codex",
       `xmd-bridge@${BUILD}+${CODEX.sha256}`,
+      // The preset, named by the one factory that built this launch.
+      "diagnostic",
     ]);
     // A provider this build answers for itself and one it does not, under the
     // same wrapper: the second still runs its archive with `node`.
@@ -281,22 +303,40 @@ describe("Tier CB — the launch a bridged provider answers to", () => {
     expect(prepared).toEqual(["claude"]);
   });
 
-  it("CB4d: states the ordinary preset on every bridged launch and nothing on an archive's", function* () {
+  /**
+   * Where a preset can be named, and where it cannot.
+   *
+   * The launch a diagnosis's own factory builds names it. Nothing a host states
+   * about a child's environment does — not for a bridged launch, not for an
+   * archive's — so no inherited value, session option or saved preference is a
+   * selection, whatever agent name it arrives under.
+   */
+  it("CB4d: names the preset in the launch a diagnosis builds and in no environment", function* () {
     const root = yield* useTempDirectory("xmd-bridge-diagnostic-mode-");
     const selected = function* (options: { bridges?: AdapterBridges }) {
       const adapters = createEmbeddedAdapters(root, options);
       const { agentProcessEnv } = embeddedAdapterDependencies(adapters);
       return yield* agentProcessEnv!("codex", adapters.command("codex"));
     };
-    // A host answering for Codex itself names the preset, so an inherited or
-    // session-supplied value is replaced before the worker starts.
-    expect((yield* selected({ bridges: bridges(BUILD) }))?.[CODEX_AGENT_MODE.variable]).toBe(
-      CODEX_AGENT_MODE.ordinary,
-    );
-    // A profile that runs the archive keeps whatever it was given.
-    expect(Object.keys((yield* selected({})) ?? {}).includes(CODEX_AGENT_MODE.variable)).toBe(
-      false,
-    );
+    // Neither host states the variable at all: the archive keeps whatever it was
+    // given, and the worker reads no environment for this.
+    for (const options of [{ bridges: bridges(BUILD) }, {}]) {
+      expect([
+        options,
+        Object.keys((yield* selected(options)) ?? {}).includes(CODEX_AGENT_MODE.variable),
+      ]).toEqual([options, false]);
+    }
+
+    // What does name it: the launch, and only the sandbox-prefixed one.
+    const adapters = createEmbeddedAdapters(root, { bridges: bridges(BUILD) });
+    const ordinary = [...overlaidAdapterRegistry(adapters).resolve("codex")].slice(1);
+    const diagnosis = [
+      ...sandboxedAdapterDependencies(adapters, SANDBOX).agentRegistry.resolve("codex"),
+    ].slice(SANDBOX.length + 1);
+    expect([
+      adapterBridgeProgram(ordinary, bridges(BUILD)).turns,
+      adapterBridgeProgram(diagnosis, bridges(BUILD)).turns,
+    ]).toEqual(["ordinary", "diagnostic"]);
   });
 
   it("CB4: a refreshed Codex snapshot would change the program a build answers to", function* () {
@@ -699,14 +739,27 @@ describe(
  * every row below differs from the carried one in the worker and in nothing
  * else.
  */
-function bridgedRegistry(dir: string, environment: readonly string[]): AcpAgentRegistry {
+function bridgedRegistry(
+  dir: string,
+  environment: readonly string[],
+  turns: readonly string[] = [],
+): AcpAgentRegistry {
   const entry = join(dir, "adapters", CODEX.sha256, "index.js");
   return {
     resolve: () =>
       tagCarriedAgentArgv({
         legacyCommand: `node "${entry}"`,
         argv: ["node", entry],
-        live: ["/usr/bin/env", `CODEX_PATH=${FAKE_CODEX}`, ...environment, ...WORKER_LAUNCH, BUILD],
+        live: [
+          "/usr/bin/env",
+          `CODEX_PATH=${FAKE_CODEX}`,
+          ...environment,
+          ...WORKER_LAUNCH,
+          BUILD,
+          // What the compiled host's own launch names after the build, and what
+          // it hands the worker: nothing, unless a diagnosis's factory wrote it.
+          ...turns,
+        ],
         bridge: BUILD,
       }),
     list: () => ["codex"],
@@ -1030,14 +1083,15 @@ describe(
 /**
  * The preset a turn runs under, and who gets to choose it.
  *
- * Two rows, differing only in the order the launch's environment assignments are
- * written — which is the order the product writes them in. A bridged launch
- * states the ordinary preset in the host's own child-environment selection, and
- * that selection is applied over the inherited environment, so an ambient value
- * is replaced before the worker starts. A diagnosis overlays the full-access
- * preset on top of that same selection, because its own outer sandbox already
- * owns the checkout restriction and a second sandbox under it is what the
- * selection exists to avoid.
+ * Two rows, differing only in what the worker's own launch names, each run under
+ * an environment asking for the other preset. The environment is this process's
+ * own, inherited by the worker the way every child inherits one, and it decides
+ * nothing: a launch that names no preset runs the ordinary one — which is every
+ * ordinary session, and equally a launch a caller wrote for an agent of its own
+ * naming, since a host states nothing about the preset for either — and the
+ * member a diagnosis's sandbox-prefixed factory writes is what reaches the
+ * full-access preset, because that diagnosis's outer sandbox already owns the
+ * checkout restriction.
  *
  * The assertion is what the App Server was asked for, because that is the only
  * statement that decides what the backend may do.
@@ -1063,20 +1117,22 @@ describe(
       sandboxPolicy: { type: "dangerFullAccess" },
     };
 
-    for (const [name, inherited, selected, expected] of [
-      // An ordinary run of a host whose environment already asked for full
-      // access: the host's own selection is written last and wins.
+    for (const [name, ambient, turns, expected] of [
+      // A launch naming no preset, under an environment that asks for the
+      // diagnostic one. Nothing about the launch says "diagnosis", so nothing
+      // about the turn does either.
       [
-        "an ordinary launch under an ambient full-access value",
+        "a launch that names none, under an ambient full-access value",
         CODEX_AGENT_MODE.diagnostic,
-        CODEX_AGENT_MODE.ordinary,
+        [],
         ORDINARY,
       ],
-      // A diagnosis, whose provider overlays its preset over that selection.
+      // The launch a diagnosis writes, under an environment asking for the
+      // archive's ordinary mode instead.
       [
-        "a diagnosis over the ordinary selection",
-        CODEX_AGENT_MODE.ordinary,
-        CODEX_AGENT_MODE.diagnostic,
+        "the launch a diagnosis names, under an ambient ordinary value",
+        "agent",
+        ["diagnostic"],
         FULL_ACCESS,
       ],
     ] as const) {
@@ -1084,11 +1140,11 @@ describe(
         const dir = yield* useTempDirectory("xmd-bridge-preset-");
         const host = join(dir, "codex.jsonl");
         const store = createAcpxSessionStore(dir);
-        const registry = bridgedRegistry(dir, [
-          `FAKE_CODEX_LOG=${host}`,
-          `${CODEX_AGENT_MODE.variable}=${inherited}`,
-          `${CODEX_AGENT_MODE.variable}=${selected}`,
-        ]);
+        const registry = bridgedRegistry(
+          dir,
+          [`FAKE_CODEX_LOG=${host}`, `${CODEX_AGENT_MODE.variable}=${ambient}`],
+          turns,
+        );
         const runtime = createAcpRuntime({
           cwd: dir,
           sessionStore: carriedSessionStore(store, registry, "codex"),

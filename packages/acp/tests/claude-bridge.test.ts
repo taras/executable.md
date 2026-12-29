@@ -99,7 +99,12 @@ describe("Tier CL — the launch a bridged Claude answers to", () => {
       true,
       false,
     ]);
-    expect(adapterBridgeProgram([...claude].slice(1), bridges(BUILD))).toBe("claude");
+    // Claude's worker runs a turn one way, so an ordinary launch is all there is
+    // to name: the preset a diagnosis names is Codex's own.
+    expect(adapterBridgeProgram([...claude].slice(1), bridges(BUILD))).toEqual({
+      provider: "claude",
+      turns: "ordinary",
+    });
     expect(() => adapterBridgeProgram([...claude].slice(1), bridges(OTHER))).toThrow(
       "did not name a worker this build carries",
     );

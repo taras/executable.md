@@ -13,5 +13,12 @@ import process from "node:process";
 import { runCodexBridge } from "../../src/codex-bridge.ts";
 
 await main(function* () {
-  yield* runCodexBridge(process.argv[2] ?? "0.0.0-test");
+  // The build, then what the launch named the worker for — the two the compiled
+  // host hands `runCodexBridge` once `adapterBridgeProgram` has read them off
+  // the internal launch. A launch naming nothing runs an ordinary session's
+  // preset, whatever this process inherited in its environment.
+  yield* runCodexBridge(
+    process.argv[2] ?? "0.0.0-test",
+    process.argv[3] === "diagnostic" ? "diagnostic" : "ordinary",
+  );
 });

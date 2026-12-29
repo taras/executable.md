@@ -29,7 +29,9 @@ export {
   sandboxedAdapterDependencies,
 } from "./src/adapter-snapshots.ts";
 export type {
+  AdapterBridgeLaunch,
   AdapterBridges,
+  AdapterBridgeTurns,
   EmbeddedAdapters,
   EmbeddedAdapterSnapshot,
 } from "./src/adapter-snapshots.ts";

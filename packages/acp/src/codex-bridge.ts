@@ -52,6 +52,7 @@ import {
 import type { Json, LaunchHost, LaunchVector, Peer } from "./bridge-worker.ts";
 
 import { EMBEDDED_ADAPTER_SNAPSHOTS as CODEX_SNAPSHOTS } from "../vendor/adapters/generated/snapshots.ts";
+import type { AdapterBridgeTurns } from "./adapter-snapshots.ts";
 
 /** The key both carried adapters report a backend's acceptance of a turn on. */
 const MATERIALIZATION = "executablemd.session-materialization/v1";
@@ -156,25 +157,22 @@ function trusted(cwd: string): Json {
 }
 
 /**
- * The approval and sandboxing preset a launch selects for this worker's turns.
+ * How a diagnosis asks the carried Codex *archive* for the same preset.
  *
- * The carried adapter reads `INITIAL_AGENT_MODE` when it installs session state,
- * so a copy answering for Codex itself reads the same selection rather than
- * inventing a second name for it. Only the host's own launch selection writes it:
- * `embeddedAdapterDependencies` states {@link CODEX_AGENT_MODE.ordinary} on every
- * bridged launch, which is why an inherited or authored value cannot reach a turn
- * — the explicit selection replaces it before the child starts.
+ * The archive reads this variable when it installs session state, so a host that
+ * runs the archive inside a diagnosis's sandbox states it in that child's
+ * environment. This worker reads no environment for its preset at all — it is
+ * told by its own launch ({@link AdapterBridgeTurns}) — so the variable names the
+ * archive's contract only, and a profile that runs the archive outside a
+ * diagnosis keeps whatever it was given.
  */
 export const CODEX_AGENT_MODE: Readonly<{
-  /** The variable the carried adapter and this worker read the preset from. */
+  /** The variable the carried archive reads its preset from. */
   variable: string;
-  /** The preset every launch but a diagnosis runs under, and the dialect's own default. */
-  ordinary: string;
-  /** The preset a diagnosis selects, leaving filesystem restriction to its outer sandbox. */
+  /** The preset a diagnosis asks it for, leaving filesystem restriction to the outer sandbox. */
   diagnostic: string;
 }> = Object.freeze({
   variable: "INITIAL_AGENT_MODE",
-  ordinary: "agent",
   diagnostic: "agent-full-access",
 });
 
@@ -184,12 +182,15 @@ export const CODEX_AGENT_MODE: Readonly<{
  * The carried adapter's own presets, restated so the app-server sees one request
  * rather than a configuration exchange this worker invented. A diagnosis already
  * runs this process inside a sandbox that owns the checkout restriction, and
- * putting a second one under it is what the full-access preset exists to avoid;
- * every other selection, including one this worker does not recognize, is the
- * ordinary preset, exactly as the carried adapter resolves an unknown mode.
+ * putting a second one under it is what the full-access preset exists to avoid.
+ *
+ * `turns` is what this worker's own launch named, and the only thing consulted:
+ * a launch that named nothing — every ordinary session, and any launch a caller
+ * wrote for an agent of its own naming — runs the ordinary preset however the
+ * environment it inherited was set.
  */
-function turnPolicy(): Json {
-  if (process.env[CODEX_AGENT_MODE.variable] === CODEX_AGENT_MODE.diagnostic) {
+function turnPolicy(turns: AdapterBridgeTurns): Json {
+  if (turns === "diagnostic") {
     return {
       approvalPolicy: "never",
       approvalsReviewer: "user",
@@ -547,7 +548,10 @@ function useAppServer(executable: string): Operation<ChildProcess> {
  * needs the program that actually spoke, and the title says which backend it
  * drove.
  */
-export function* runCodexBridge(build: string): Operation<void> {
+export function* runCodexBridge(
+  build: string,
+  turns: AdapterBridgeTurns = "ordinary",
+): Operation<void> {
   const dialect = codexDialect();
   const sessions = new Map<string, Session>();
   let catalog: CatalogModel[] = [];
@@ -1021,7 +1025,7 @@ export function* runCodexBridge(build: string): Operation<void> {
       const started = yield* (yield* appServer()).request("turn/start", {
         threadId: session.threadId,
         input,
-        ...turnPolicy(),
+        ...turnPolicy(turns),
         summary: "auto",
         effort: session.effort ?? null,
         model: session.model,

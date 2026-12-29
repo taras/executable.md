@@ -11,7 +11,11 @@ import { usePosixSidekickTransport } from "./sidekick-acp/posix.ts";
 import { isReplSubmit, runReplSubmit } from "./sidekick-acp/submit.ts";
 import process from "node:process";
 import { adapterBridgeProgram, isAdapterBridgeMode } from "@executablemd/acp/embedded-adapters";
-import type { AdapterBridges } from "@executablemd/acp/embedded-adapters";
+import type {
+  AdapterBridgeLaunch,
+  AdapterBridges,
+  AdapterBridgeTurns,
+} from "@executablemd/acp/embedded-adapters";
 import { API, useHostFiles } from "@executablemd/runtime";
 import { compileTempFile } from "@executablemd/core";
 import { runXmd } from "./cli.ts";
@@ -41,8 +45,15 @@ export interface AcpBridgeWorkers {
    * from another build of that release carrying another worker.
    */
   readonly build: string;
-  /** Each provider this copy answers for itself, and the worker that answers. */
-  readonly workers: Readonly<Partial<Record<string, () => Operation<void>>>>;
+  /**
+   * Each provider this copy answers for itself, and the worker that answers.
+   *
+   * A worker is told what its own launch named it for. Nothing else states that,
+   * so a worker a caller launched itself runs an ordinary session's preset.
+   */
+  readonly workers: Readonly<
+    Partial<Record<string, (turns: AdapterBridgeTurns) => Operation<void>>>
+  >;
 }
 
 /** The facts only a Bun entrypoint can state about the copy that is running. */
@@ -85,22 +96,22 @@ function bridgesIn(host: BunHost): AdapterBridges | undefined {
  * nothing of `xmd` is running beside it.
  */
 async function runBridge(host: BunHost, bridges: AdapterBridges): Promise<void> {
-  let provider: string;
+  let launch: AdapterBridgeLaunch;
   try {
-    provider = adapterBridgeProgram(process.argv.slice(2), bridges);
+    launch = adapterBridgeProgram(process.argv.slice(2), bridges);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
     return;
   }
-  const worker = host.bridges?.workers[provider];
+  const worker = host.bridges?.workers[launch.provider];
   if (worker === undefined) {
     console.error("an internal launch did not name a worker this build carries");
     process.exitCode = 1;
     return;
   }
   process.argv = process.argv.slice(0, 2);
-  await main(worker);
+  await main(() => worker(launch.turns));
 }
 
 export async function runBunHost(host: BunHost): Promise<void> {

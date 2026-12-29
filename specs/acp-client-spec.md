@@ -821,20 +821,25 @@ starts are inside it whichever runs, and a sandbox that fails to start never
 leaves an unwrapped worker behind it. Both kinds of host save one record: the
 sandboxed archive coordinate, and the vector
 `[<sandbox…>, "node", <entry>]` beside it, so a diagnostic conversation reopens
-on either. A diagnostic session is found by that whole command and vector rather
+on either. What a worker is launched with reaches no record. A diagnostic session is found by that whole command and vector rather
 than by an agent name, a basename or the ordinary `node "<entry>"` coordinate.
 A turn a worker answered is attributed to `xmd-bridge` with no adapter digest,
 as any other bridged turn is, and a host running the archive keeps the archive's
 own attribution.
 
-The Codex adapter runs tools under the outer process sandbox. The provider
-selects the adapter mode that avoids applying a second sandbox to those tools,
-and it selects it through the trusted child-environment selection the host
-already makes for that provider's executable; a worker consumes that selection
-on every turn it starts. Every other launch of that worker states the adapter's
-ordinary preset in the same selection, so an inherited environment value, an ACP
-option, an authored knob or a saved preference neither changes what an ordinary
-turn runs under nor selects the diagnostic preset outside a diagnosis.
+The Codex adapter runs tools under the outer process sandbox, and the profile
+selects the adapter mode that avoids applying a second sandbox to those tools.
+How that mode is selected differs by what runs the adapter, and neither way is a
+value a document, an ACP option, an authored knob or a saved preference reaches.
+A host that runs the archive states the mode in that child's environment, which
+is the archive's own contract and is read nowhere else. A host that answers for
+the provider itself names the mode in the worker's own launch, as one more fixed
+answer beside the provider and the program that launch already names
+(§Adapter snapshots), and only the launch a diagnosis builds names it: a worker
+reads no environment for its preset, so every other launch of a worker — every
+ordinary session, and any launch made for an agent of a name this host knows
+nothing about — runs the adapter's ordinary preset whatever environment it
+inherited.
 
 The profile denies ACP permission requests, supplies no ACP MCP servers and
 uses its sandboxed adapter command for session resolution. A diagnostic
@@ -1773,9 +1778,9 @@ permissions — into one `session/request_permission` on the session that turn
 belongs to. The options are the ones the carried adapter offers for the
 decisions the backend stated, in the same order and with the same words, and the
 decision the selected option stands for is what the backend is told. The sandbox
-the worker states for a turn is the preset its host's own launch selection names,
-which is the carried adapter's default on every launch but a diagnosis
-(§Diagnostic profile), so what the backend may do without asking is unchanged.
+the worker states for a turn is the preset its own launch names, which is the
+carried adapter's default on every launch but a diagnosis's (§Diagnostic
+profile), so what the backend may do without asking is unchanged.
 
 Anything that is not a decision answers with the carried adapter's own fail-safe
 and grants nothing: cancel for a command or a set of edits, and no permissions at
@@ -1995,7 +2000,12 @@ Codex and Claude inside the compiled Bun executable are those providers: the
 executable carries no Node to run either archive with, so each one's live vector
 is the four members
 `[<this executable>, "__xmd-acp-bridge", <provider>, "xmd-bridge@<release>+<program>+<snapshot sha256>"]`
-and neither provider materializes anything under `~/.xmd/adapters`. The last member
+and neither provider materializes anything under `~/.xmd/adapters`. A diagnosis
+is the one launch that names a fifth, `"diagnostic"`, which is how that profile
+asks for the preset it needs (§Diagnostic profile) and the only thing that asks:
+a launch naming nothing after the fourth member runs the ordinary preset. A
+launch naming anything else after it, or naming that member twice, is refused
+along with every other invented argument. The fourth member
 is a private compatibility coordinate, not a credential: a build answers an
 internal launch only when it carries a worker for that provider at that exact
 release, program and snapshot digest, and refuses every other one. `<program>`

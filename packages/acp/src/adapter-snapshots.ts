@@ -36,7 +36,6 @@ import {
 import { agentCommandIdentity, createAgentRegistry, tagCarriedAgentArgv } from "./acpx-runtime.ts";
 import type { AcpAgentRegistry, CarriedAgentLaunch } from "./acpx-runtime.ts";
 import type { AcpxProviderDependencies } from "./provider.ts";
-import { CODEX_AGENT_MODE } from "./codex-bridge.ts";
 import { ensure, type Operation, scoped, sleep } from "effection";
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
@@ -415,26 +414,69 @@ function bridgeIdentity(snapshot: EmbeddedAdapterSnapshot, build: string): strin
 }
 
 /**
- * The provider an internal launch asks this program to be, or a refusal when
- * this build carries no such worker.
+ * The one extra answer an internal launch may name: the launch a diagnosis makes.
+ *
+ * A member of the launch rather than a variable in the environment, because the
+ * environment is ambient and a launch is not. An inherited value, a session
+ * option or a saved preference reaches every child a host starts; the arguments
+ * between this program and the worker it starts are written by the one factory
+ * that built them.
+ */
+const ADAPTER_BRIDGE_DIAGNOSTIC = "diagnostic";
+
+/**
+ * What a worker runs its turns under, as its own launch named it.
+ *
+ * `ordinary` is what a launch naming nothing gets, which is every launch but a
+ * diagnosis's — including one a caller wrote itself and one made for an agent
+ * this host knows nothing about. A worker reads this from here and from nowhere
+ * else, so no environment selects a preset.
+ */
+export type AdapterBridgeTurns = "ordinary" | typeof ADAPTER_BRIDGE_DIAGNOSTIC;
+
+/** What an internal launch asks this program to be, and to run its turns under. */
+export interface AdapterBridgeLaunch {
+  /** The provider this program is being asked to answer for. */
+  readonly provider: string;
+  /** The preset the launch names, defaulting to the adapter's ordinary one. */
+  readonly turns: AdapterBridgeTurns;
+}
+
+/** The preset `rest` names, or nothing when it names something else. */
+function bridgeTurns(rest: readonly string[]): AdapterBridgeTurns | undefined {
+  if (rest.length === 0) {
+    return "ordinary";
+  }
+  return rest.length === 1 && rest[0] === ADAPTER_BRIDGE_DIAGNOSTIC
+    ? ADAPTER_BRIDGE_DIAGNOSTIC
+    : undefined;
+}
+
+/**
+ * What an internal launch asks this program to be, or a refusal when this build
+ * carries no such worker.
  *
  * Any caller can write these arguments, so they choose among fixed answers and
- * nothing else: a launch names the provider and the program, and both have to be
- * this build's own. A process started by a build that carries another program is
- * refused the same way, which is what happens when the executable was replaced
- * while that process ran.
+ * nothing else: a launch names the provider, the program and at most the one
+ * preset above, and the first two have to be this build's own. A process started
+ * by a build that carries another program is refused the same way, which is what
+ * happens when the executable was replaced while that process ran.
  */
-export function adapterBridgeProgram(argv: readonly string[], bridges: AdapterBridges): string {
+export function adapterBridgeProgram(
+  argv: readonly string[],
+  bridges: AdapterBridges,
+): AdapterBridgeLaunch {
   const [, provider, identity, ...rest] = argv;
   const snapshot = EMBEDDED_ADAPTER_SNAPSHOTS.find((one) => one.provider === provider);
   const build = provider === undefined ? undefined : bridges.builds[provider];
+  const turns = bridgeTurns(rest);
   if (
-    rest.length === 0 &&
+    turns !== undefined &&
     snapshot !== undefined &&
     build !== undefined &&
     identity === bridgeIdentity(snapshot, build)
   ) {
-    return snapshot.provider;
+    return { provider: snapshot.provider, turns };
   }
   throw new AdapterSnapshotError("an internal launch did not name a worker this build carries");
 }
@@ -924,12 +966,7 @@ export function embeddedAdapterDependencies(
         return { CLAUDE_CODE_EXECUTABLE: yield* hostClaudeExecutable() };
       }
       if (agentName === "codex") {
-        const CODEX_PATH = yield* hostCodexExecutable();
-        // Only where this host answers for Codex itself. The archive reads the
-        // same variable, and a profile that runs it keeps whatever it was given.
-        return carriedLaunchFor(adapters, agentName)?.bridge === undefined
-          ? { CODEX_PATH }
-          : { CODEX_PATH, [CODEX_AGENT_MODE.variable]: CODEX_AGENT_MODE.ordinary };
+        return { CODEX_PATH: yield* hostCodexExecutable() };
       }
       return undefined;
     },
@@ -978,10 +1015,17 @@ function launchVector(members: readonly string[]): readonly [string, ...string[]
  * {@link tagCarriedAgentArgv}, which is why a bridged diagnosis needs nothing
  * stated about it anywhere else.
  *
- * One selection answers all three questions a diagnosis asks of a provider: what
- * ACPX resolves, whether an archive has to reach the disk first, and which build
- * a completed turn belongs to. A compiled worker is never materialized, and a
- * host without one keeps its current sandboxed archive path.
+ * One selection answers all four questions a diagnosis asks of a provider: what
+ * ACPX resolves, whether an archive has to reach the disk first, which build a
+ * completed turn belongs to, and the preset a worker runs its turns under. A
+ * compiled worker is never materialized, and a host without one keeps its
+ * current sandboxed archive path.
+ *
+ * The last of those is why the live half ends in {@link ADAPTER_BRIDGE_DIAGNOSTIC}:
+ * a worker takes its preset from the launch this factory wrote and from nothing
+ * ambient, so an inherited environment value, a session option or an authored
+ * agent of any name cannot ask for a diagnosis's preset, and the archive a
+ * noncompiled host runs keeps the environment contract it always had.
  */
 export function sandboxedAdapterDependencies(
   adapters: EmbeddedAdapters,
@@ -997,7 +1041,7 @@ export function sandboxedAdapterDependencies(
     return Object.freeze({
       legacyCommand,
       argv,
-      live: [...sandbox, ...carried.live],
+      live: [...sandbox, ...carried.live, ADAPTER_BRIDGE_DIAGNOSTIC],
       bridge: carried.bridge,
     });
   }

@@ -30,8 +30,10 @@ await runBunHost({
   bridges: {
     build: `${XMD_VERSION}+${BRIDGE_PROGRAM}`,
     workers: {
+      // Claude's worker has one way of running a turn, so its launch has nothing
+      // to name; Codex's takes the preset from the launch and from nowhere else.
       claude: () => runClaudeBridge(XMD_VERSION),
-      codex: () => runCodexBridge(XMD_VERSION),
+      codex: (turns) => runCodexBridge(XMD_VERSION, turns),
     },
   },
   // A standalone executable, which is the form its upgrade provenance names too.

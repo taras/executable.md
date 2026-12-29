@@ -22,8 +22,16 @@
  * engine, and the diagnosis rows need a process sandbox this host provides, so
  * they run on macOS and Linux and the unsupported-host refusal is held by
  * `packages/cli/tests/adversarial-diagnosis.test.ts`. macOS carries
- * `sandbox-exec` with the system; a Linux host needs bubblewrap, which each row
- * names before it builds anything.
+ * `sandbox-exec` with the system and the provider names it absolutely; a Linux
+ * host needs bubblewrap installed, and because the provider names `bwrap` for
+ * `PATH` to resolve, each row names that dependency before it builds anything
+ * and links it onto the `PATH` it hands the run.
+ *
+ * One row is the exception to installing nothing: the interchange row runs the
+ * source entrypoint on purpose, which puts the real adapter archive on disk, and
+ * that is `npm install`'s own resolution of the adapter's dependencies against
+ * the registry. It is the host act being compared, not something the executable
+ * does — every other row here still ends with no `.xmd/adapters` at all.
  *
  * The suite builds one executable and every row but the incomplete build's runs
  * it. The file is only read; what a row writes lands in its own directory.
@@ -46,7 +54,7 @@ import { copyFile, ensureDir, exists, readTextFile, rm, writeTextFile } from "@e
 import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
-import { ensure, scoped, sleep, until, withResolvers } from "effection";
+import { ensure, scoped, sleep, spawn, until, withResolvers } from "effection";
 import type { Operation } from "effection";
 
 import { replMountsJourney } from "../../packages/cli/tests/support/repl-mounts-journey.ts";
@@ -411,9 +419,10 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       CODEX_PATH: codex,
       FAKE_CODEX_WRITERS: state,
       FAKE_CODEX_LAUNCH_LOG: join(state, "launch.jsonl"),
-      // What an inherited environment asks a Codex adapter for. An ordinary run
-      // is not the launch that selects it, and the host's own child-environment
-      // selection says so after this one, so the worker never reads it.
+      // What an inherited environment asks a Codex adapter for. This run's launch
+      // names no preset — as no launch but a diagnosis's does, whatever agent
+      // name it arrives under — and the worker reads its preset from that launch
+      // and from no environment at all.
       INITIAL_AGENT_MODE: "agent-full-access",
     };
 
@@ -910,24 +919,49 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   const itSandboxed = WINDOWS ? it.skip : it;
 
   /**
-   * The sandbox command a diagnosis starts its adapter inside, on this host.
+   * The sandbox a diagnosis starts its adapter inside, as this host names it and
+   * as this host finds it.
    *
-   * macOS carries `sandbox-exec` with the system. A Linux host carries `bwrap`
-   * only where bubblewrap is installed, so every row below names that
-   * dependency before it builds anything rather than reading the provider's
-   * refusal as a product failure.
+   * The provider spells the wrapper the way each platform does: macOS by the
+   * absolute path the system puts it at, Linux by the bare name `bwrap`, which
+   * every launch then resolves through `PATH`. These rows give a run a `PATH` of
+   * their own holding only what the provider needs, so on Linux the wrapper has
+   * to be one of those things — `found` is where this machine keeps it, and the
+   * rows link it in beside `git`.
+   *
+   * It is the sandbox and not a runtime: linking it adds nothing that could run
+   * either provider's archive, which is what the Node-free row is about.
    */
-  function* sandboxCommand(): Operation<string> {
+  function* sandboxCommand(): Operation<{ wrapper: string; found: string }> {
     const wrapper = process.platform === "darwin" ? "/usr/bin/sandbox-exec" : "bwrap";
-    const found = yield* exec(shellQuote("/bin/sh"), {
+    const read = yield* exec(shellQuote("/bin/sh"), {
       arguments: ["-c", `command -v ${wrapper}`],
     }).join();
-    expect([wrapper, found.code, found.stdout.trim() === ""]).toEqual([wrapper, 0, false]);
-    return wrapper;
+    // Named before anything is built: a host without it cannot run a diagnosis at
+    // all, and that is a missing program rather than a product failure.
+    expect([wrapper, read.code, read.stdout.trim() === ""]).toEqual([wrapper, 0, false]);
+    return { wrapper, found: read.stdout.trim() };
+  }
+
+  /**
+   * Put the sandbox on a run's own `PATH`, where this platform resolves it there.
+   *
+   * macOS names it absolutely, so nothing is linked and `tools` keeps exactly
+   * what the row put in it.
+   */
+  function* useSandboxOnPath(
+    sandbox: { wrapper: string; found: string },
+    tools: string,
+  ): Operation<readonly string[]> {
+    if (isAbsolute(sandbox.wrapper)) {
+      return [];
+    }
+    yield* until(symlink(sandbox.found, join(tools, sandbox.wrapper)));
+    return [sandbox.wrapper];
   }
 
   itSandboxed("diagnoses inside its own sandbox, with no Node to run either archive", function* () {
-    const wrapper = yield* sandboxCommand();
+    const sandbox = yield* sandboxCommand();
     const xmd = yield* useElsewhere(binary);
     const doubles = yield* useTempDirectory("xmd-bun-diagnosis-double-");
     const compiled = function* (fixture: string, name: string): Operation<string> {
@@ -957,7 +991,10 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const tools = join(xmd.directory, "tools");
     yield* ensureDir(tools);
     yield* until(symlink(found.stdout.trim(), join(tools, "git")));
-    expect(yield* until(readdir(tools))).toEqual(["git"]);
+    const linked = yield* useSandboxOnPath(sandbox, tools);
+    // Exactly `git`, and the sandbox itself where this platform resolves that
+    // through `PATH` as well. Neither runs anything: still no `node`, no `npm`.
+    expect(yield* until(readdir(tools))).toEqual(["git", ...linked].sort());
 
     const run = function* (args: readonly string[]): Operation<ProcessResult> {
       return yield* exec(shellQuote(found.stdout.trim()), {
@@ -1013,8 +1050,9 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
         paths: [control, ...protectedRoots.map((root) => join(root, "witness"))],
         report,
       }),
-      // What an inherited environment would ask for. The host's own selection
-      // decides the preset, and a diagnosis is the one launch that selects this.
+      // What an inherited environment would ask for, ignored on both paths: the
+      // worker takes its preset from its launch, and the archive a host without
+      // one would run is told what to use by the provider instead.
       INITIAL_AGENT_MODE: "read-only",
     };
 
@@ -1124,7 +1162,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     expect(saved.length).toBe(2);
     for (const record of saved) {
       const command = String(record.agent_command);
-      expect(command.startsWith(`${wrapper} `)).toBe(true);
+      expect(command.startsWith(`${sandbox.wrapper} `)).toBe(true);
       expect(command).toMatch(/ node .*index\.js$/u);
       for (const root of protectedRoots) {
         expect(command).toContain(root);
@@ -1171,7 +1209,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   itSandboxed(
     "leaves no backend or tool behind when a diagnosis ends or is cancelled",
     function* () {
-      yield* sandboxCommand();
+      const sandbox = yield* sandboxCommand();
       const xmd = yield* useElsewhere(binary);
       const doubles = yield* useTempDirectory("xmd-bun-quiescence-double-");
       const codex = join(doubles, "codex");
@@ -1196,6 +1234,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       const tools = join(xmd.directory, "tools");
       yield* ensureDir(tools);
       yield* until(symlink(found.stdout.trim(), join(tools, "git")));
+      yield* useSandboxOnPath(sandbox, tools);
       const checkout = join(xmd.directory, "checkout");
       yield* ensureDir(checkout);
       expect(
@@ -1292,6 +1331,27 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
           ].join("\n"),
         );
         const token = yield* named(name);
+
+        /**
+         * What was running while the run still was.
+         *
+         * Read from a task of this suite's own beside the run, because "nothing
+         * is left" says nothing unless something was there: a tool that died the
+         * moment it started would leave nothing either. The held leg is where
+         * this can be asked — its turn is still working for the six seconds the
+         * Prompt gives it — and the ending leg's own statement is the quiescence
+         * below.
+         */
+        const held: { alive: readonly string[]; returned: boolean }[] = [];
+        let returned = false;
+        const watching = yield* spawn(function* () {
+          while (!(yield* exists(ready))) {
+            yield* sleep(50);
+          }
+          const marker = JSON.parse(yield* readTextFile(ready)) as Ready;
+          held.push({ alive: yield* running(marker, token), returned });
+        });
+
         const outcome = yield* xmd.run(
           ["run", `${name}.md`, "--allow-absolute", "--deny-all", "--raw"],
           {
@@ -1301,6 +1361,8 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
             ...(hold ? { FAKE_CODEX_INTERRUPT: "1" } : {}),
           },
         );
+        returned = true;
+        yield* watching.halt();
         // A completed turn ends the document, and a held one is cancelled by the
         // Prompt's own timeout; either way the run returns rather than waiting on
         // a pipe the tool is holding.
@@ -1315,6 +1377,23 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
           true,
           true,
         ]);
+        // The whole chain was alive, observed from outside while the run was
+        // still going, before any of it is asked to be gone.
+        if (hold) {
+          expect([name, held]).toEqual([
+            name,
+            [
+              {
+                alive: [
+                  `tool:${marker.tool}`,
+                  `backend:${marker.backend}`,
+                  `worker:${marker.worker}`,
+                ],
+                returned: false,
+              },
+            ],
+          ]);
+        }
         expect([name, yield* quiescent(marker, token)]).toEqual([name, []]);
       };
 
@@ -1350,7 +1429,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
    * compiled executable needs none is the separate row above.
    */
   itSandboxed("reopens one diagnosis across the carried archive and its own worker", function* () {
-    const wrapper = yield* sandboxCommand();
+    const sandbox = yield* sandboxCommand();
     const doubles = yield* useTempDirectory("xmd-bun-interchange-double-");
     const codex = join(doubles, "codex");
     const built = yield* exec(shellQuote(process.execPath), {
@@ -1406,6 +1485,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       yield* until(symlink(git, join(tools, "git")));
       yield* until(symlink(node, join(tools, "node")));
       yield* until(symlink(npm, join(tools, "npm")));
+      yield* useSandboxOnPath(sandbox, tools);
       const checkout = join(xmd.directory, "checkout");
       yield* ensureDir(checkout);
       expect(
@@ -1479,7 +1559,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       const argv = Array.isArray(after["agent_argv"]) ? after["agent_argv"].map(String) : [];
       expect([first, argv[0], argv.at(-2), argv.at(-1)]).toEqual([
         first,
-        wrapper,
+        sandbox.wrapper,
         "node",
         archiveEntry(xmd.directory),
       ]);

@@ -854,7 +854,10 @@ describe("a diagnosis on a host that answers for its providers itself", () => {
     const created = test.fake.created.at(-1)!;
     const registry = created.agentRegistry;
     const snapshot = embeddedAdapterIdentities().find(({ provider }) => provider === "codex")!;
-    const sandbox = [...registry.resolve("codex")].slice(0, -4);
+    // The wrapper, then the five members this build's own launch is: the
+    // executable, the internal mode, the provider, the program, and the preset
+    // only a diagnosis's factory names.
+    const sandbox = [...registry.resolve("codex")].slice(0, -5);
 
     // The wrapper comes first, and it is the one the provider proved: the
     // resolved checkout, Git directory and common Git directory, deduplicated.
@@ -866,6 +869,7 @@ describe("a diagnosis on a host that answers for its providers itself", () => {
       "__xmd-acp-bridge",
       "codex",
       `xmd-bridge@${build}+${snapshot.sha256}`,
+      "diagnostic",
     ]);
     // The record names the sandboxed archive, which is what makes it the same
     // record a host with Node writes — and not the ordinary coordinate.
@@ -883,8 +887,9 @@ describe("a diagnosis on a host that answers for its providers itself", () => {
     expect(test.prepared).toEqual([]);
     expect(yield* exists(join(test.root, "adapters", snapshot.sha256))).toBe(false);
 
-    // The strict profile the diagnosis keeps, and the one selection Codex's
-    // worker reads its preset from.
+    // The strict profile the diagnosis keeps. The worker above takes its preset
+    // from the launch, and this is the same request made of the archive a host
+    // without a worker would run in its place.
     expect(created.mcpServers).toEqual([]);
     expect(created.agentProcessEnv?.[CODEX_AGENT_MODE.variable]).toBe(CODEX_AGENT_MODE.diagnostic);
   });
