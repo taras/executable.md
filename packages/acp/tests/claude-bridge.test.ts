@@ -14,9 +14,10 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { runtimeModuleBase } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { readTextFile } from "@effectionx/fs";
-import { each, ensure, stream, until } from "effection";
+import { readTextFile, writeTextFile } from "@effectionx/fs";
+import { each, ensure, sleep, stream, until } from "effection";
 import type { Operation } from "effection";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -615,6 +616,325 @@ describe(
       // reads a person's settings here is the session options the Claude route
       // states — which a launch the runtime did not recognize never carries.
       expect(spawned?.["argv"]).toContain("--setting-sources=user,project,local");
+    });
+  },
+);
+
+/**
+ * One scripted ACP worker reporting either identity, for the continuity rows.
+ *
+ * It answers only what those rows read. A session is one conversation with a
+ * fixed native name, so a reopen that checks the native identity again finds
+ * the one it saved, and the model selector is there because a configured
+ * reconnect replays a selection against it.
+ */
+const SCRIPTED = `
+const mode = process.argv[2];
+const fs = require("node:fs");
+const note = (entry) => {
+  if (process.env.SCRIPT_LOG) {
+    fs.appendFileSync(process.env.SCRIPT_LOG, JSON.stringify({ mode, ...entry }) + "\\n");
+  }
+};
+const identity = {
+  bridge: {
+    agentInfo: { name: "xmd-acp-bridge", title: "Claude", version: ${JSON.stringify(BUILD)} },
+    _meta: {
+      "executablemd.acp-bridge/v1": {
+        backend: "claude",
+        adapter: {
+          name: "@agentclientprotocol/claude-agent-acp",
+          version: ${JSON.stringify(CLAUDE.version)},
+        },
+      },
+    },
+  },
+  carried: {
+    agentInfo: {
+      name: "@agentclientprotocol/claude-agent-acp",
+      title: "Claude Agent",
+      version: ${JSON.stringify(CLAUDE.version)},
+    },
+  },
+}[mode];
+let model = "sonnet";
+const options = () => [
+  { id: "model", name: "Model", category: "model", type: "select", currentValue: model,
+    options: [{ value: "sonnet", name: "Sonnet" }, { value: "opus", name: "Opus" }] },
+];
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+const reply = (id, result) => send({ jsonrpc: "2.0", id, result });
+const update = (sessionId, body) =>
+  send({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: body } });
+let buffer = "";
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  let index;
+  while ((index = buffer.indexOf("\\n")) >= 0) {
+    const line = buffer.slice(0, index);
+    buffer = buffer.slice(index + 1);
+    if (line.trim()) respond(JSON.parse(line));
+  }
+});
+function respond(request) {
+  if (request.id === undefined) return;
+  note({ method: request.method });
+  if (request.method === "initialize") {
+    reply(request.id, {
+      protocolVersion: 1,
+      agentCapabilities: {
+        loadSession: true,
+        promptCapabilities: {},
+        sessionCapabilities: { resume: {} },
+      },
+      authMethods: [],
+      ...identity,
+    });
+  } else if (
+    request.method === "session/new" ||
+    request.method === "session/load" ||
+    request.method === "session/resume"
+  ) {
+    reply(request.id, {
+      sessionId: "acp-claude-1",
+      configOptions: options(),
+      _meta: { agentSessionId: "native-claude-1" },
+    });
+  } else if (request.method === "session/set_config_option") {
+    if (request.params.configId === "model") model = request.params.value;
+    reply(request.id, { configOptions: options() });
+  } else if (request.method === "session/prompt") {
+    update(request.params.sessionId, {
+      sessionUpdate: "session_info_update",
+      _meta: { "executablemd.session-materialization/v1": { state: "accepted" } },
+    });
+    update(request.params.sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "answer" },
+    });
+    reply(request.id, { stopReason: "end_turn" });
+  } else {
+    send({ jsonrpc: "2.0", id: request.id, error: { code: -32601, message: "unsupported" } });
+  }
+}
+`;
+
+describe(
+  "Tier CL — one conversation across the worker and the carried archive",
+  { sanitizeOps: false, sanitizeResources: false },
+  () => {
+    for (const [first, second] of [
+      ["bridge", "carried"],
+      ["carried", "bridge"],
+    ] as const) {
+      it(`CL15: a ${first} conversation continues as a ${second} one`, function* () {
+        const dir = yield* useTempDirectory("xmd-claude-continuity-");
+        const worker = join(dir, "worker.cjs");
+        yield* writeTextFile(worker, SCRIPTED);
+        const store = createAcpxSessionStore(dir);
+        const asked = join(dir, "asked.jsonl");
+        const entry = join(dir, "adapters", CLAUDE.sha256, "index.js");
+        const sessionKey = "claude-both-directions";
+
+        /** One released coordinate, two live launches: what a bridged copy has. */
+        function registryFor(identity: "bridge" | "carried"): AcpAgentRegistry {
+          return {
+            resolve: () =>
+              tagCarriedAgentArgv({
+                legacyCommand: `node "${entry}"`,
+                argv: ["node", entry],
+                live: ["/usr/bin/env", `SCRIPT_LOG=${asked}`, "node", worker, identity],
+                ...(identity === "bridge" ? { bridge: BUILD } : {}),
+              }),
+            list: () => ["claude"],
+          };
+        }
+
+        function* leg(identity: "bridge" | "carried", text: string): Operation<void> {
+          const registry = registryFor(identity);
+          const runtime = createAcpRuntime({
+            cwd: dir,
+            sessionStore: carriedSessionStore(store, registry, "claude"),
+            agentRegistry: registry,
+            permissionMode: "deny-all",
+            nonInteractivePermissions: "deny",
+          });
+          yield* ensure(() => until(runtime.shutdown()));
+          const existing = yield* until(store.load(sessionKey));
+          const handle = yield* until(
+            runtime.ensureSession({
+              sessionKey,
+              agent: "claude",
+              mode: "persistent",
+              ...(existing === undefined
+                ? {}
+                : {
+                    resumeSessionId: existing.acpSessionId,
+                    ...(existing.agentSessionId === undefined
+                      ? {}
+                      : { expectedAgentSessionId: existing.agentSessionId }),
+                  }),
+            }),
+          );
+          const turn = runtime.startTurn({ handle, text, requestId: text, mode: "prompt" });
+          for (const _event of yield* each(stream(turn.events))) {
+            yield* each.next();
+          }
+          expect([text, (yield* until(turn.result)).status]).toEqual([text, "completed"]);
+          yield* until(runtime.close({ handle, reason: "end of leg" }));
+        }
+
+        yield* leg(first, "first");
+        const opened = yield* until(store.load(sessionKey));
+        expect(opened?.agentSessionId).toBe("native-claude-1");
+        expect(opened?.agentCommand).toBe(`node "${entry}"`);
+
+        yield* leg(second, "second");
+        const continued = yield* until(store.load(sessionKey));
+        // One conversation throughout, whichever program served which leg: the
+        // released coordinate the key and route are named by, the native
+        // identity the reopen was required to find, and the ACP record itself.
+        expect(continued?.agentCommand).toBe(`node "${entry}"`);
+        expect(continued?.agentSessionId).toBe(opened?.agentSessionId);
+        expect(continued?.acpSessionId).toBe(opened?.acpSessionId);
+        // And the second program reopened that conversation rather than
+        // starting one of its own, which is what continuing it means.
+        const methods = (yield* recorded(asked)).map((line) => [line["mode"], line["method"]]);
+        expect(methods.filter(([, method]) => method === "session/new")).toEqual([
+          [first, "session/new"],
+        ]);
+        expect(
+          methods.filter(([, method]) => method === "session/resume" || method === "session/load"),
+        ).toEqual([[second, expect.any(String)]]);
+      });
+    }
+  },
+);
+
+describe(
+  "Tier CL — reopening the exact conversation the CLI confirmed",
+  { sanitizeOps: false, sanitizeResources: false },
+  () => {
+    it("CL16: attaches to the native identity it saved, with no turn spent on it", function* () {
+      const dir = yield* useTempDirectory("xmd-claude-attach-");
+      const log = join(dir, "claude.jsonl");
+      const store = createAcpxSessionStore(dir);
+      const registry = bridgedRegistry(dir, [`FAKE_CLAUDE_LOG=${log}`]);
+      const sessionKey = "bridged-claude-attach";
+
+      function* leg(text: string): Operation<void> {
+        const runtime = createAcpRuntime({
+          cwd: dir,
+          sessionStore: carriedSessionStore(store, registry, "claude"),
+          agentRegistry: registry,
+          permissionMode: "approve-all",
+          nonInteractivePermissions: "deny",
+        });
+        yield* ensure(() => until(runtime.shutdown()));
+        const existing = yield* until(store.load(sessionKey));
+        const handle = yield* until(
+          runtime.ensureSession({
+            sessionKey,
+            agent: "claude",
+            mode: "persistent",
+            ...(existing === undefined
+              ? {}
+              : {
+                  resumeSessionId: existing.acpSessionId,
+                  // The exact native identity: a reopen that found another one
+                  // refuses rather than continuing a different conversation.
+                  ...(existing.agentSessionId === undefined
+                    ? {}
+                    : { expectedAgentSessionId: existing.agentSessionId }),
+                }),
+          }),
+        );
+        const turn = runtime.startTurn({ handle, text, requestId: text, mode: "prompt" });
+        for (const _event of yield* each(stream(turn.events))) {
+          yield* each.next();
+        }
+        expect([text, (yield* until(turn.result)).status]).toEqual([text, "completed"]);
+        yield* until(runtime.close({ handle, reason: "end of leg" }));
+      }
+
+      yield* leg("first");
+      const opened = yield* until(store.load(sessionKey));
+      yield* leg("second");
+      const continued = yield* until(store.load(sessionKey));
+
+      const lines = yield* recorded(log);
+      const spawns = lines.filter((line) => line["direction"] === "spawn");
+      expect(spawns.length).toBe(2);
+      const identity = String(spawns[0]!["sessionId"]);
+      const argv = (entry: Record<string, unknown>): string[] =>
+        (Array.isArray(entry["argv"]) ? entry["argv"] : []).map((one) => String(one));
+      // The first conversation named itself; the second asked the CLI for that
+      // exact one back, which is the identity the record already held.
+      expect(argv(spawns[0]!)).toContain(`--session-id=${identity}`);
+      expect(argv(spawns[1]!)).toContain(`--resume=${identity}`);
+      expect([opened?.agentSessionId, continued?.agentSessionId]).toEqual([identity, identity]);
+      // Two turns asked for, two prompts queued: attaching to the saved identity
+      // costs no turn of its own.
+      expect(lines.filter((line) => line["direction"] === "prompt").length).toBe(2);
+    });
+
+    it("CL17: leaves no CLI behind when the worker ends", function* () {
+      const dir = yield* useTempDirectory("xmd-claude-teardown-");
+      const log = join(dir, "claude.jsonl");
+      const store = createAcpxSessionStore(dir);
+      const registry = bridgedRegistry(dir, [
+        `FAKE_CLAUDE_LOG=${log}`,
+        "FAKE_CLAUDE_APPROVAL=tool",
+        // The CLI stays busy past its own input, which is what the installed one
+        // does while a tool it started is still running.
+        "FAKE_CLAUDE_HOLD=1",
+      ]);
+      const runtime = createAcpRuntime({
+        cwd: dir,
+        sessionStore: carriedSessionStore(store, registry, "claude"),
+        agentRegistry: registry,
+        permissionMode: "approve-all",
+        nonInteractivePermissions: "deny",
+      });
+      const handle = yield* until(
+        runtime.ensureSession({
+          sessionKey: "bridged-claude-teardown",
+          agent: "claude",
+          mode: "persistent",
+        }),
+      );
+      const turn = runtime.startTurn({
+        handle,
+        text: "run the thing",
+        requestId: "teardown",
+        mode: "prompt",
+      });
+      // Wait until the CLI is holding a turn open, so the shutdown below is the
+      // one case the escalation exists for.
+      yield* until(turn.cancel({ reason: "case cancelled the turn" }));
+      for (const _event of yield* each(stream(turn.events))) {
+        yield* each.next();
+      }
+      yield* until(turn.result);
+      const spawned = (yield* recorded(log)).find((line) => line["direction"] === "spawn");
+      const pid = Number(spawned?.["pid"]);
+      expect(Number.isInteger(pid)).toBe(true);
+
+      yield* until(runtime.shutdown());
+      // The child the worker started is gone with it: nothing the worker ran
+      // outlives the host that asked for it.
+      const gone = function* (): Operation<boolean> {
+        for (let attempt = 0; attempt < 50; attempt += 1) {
+          try {
+            process.kill(pid, 0);
+          } catch {
+            return true;
+          }
+          yield* sleep(100);
+        }
+        return false;
+      };
+      expect(yield* gone()).toBe(true);
     });
   },
 );

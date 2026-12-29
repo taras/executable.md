@@ -30,7 +30,7 @@
  * the carried adapter's own fail-safe rather than with an error.
  */
 
-import { ensure, race, resource, scoped, spawn, suspend, useScope, withResolvers } from "effection";
+import { resource, scoped, spawn, suspend, useScope, withResolvers } from "effection";
 import type { Operation, Scope, Task } from "effection";
 import { readTextFile } from "@effectionx/fs";
 import { Buffer } from "node:buffer";
@@ -49,7 +49,6 @@ import {
   objectAt,
   recordOf,
   Refusal,
-  refusalBody,
   stringAt,
   useHostAgent,
   usePeer,

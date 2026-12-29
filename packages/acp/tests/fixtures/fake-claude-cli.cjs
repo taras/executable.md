@@ -52,7 +52,15 @@ function emit(frame) {
   send({ uuid: randomUUID(), ...frame, session_id: sessionId });
 }
 
-record({ direction: "spawn", argv, cwd: process.cwd(), sessionId });
+// The host's own selection of this launcher asks it for a version and waits
+// for it to leave, so a stream-json session is not the only thing it answers.
+if (argv.includes("--version")) {
+  record({ direction: "version", argv });
+  process.stdout.write("2.1.358 (Claude Code)\n");
+  process.exit(0);
+}
+
+record({ direction: "spawn", argv, cwd: process.cwd(), sessionId, pid: process.pid });
 
 /** The hook response that confirms which session this process is. */
 function confirm() {
@@ -270,7 +278,7 @@ function user(frame) {
       decision_reason: "A variable in this command can't be checked before it runs",
       tool_use_id: "fixture-tool",
     });
-    decisions.set(asked, turn);
+    decisions[asked] = turn;
     if (HOLD) {
       pending = turn;
     }
@@ -280,7 +288,7 @@ function user(frame) {
 }
 
 /** The permission questions this process is waiting on an answer to. */
-const decisions = new Map();
+const decisions = Object.create(null);
 
 function deliver(turn, messageId) {
   send({
@@ -321,8 +329,8 @@ function deliver(turn, messageId) {
 }
 
 function decided(requestId, response) {
-  const turn = decisions.get(requestId);
-  decisions.delete(requestId);
+  const turn = decisions[requestId];
+  delete decisions[requestId];
   record({
     direction: "decision",
     toolUseId: response?.toolUseID,
@@ -357,8 +365,8 @@ function decided(requestId, response) {
 }
 
 function refused(requestId, error) {
-  const turn = decisions.get(requestId);
-  decisions.delete(requestId);
+  const turn = decisions[requestId];
+  delete decisions[requestId];
   record({ direction: "refusal", error });
   if (turn === undefined || pending !== undefined) {
     return;
