@@ -37,6 +37,17 @@ import type {
 export interface PromptUsageHost {
   readonly host: UsageProvenance["host"];
   readonly xmd: UsageProvenance["xmd"];
+  /**
+   * Which of this host's turns it measures at all.
+   *
+   * Absent is every turn, which is what a host that measures its own execution
+   * states. `"bridges"` is only the turns this build answers for itself through
+   * a worker of its own: a turn a carried adapter serves then retains no usage,
+   * exactly as it does on a host that states no usage host at all. It is a
+   * statement about collection and never about a record — a turn that is
+   * measured reports the same `host` either way.
+   */
+  readonly measures?: "bridges";
 }
 
 /** The ACP runtime this package executes; see `../vendor/acpx/PROVENANCE.md`. */
@@ -86,7 +97,23 @@ interface SourceSemantics {
  * internal request's reading, which is reset when a prompt begins, so neither
  * covers a prompt that made several model calls. Reasoning is reported beside
  * output without established inclusion.
+ *
+ * XMD's own Codex worker reads the same App Server reading and reports it the
+ * same way, so both views mean exactly what the carried release's do. It has no
+ * released version of its own, which is why its key names the worker: a build
+ * that changes what it counts changes this entry with it.
  */
+const CODEX_LAST_REQUEST: SourceSemantics = Object.freeze<SourceSemantics>({
+  response: { scope: "last-request", counter: "snapshot" },
+  quotaTotal: { scope: "last-request", counter: "snapshot" },
+  quotaModel: { scope: "last-request", counter: "snapshot" },
+  outerPrompt: "partial",
+  limitations: [
+    UsageLimitation.codexLastRequestOnly,
+    UsageLimitation.codexReasoningInclusionUnverified,
+  ],
+});
+
 const SEMANTICS: Readonly<Record<string, SourceSemantics>> = Object.freeze({
   "claude@0.70.0": {
     response: { scope: "main-loop", counter: "turn-total" },
@@ -99,16 +126,8 @@ const SEMANTICS: Readonly<Record<string, SourceSemantics>> = Object.freeze({
       UsageLimitation.claudeSubagentInclusionUnverified,
     ],
   },
-  "codex@1.8.0": {
-    response: { scope: "last-request", counter: "snapshot" },
-    quotaTotal: { scope: "last-request", counter: "snapshot" },
-    quotaModel: { scope: "last-request", counter: "snapshot" },
-    outerPrompt: "partial",
-    limitations: [
-      UsageLimitation.codexLastRequestOnly,
-      UsageLimitation.codexReasoningInclusionUnverified,
-    ],
-  },
+  "codex@1.8.0": CODEX_LAST_REQUEST,
+  "codex@xmd-bridge": CODEX_LAST_REQUEST,
 });
 
 const UNKNOWN_SEMANTICS: SourceSemantics = Object.freeze<SourceSemantics>({

@@ -29,7 +29,7 @@
     {
       "path": "PROVENANCE.md",
       "kind": "provenance",
-      "sha256": "866c4cf9d562703aa19ac20f6a033f2cda99c93fce4302d04bf82d60a1b101e6"
+      "sha256": "e8952feaa411025321a98612ca1361bbb8e744bfb2b7694b431e3453070a39d8"
     },
     {
       "path": "generated/agent-registry-a37d3da6.js",
@@ -49,7 +49,7 @@
     {
       "path": "generated/queue-owner-runtime-516db15c.js",
       "kind": "generated",
-      "sha256": "56e7cae05ccea59c229f89bd058b96e3a68b6c166313913710e46bc86e89b2eb"
+      "sha256": "0a8192db69e8a3f2f50454692ac54b435de5fe74deaa7d652b1c1ed596ea1d74"
     },
     {
       "path": "generated/runtime.d.ts",

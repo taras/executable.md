@@ -103,6 +103,7 @@ import {
   createAcpRuntime,
   createAgentRegistry,
   createRuntimeStore,
+  launchesBridge,
   resolveAgentCommand,
 } from "./acpx-runtime.ts";
 import type {
@@ -433,6 +434,8 @@ interface BoundBuild {
  */
 interface RuntimeEntry {
   runtime: ProbeCapableRuntime;
+  /** What this runtime resolves its launches through, a pinned adapter included. */
+  registry: AcpAgentRegistry;
   /** The `(agent command, binding)` partition, or nothing for the unbound one. */
   partition: string | undefined;
   /** Handles created through this runtime that have not been closed. */
@@ -1520,6 +1523,7 @@ function* useAcpxProviderState(
           options.onAcpMessage?.(direction, message);
         },
       }),
+      registry: options.agentRegistry,
       partition,
       handles: 0,
       active: 1,
@@ -2440,8 +2444,23 @@ function* useAcpxProviderState(
   }
 
   /** The resolved agent command behind session details or an existing entry. */
-  /** The adapter build a turn's usage names, when this host carries one for the command. */
-  function adapterUsageBuild(agentName: string, agentCommand: string): { adapter?: UsageBuild } {
+  /**
+   * The adapter a turn's usage names: XMD's own worker when `runtime` launches
+   * one, and otherwise the build this host carries for the command.
+   *
+   * A worker has no release of its own, so its name stands where a release would
+   * and the XMD build beside it says which one it was. Read from the launch that
+   * runtime resolves, because a pinned or replaced registry can name the carried
+   * coordinate and launch something else.
+   */
+  function adapterUsageBuild(
+    runtime: RuntimeEntry,
+    agentName: string,
+    agentCommand: string,
+  ): { adapter?: UsageBuild } {
+    if (launchesBridge(runtime.registry, agentName)) {
+      return { adapter: { version: "xmd-bridge" } };
+    }
     try {
       const build = adapterBuild?.(agentName, agentCommand);
       return build === undefined ? {} : { adapter: build };
@@ -3558,14 +3577,21 @@ function* useAcpxProviderState(
                       }),
                 });
                 activeTurns.add(turn);
+                // A host that measures only its own bridged turns is read
+                // through the same seam that names the adapter a turn's usage
+                // belongs to, so what is collected and what it is attributed to
+                // cannot disagree.
+                const measured =
+                  promptUsageHost?.measures !== "bridges" ||
+                  launchesBridge(entry.runtime.registry, agentName);
                 const usage: TurnUsage | undefined =
-                  reportUsage === undefined || promptUsageHost === undefined
+                  reportUsage === undefined || promptUsageHost === undefined || !measured
                     ? undefined
                     : turnUsage(attemptUsage.report, {
                         agent: agentName,
                         requestId,
                         host: promptUsageHost,
-                        ...adapterUsageBuild(agentName, agentCommandOf(prepared)),
+                        ...adapterUsageBuild(entry.runtime, agentName, agentCommandOf(prepared)),
                       });
                 let completed = false;
                 yield* ensure(function* () {

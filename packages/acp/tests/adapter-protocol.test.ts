@@ -656,6 +656,143 @@ describe("Tier EA — the embedded adapters' prompt-response metadata", () => {
     ).toEqual([lastCount]);
   });
 
+  /**
+   * The approval surface as the carried adapter actually drives it (#1834).
+   *
+   * This is the parity reference for a host that answers for Codex itself: the
+   * request the adapter puts on its client's permission path, what each option
+   * the client can select means back to the App Server, and the activity an
+   * accepted command then reports. A scripted approval is the only way to reach
+   * it — a real Codex would make the case depend on an account and a sandbox.
+   */
+  for (const [name, approval, optionId, decision, status] of [
+    ["an accepted command runs", "command", "allow_once", "accept", "completed"],
+    ["a declined one does not", "command", "decline", "decline", "failed"],
+    ["a set with no allow is cancelled unasked", "incomplete", undefined, "cancel", "failed"],
+  ] as const) {
+    it(`1834: Codex asks its client to decide a command — ${name}`, function* () {
+      const host = join(yield* useCaseDirectory(), "codex.jsonl");
+      const asked: Array<{ method: string; params: unknown }> = [];
+      const adapter = yield* useAdapter(
+        "codex",
+        { ...CODEX_ENV, FAKE_CODEX_LOG: host, FAKE_CODEX_APPROVAL: approval },
+        undefined,
+        (method, params) => {
+          asked.push({ method, params });
+          return method === "session/request_permission"
+            ? { outcome: { outcome: "selected", optionId } }
+            : {};
+        },
+      );
+      yield* initialize(adapter);
+      const sessionId = yield* openSession(adapter);
+
+      const response = yield* prompt(adapter, sessionId);
+
+      expect(response["stopReason"]).toBe("end_turn");
+      // What the App Server was told, which is the only answer it acts on.
+      const decided = (yield* readTextFile(host))
+        .split("\n")
+        .filter((line) => line.trim() !== "")
+        .map((line) => z.object({ direction: z.string() }).passthrough().parse(JSON.parse(line)))
+        .filter((entry) => entry.direction === "decision");
+      expect(decided.map((entry) => entry["decision"])).toEqual([decision]);
+
+      const permissions = asked.filter(({ method }) => method === "session/request_permission");
+      if (approval === "incomplete") {
+        // No complete decision set, so no client was asked: the answer is the
+        // adapter's own, and the client never saw a choice it could not make.
+        expect(permissions).toEqual([]);
+      } else {
+        expect(permissions).toHaveLength(1);
+        const request = z
+          .object({
+            sessionId: z.string(),
+            toolCall: z
+              .object({
+                toolCallId: z.string(),
+                kind: z.string(),
+                status: z.string(),
+                title: z.string(),
+                rawInput: z.object({ command: z.string(), cwd: z.string() }).passthrough(),
+              })
+              .passthrough(),
+            options: z.array(
+              z.object({ optionId: z.string(), name: z.string(), kind: z.string() }),
+            ),
+            _meta: z.record(z.string(), z.unknown()),
+          })
+          .passthrough()
+          .parse(permissions[0]?.params);
+        expect(request.sessionId).toBe(sessionId);
+        expect({ ...request.toolCall, rawInput: request.toolCall.rawInput.command }).toEqual({
+          toolCallId: "approved-shell",
+          kind: "execute",
+          status: "pending",
+          title: "Run command",
+          rawInput: "APPROVED_COMMAND_WITNESS",
+        });
+        // The exact vocabulary: every decision the host offered, ordered allow
+        // before reject, with the words a person reads beside each one.
+        expect(request.options).toEqual([
+          { optionId: "allow_once", name: "Yes, proceed", kind: "allow_once" },
+          {
+            optionId: "allow_for_session",
+            name: "Yes, and don't ask again for this command in this session",
+            kind: "allow_always",
+          },
+          { optionId: "decline", name: "No, continue without running it", kind: "reject_once" },
+          {
+            optionId: "cancel",
+            name: "No, and tell Codex what to do differently",
+            kind: "reject_once",
+          },
+        ]);
+        expect(request._meta).toEqual({
+          permission: { version: 1, title: "Run command?", description: "REASON_WITNESS" },
+        });
+      }
+
+      // The command the decision governed, reported as live activity either way.
+      const activity = adapter.updates
+        .map((value) => z.object({ sessionUpdate: z.string() }).passthrough().parse(value.update))
+        .filter((update) => update["toolCallId"] === "approved-shell");
+      expect(activity.map((update) => update.sessionUpdate)).toEqual(
+        status === "completed"
+          ? // The extra update is the terminal stream, which carries no status
+            // and which nothing on the XMD side reads.
+            ["tool_call", "tool_call_update", "tool_call_update"]
+          : ["tool_call", "tool_call_update"],
+      );
+      expect({ ...activity[0], rawInput: undefined, _meta: undefined }).toEqual({
+        sessionUpdate: "tool_call",
+        toolCallId: "approved-shell",
+        kind: "execute",
+        title: "APPROVED_COMMAND_WITNESS",
+        status: "in_progress",
+        content: [{ type: "terminal", terminalId: "approved-shell" }],
+        rawInput: undefined,
+        _meta: undefined,
+      });
+      if (status === "completed") {
+        expect(activity[1]).toEqual({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "approved-shell",
+          _meta: {
+            terminal_output_delta: { data: "APPROVED_WITNESS", terminal_id: "approved-shell" },
+          },
+        });
+      }
+      const completion = activity.at(-1);
+      expect(completion?.["status"]).toBe(status);
+      expect(completion?.["rawOutput"]).toEqual(
+        status === "completed"
+          ? { formatted_output: "APPROVED_WITNESS", exit_code: 0 }
+          : { formatted_output: "", exit_code: null },
+      );
+    });
+  }
+
   it("EA4: interleaved Claude sessions each carry their own assistant message", function* () {
     const adapter = yield* useAdapter("claude", CLAUDE_ENV);
     yield* initialize(adapter);

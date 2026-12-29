@@ -12,6 +12,7 @@
 import { readTextFile } from "@effectionx/fs";
 import { createContext, ensure, scoped, until, useScope } from "effection";
 import type { Context, Operation } from "effection";
+import { createHash } from "node:crypto";
 import { chmod, lstat, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import process from "node:process";
@@ -32,6 +33,30 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
  * the same template, and six of them are called `components.md`.
  */
 const ENTRYPOINT = join(ROOT, "xmd.ts");
+
+/**
+ * Every file the ACP workers this executable carries are compiled from, in the
+ * order they are hashed.
+ *
+ * The executable answers for a carried provider itself, and the launch it writes
+ * names the worker it expects. Two builds of one release can carry different
+ * workers, so the release alone cannot name one: this digest is what does.
+ * Listed rather than discovered, because what a worker is compiled from is a
+ * fact about this build and not about whatever the bundler happened to reach.
+ */
+const BRIDGE_WORKERS = ["packages/acp/src/codex-bridge.ts"] as const;
+
+/** The module whose stated program this build replaces with that digest. */
+const BRIDGE_PROGRAM_MODULE = join(ROOT, "packages/cli/src/bridge-program.ts");
+
+/** The digest of the worker sources this build compiles. */
+export function* bridgeProgram(): Operation<string> {
+  const digest = createHash("sha256");
+  for (const file of BRIDGE_WORKERS) {
+    digest.update(yield* readTextFile(join(ROOT, file)));
+  }
+  return digest.digest("hex");
+}
 
 /**
  * `ctrlc-windows` as a Windows executable can carry it.
@@ -179,10 +204,13 @@ export function compileBun(request: BunCompileRequest): Operation<void> {
     const invoke = yield* BunCompileBuilds.expect();
 
     const entrypoints = [ENTRYPOINT, ...(yield* embeddedFiles(request.assets ?? EMBEDDED_ASSETS))];
+    const program = yield* bridgeProgram();
     const scope = yield* useScope();
     let pending: Promise<unknown> = Promise.resolve();
     let activeCallbacks = new Set<Promise<unknown>>();
     let settledBuild = false;
+    let loadedModule = false;
+    let statedProgram = false;
 
     // Hold the scope open until Bun.build and any in-flight onLoad callback settle.
     yield* ensure(function* () {
@@ -234,7 +262,15 @@ export function compileBun(request: BunCompileRequest): Operation<void> {
               if (settledBuild) {
                 return undefined;
               }
+              if (path === BRIDGE_PROGRAM_MODULE) {
+                statedProgram = true;
+                return {
+                  contents: `export const BRIDGE_PROGRAM = ${JSON.stringify(program)};\n`,
+                  loader: "ts",
+                };
+              }
               if (path.startsWith(join(ROOT, "packages") + sep) && !path.includes("node_modules")) {
+                loadedModule = true;
                 return await track(scope.run(() => located(path)));
               }
               return undefined;
@@ -248,6 +284,12 @@ export function compileBun(request: BunCompileRequest): Operation<void> {
     settledBuild = true;
     if (!built.success) {
       throw new Error(["the standalone Bun build failed", ...built.logs.map(String)].join("\n"));
+    }
+    // A build that read this repository's modules and not the one the program is
+    // stated in would carry a worker no launch can name. Said here rather than
+    // trusted, because the substitution is what the refusal rests on.
+    if (loadedModule && !statedProgram) {
+      throw new Error("the standalone Bun build stated no program for the workers it carries");
     }
   });
 }

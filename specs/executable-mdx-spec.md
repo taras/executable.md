@@ -11997,8 +11997,8 @@ given. A selected module's default export is its Plugin. `command` is the
 normalized public top-level command — `run`, `plan`, `test`, `syntax`, `upgrade`
 or `repl`, with the shorthand document form reported as `run` — and `args`
 is a frozen copy of the original argv, taken before `--plugin` extraction or any
-other scanner changed it. The internal `test-agent` worker mode, `--help` and
-`--version` install no Plugin and load no module.
+other scanner changed it. The internal `test-agent` and ACP bridge worker modes,
+`--help` and `--version` install no Plugin and load no module.
 
 What an install returns is converted at the host boundary to one
 `ExecutionInstallation`: `components` and `structural` become that

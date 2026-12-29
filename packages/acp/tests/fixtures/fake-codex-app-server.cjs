@@ -215,6 +215,177 @@ const CATALOG = CATALOGS[process.env.FAKE_CODEX_CATALOG ?? ""] ?? {
   thread: { model: "fake-model", reasoningEffort: null },
 };
 
+/**
+ * One scripted command approval per turn, when `FAKE_CODEX_APPROVAL` asks for
+ * one (#1834).
+ *
+ * `command` offers the authoritative decision set a host CLI sends for an
+ * ordinary command, so a client that mediates it can answer with any of them.
+ * `incomplete` offers a set with no allow in it, which is the case no client is
+ * asked about: the answer is `cancel`, decided without asking. What came back
+ * is appended to `events.jsonl` as `approval-decision`, an error in place of a
+ * decision included, and only then does the turn go on: the command runs for an
+ * accepted decision and is declined for a rejected or missing one.
+ */
+const APPROVAL = process.env.FAKE_CODEX_APPROVAL;
+const AVAILABLE_DECISIONS = {
+  command: ["accept", "acceptForSession", "decline", "cancel"],
+  incomplete: ["cancel"],
+};
+const APPROVED = new Set(["accept", "acceptForSession"]);
+const APPROVAL_ITEM = "approved-shell";
+const APPROVAL_COMMAND = "bash -lc 'APPROVED_COMMAND_WITNESS'";
+
+/** The approvals asked for but not yet answered, by the id each was asked under. */
+const asked = Object.create(null);
+let approvals = 0;
+
+/** Ask `threadId` for this turn's approval, and run `answered` with the decision. */
+function approve(threadId, turnId, answered) {
+  const id = `approval-${(approvals += 1)}`;
+  asked[id] = answered;
+  send({
+    jsonrpc: "2.0",
+    id,
+    method: "item/commandExecution/requestApproval",
+    params: {
+      threadId,
+      turnId,
+      itemId: APPROVAL_ITEM,
+      command: APPROVAL_COMMAND,
+      cwd: process.cwd(),
+      reason: "REASON_WITNESS",
+      commandActions: [],
+      availableDecisions: AVAILABLE_DECISIONS[APPROVAL] ?? AVAILABLE_DECISIONS.command,
+    },
+  });
+}
+
+/** The command the approval covered: run under an accepted decision, declined otherwise. */
+function approvedCommand(threadId, turnId, decision) {
+  const notify = (method, item) =>
+    send({ jsonrpc: "2.0", method, params: { threadId, turnId, item } });
+  const command = {
+    type: "commandExecution",
+    id: APPROVAL_ITEM,
+    command: APPROVAL_COMMAND,
+    cwd: process.cwd(),
+    commandActions: [],
+    aggregatedOutput: "",
+    exitCode: null,
+    status: "inProgress",
+  };
+  notify("item/started", command);
+  if (!APPROVED.has(decision)) {
+    notify("item/completed", { ...command, status: "declined" });
+    return;
+  }
+  send({
+    jsonrpc: "2.0",
+    method: "item/commandExecution/outputDelta",
+    params: { threadId, turnId, itemId: command.id, delta: "APPROVED_WITNESS" },
+  });
+  notify("item/completed", {
+    ...command,
+    aggregatedOutput: "APPROVED_WITNESS",
+    exitCode: 0,
+    status: "completed",
+  });
+}
+
+/** The compactions a turn reports, when `FAKE_CODEX_COMPACTION` asks for them. */
+function compactions(threadId, turnId) {
+  if (!process.env.FAKE_CODEX_COMPACTION) {
+    return;
+  }
+  for (const id of ["compact-a", "compact-a", "compact-b"]) {
+    send({
+      jsonrpc: "2.0",
+      method: "item/started",
+      params: { threadId, turnId, item: { type: "contextCompaction", id } },
+    });
+    send({
+      jsonrpc: "2.0",
+      method: "item/completed",
+      params: { threadId, turnId, item: { type: "contextCompaction", id } },
+    });
+    send({ jsonrpc: "2.0", method: "thread/compacted", params: { threadId, turnId } });
+  }
+}
+
+/**
+ * The token readings a real App Server reports as a turn's internal requests
+ * finish, when a case scripts them: each carries the last request's reading and
+ * the thread's running total.
+ *
+ * `FAKE_CODEX_TOKEN_USAGE_TURNS=first` reports them for a thread's first turn
+ * only, which is the ordinary case of a turn the backend reports no reading for
+ * — a client then has to say what *that* turn spent, not what the one before it
+ * did.
+ */
+function readings(threadId, turnId) {
+  if (process.env.FAKE_CODEX_TOKEN_USAGE_TURNS === "first" && !turnId.endsWith(":1")) {
+    return;
+  }
+  for (const tokenUsage of JSON.parse(process.env.FAKE_CODEX_TOKEN_USAGE ?? "[]")) {
+    send({
+      jsonrpc: "2.0",
+      method: "thread/tokenUsage/updated",
+      params: { threadId, turnId, tokenUsage },
+    });
+  }
+}
+
+/**
+ * The elicitations an MCP server and a tool ask the client, when
+ * `FAKE_CODEX_ELICITATION` asks for them (#1834).
+ *
+ * A real App Server asks these of whichever client is attached, and acts on the
+ * answer. What came back — a result or a JSON-RPC error code in place of one —
+ * is appended to `events.jsonl` as `question-answer`, which is what makes the
+ * difference between a cancelled question and a failed one assertable.
+ */
+const ELICITATION = process.env.FAKE_CODEX_ELICITATION;
+const questions = Object.create(null);
+let questioned = 0;
+
+function ask(threadId, turnId, answered) {
+  if (!ELICITATION) {
+    answered();
+    return;
+  }
+  let outstanding = 2;
+  const settle = () => {
+    outstanding -= 1;
+    if (outstanding === 0) {
+      answered();
+    }
+  };
+  for (const [method, params] of [
+    [
+      "mcpServer/elicitation/request",
+      {
+        serverName: "witness-server",
+        elicitationId: "elicitation-1",
+        mode: "form",
+        message: "ELICITATION_WITNESS",
+        requestedSchema: { type: "object", properties: { answer: { type: "string" } } },
+      },
+    ],
+    [
+      "item/tool/requestUserInput",
+      { itemId: "tool-question", tool: "witness-tool", questions: [{ id: "q1", prompt: "?" }] },
+    ],
+  ]) {
+    const id = `question-${(questioned += 1)}`;
+    questions[id] = { method, settle };
+    send({ jsonrpc: "2.0", id, method, params: { threadId, turnId, ...params } });
+  }
+}
+
+/** The turns held open for an interrupt, by the identity each was announced under. */
+const held = Object.create(null);
+
 let threads = 0;
 
 /** How many turns each thread has had. One process, one test, one counter. */
@@ -250,7 +421,41 @@ process.stdin.on("data", (chunk) => {
 
 function handle(message) {
   log({ direction: "in", method: message.method, id: message.id, params: message.params });
+  const answered = message.method === undefined ? asked[String(message.id)] : undefined;
+  if (answered !== undefined) {
+    delete asked[String(message.id)];
+    const decision = message.result?.decision ?? null;
+    event({ event: "approval-decision", decision, error: message.error?.code ?? null });
+    log({ direction: "decision", decision, error: message.error?.code ?? null });
+    answered(decision);
+    return;
+  }
+  const question = message.method === undefined ? questions[String(message.id)] : undefined;
+  if (question !== undefined) {
+    delete questions[String(message.id)];
+    const answer = {
+      event: "question-answer",
+      method: question.method,
+      result: message.result ?? null,
+      error: message.error?.code ?? null,
+    };
+    event(answer);
+    log({ direction: "question", ...answer });
+    question.settle();
+    return;
+  }
   if (message.id === undefined) {
+    return;
+  }
+  if (message.method === "turn/interrupt") {
+    // What a backend does with an interrupt: it answers, and the turn it was
+    // running ends as interrupted rather than completed.
+    reply(message.id, {});
+    const end = held[message.params?.turnId];
+    if (end !== undefined) {
+      delete held[message.params?.turnId];
+      end();
+    }
     return;
   }
   if (WRITERS && writerTable(message)) {
@@ -330,21 +535,7 @@ function handle(message) {
         params: { threadId, turn: { id: turnId, status: "inProgress" } },
       });
       reply(message.id, { turn: { id: turnId, items: [], status: "inProgress", error: null } });
-      if (process.env.FAKE_CODEX_COMPACTION) {
-        for (const id of ["compact-a", "compact-a", "compact-b"]) {
-          send({
-            jsonrpc: "2.0",
-            method: "item/started",
-            params: { threadId, turnId, item: { type: "contextCompaction", id } },
-          });
-          send({
-            jsonrpc: "2.0",
-            method: "item/completed",
-            params: { threadId, turnId, item: { type: "contextCompaction", id } },
-          });
-          send({ jsonrpc: "2.0", method: "thread/compacted", params: { threadId, turnId } });
-        }
-      }
+      compactions(threadId, turnId);
       if (ACTIVITY) {
         const notify = (method, item) =>
           send({ jsonrpc: "2.0", method, params: { threadId, turnId, item } });
@@ -424,49 +615,71 @@ function handle(message) {
       }
       // Held briefly so two prompts can be in flight at once, which is what
       // makes the interleaved case an actual overlap.
-      setTimeout(() => {
-        if (process.env.FAKE_CODEX_SUBAGENT_ACTIVITY === "1") {
-          for (const [method, id, kind] of [
-            ["item/started", "paired", "interacted"],
-            ["item/completed", "paired", "interacted"],
-            ["item/completed", "completion-only", "completed"],
-          ]) {
-            send({
-              jsonrpc: "2.0",
-              method,
-              params: {
-                threadId,
-                turnId,
-                item: {
-                  type: "subAgentActivity",
-                  id,
-                  agentThreadId: "child-thread",
-                  agentPath: "/root/scout",
-                  kind,
+      const complete = () =>
+        setTimeout(() => {
+          if (process.env.FAKE_CODEX_SUBAGENT_ACTIVITY === "1") {
+            for (const [method, id, kind] of [
+              ["item/started", "paired", "interacted"],
+              ["item/completed", "paired", "interacted"],
+              ["item/completed", "completion-only", "completed"],
+            ]) {
+              send({
+                jsonrpc: "2.0",
+                method,
+                params: {
+                  threadId,
+                  turnId,
+                  item: {
+                    type: "subAgentActivity",
+                    id,
+                    agentThreadId: "child-thread",
+                    agentPath: "/root/scout",
+                    kind,
+                  },
                 },
-              },
-            });
+              });
+            }
           }
-        }
-        // The token readings a real App Server reports as a turn's internal
-        // requests finish, when a case scripts them: each carries the last
-        // request's reading and the thread's running total.
-        for (const tokenUsage of JSON.parse(process.env.FAKE_CODEX_TOKEN_USAGE ?? "[]")) {
+          readings(threadId, turnId);
           send({
             jsonrpc: "2.0",
-            method: "thread/tokenUsage/updated",
-            params: { threadId, turnId, tokenUsage },
+            method: "turn/completed",
+            params: {
+              threadId,
+              turn: { id: turnId, items: [], status: "completed", error: null },
+            },
           });
-        }
+        }, 60);
+      if (process.env.FAKE_CODEX_INTERRUPT) {
+        // A turn that is still working: it has already reported what it spent,
+        // and it ends only when the client interrupts it.
         send({
           jsonrpc: "2.0",
-          method: "turn/completed",
-          params: {
-            threadId,
-            turn: { id: turnId, items: [], status: "completed", error: null },
-          },
+          method: "item/agentMessage/delta",
+          params: { threadId, turnId, itemId: `message-${turnId}`, delta: "HELD_WITNESS" },
         });
-      }, 60);
+        readings(threadId, turnId);
+        held[turnId] = () =>
+          send({
+            jsonrpc: "2.0",
+            method: "turn/completed",
+            params: {
+              threadId,
+              turn: { id: turnId, items: [], status: "interrupted", error: null },
+            },
+          });
+        return;
+      }
+      if (APPROVAL) {
+        approve(threadId, turnId, (decision) => {
+          approvedCommand(threadId, turnId, decision);
+          complete();
+        });
+        return;
+      }
+      // A turn that asked its questions ends once they are answered, so the
+      // answers are on the record before the prompt they belong to returns.
+      ask(threadId, turnId, complete);
       return;
     }
     case "review/start": {
@@ -589,11 +802,23 @@ function writerTable(message) {
           params: { threadId, turnId, itemId: `message-${turnId}`, delta: text },
         });
       }
-      send({
-        jsonrpc: "2.0",
-        method: "turn/completed",
-        params: { threadId, turn: { id: turnId, items: [], status: "completed", error: null } },
-      });
+      compactions(threadId, turnId);
+      const complete = () => {
+        readings(threadId, turnId);
+        send({
+          jsonrpc: "2.0",
+          method: "turn/completed",
+          params: { threadId, turn: { id: turnId, items: [], status: "completed", error: null } },
+        });
+      };
+      if (APPROVAL) {
+        approve(threadId, turnId, (decision) => {
+          approvedCommand(threadId, turnId, decision);
+          complete();
+        });
+        return true;
+      }
+      complete();
       return true;
     }
     default:

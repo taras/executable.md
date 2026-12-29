@@ -18,11 +18,18 @@
  */
 
 export {
+  adapterBridgeProgram,
   AdapterSnapshotError,
   carriesEmbeddedAdapter,
   createEmbeddedAdapters,
   embeddedAdapterDependencies,
   embeddedAdapterIdentities,
+  isAdapterBridgeMode,
   overlaidAdapterRegistry,
 } from "./src/adapter-snapshots.ts";
-export type { EmbeddedAdapters, EmbeddedAdapterSnapshot } from "./src/adapter-snapshots.ts";
+export type {
+  AdapterBridges,
+  EmbeddedAdapters,
+  EmbeddedAdapterSnapshot,
+} from "./src/adapter-snapshots.ts";
+export { runCodexBridge } from "./src/codex-bridge.ts";

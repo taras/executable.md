@@ -225,6 +225,31 @@ describe("Tier HU — Prompt usage through the host assemblies", () => {
     expect(usageIn(yield* stream.readAll())).toEqual([undefined]);
   });
 
+  it("HU8: a host that measures only its own bridged turns collects none for a carried one", function* () {
+    const stream = yield* useJournalStream(PROMPT_SOURCE);
+    yield* useHostFiles();
+    const root = yield* useRoot();
+    const fake = createFakeAcp();
+    fake.script({ reply: "ok", usage: RETAINED });
+    yield* scoped(function* () {
+      const stack: AgentStack = {
+        ...stackAt(root),
+        sessions: {
+          advertiseNativeLaunch: [],
+          advertiseClientNativeAttachment: [],
+          // What a copy that carries a worker of its own states: the turns it
+          // answers itself are measured, and a carried adapter's are not.
+          usage: { ...HOST, measures: "bridges" },
+        },
+      };
+      yield* installAgentProviderStack(stack, leaf(stack, fake));
+      yield* promptOnce(stream);
+    });
+    // The carried agent this row runs is launched by no worker, so its record
+    // carries exactly what it carried before such a host existed.
+    expect(usageIn(yield* stream.readAll())).toEqual([undefined]);
+  });
+
   it("HU7: a REPL entry retains usage through the entry publisher, and the Sidekick through its owner", function* () {
     yield* useHostFiles();
     const held = yield* useHarness(undefined, { promptUsageHost: HOST });

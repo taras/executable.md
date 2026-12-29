@@ -31,7 +31,18 @@ export function cliRuntime(): "deno" | "bun" | "node" {
   return Reflect.has(globalThis, "Bun") ? "bun" : "node";
 }
 
-export function cliBase(preparedDeno = false): string[] {
+/**
+ * What launches one of this repository's own TypeScript modules as a process of
+ * its own under the host runtime.
+ *
+ * A suite whose subject is a module rather than the CLI — a worker entry a case
+ * has to drive as the production operation and not as a copy of it — needs the
+ * same per-runtime prefix the CLI is launched with: the TypeScript `node`
+ * cannot read on its own is read here the way every other suite reads it.
+ * Runtime detection belongs to this package and nowhere else (Code Rule 12), so
+ * a suite asks for the prefix rather than assembling one.
+ */
+export function runtimeModuleBase(module: string, preparedDeno = false): string[] {
   if (Reflect.has(globalThis, "Deno")) {
     // Quiet, because this runtime writes its own progress to the same terminal
     // the command owns. Measured on a pty: `\x1b[0G\x1b[2K\x1b[J` arrived in
@@ -47,21 +58,26 @@ export function cliBase(preparedDeno = false): string[] {
       "--quiet",
       "--allow-all",
       ...(preparedDeno ? ["--node-modules-dir=manual", "--cached-only", "--frozen"] : []),
-      entry("deno"),
+      module,
     ];
   }
   if (Reflect.has(globalThis, "Bun")) {
-    return [process.execPath, entry("bun")];
+    return [process.execPath, module];
   }
-  // A fresh tsx process rather than the running one: a CLI subprocess must not
+  // A fresh tsx process rather than the running one: a subprocess must not
   // inherit --test or the runner's loaders from process.execArgv.
   return [
     process.execPath,
     fileURLToPath(import.meta.resolve("tsx/cli")),
     "--tsconfig",
     join(ROOT, "tsconfig.node.json"),
-    entry("node"),
+    module,
   ];
+}
+
+/** Which entrypoint of the CLI this runtime launches, with the same prefix. */
+export function cliBase(preparedDeno = false): string[] {
+  return runtimeModuleBase(entry(cliRuntime()), preparedDeno);
 }
 
 export function cliCommand(

@@ -44,7 +44,7 @@ closure. The ordinary published dependency supports independent client probes.
 
 ## Retained changes
 
-Five behavioral changes remain. #1709 tracks each with its counterpart and the
+Seven behavioral changes remain. #1709 tracks each with its counterpart and the
 condition for removing it; the sections below state the behavior.
 
 | Seam | Counterpart or owner | Remove when |
@@ -54,6 +54,8 @@ condition for removing it; the sections below state the behavior.
 | `XMD exact-model replay:` | #1709 (#1177) | A release skips an identical resumed model and passes the reconnect regressions. |
 | `XMD verified resume:` | #1709 (#891); openclaw/acpx#1137 requested it and was closed as not planned | Every adapter that owes a native identity verifies it and refuses the load or resume before acknowledging it, so the released strict resume stops first. |
 | `XMD retained command:` | #1709, downstream only | XMD finds and reopens retained sessions across command spelling and range changes. |
+| `XMD bridged codex speed:` | #1834, downstream only | A release reads a worker's stated backend and adapter dialect instead of its reported name. |
+| `XMD bridged codex permissions:` | #1834, downstream only | A release presents and explains a Codex refusal from the stated dialect instead of the reported name. |
 
 ## Materialization patch (#648)
 
@@ -191,6 +193,100 @@ identity ACPX saves are unchanged.
 Remove the correction only when a published runtime exposes the same per-turn
 identities and selected readings on every ending and passes the same
 deterministic consumers and offline vendor verification.
+
+## Bridged Codex configuration dialect (#1834)
+
+`codexSpeedForReplay` and `legacyCatalog` decided whether to speak Codex's
+fast-mode dialect from the reported `agentInfo.name`, and took the release to
+compare against `isToggleRelease` from the reported `agentInfo.version`. An
+XMD-owned ACP worker reports its own name, `xmd-acp-bridge`, so under the
+released code it gets no Codex handling at all.
+
+What that costs is bounded, and the bound is measured rather than assumed. At
+the dialect `@agentclientprotocol/codex-acp@1.8.0` speaks — on and off toggles
+and nothing else — deferral, reapplication and acknowledgment of a pending
+selection are unaffected, because the toggle-release path returns the saved
+options unchanged for every state that adapter can produce. What does change is
+the decision `legacyCatalog` makes from the *saved* record. When a session's
+last worker was a bridged Codex session whose catalog carried no speed option,
+and the next worker is the carried adapter with that option back, the released
+code treats the saved side as a non-Codex agent and writes a
+`pending_codex_speed` of `selector` that the carried adapter never writes.
+
+That flag is not a deferred selection, and the difference is measured. It
+persists: through every turn observed that configures nothing — three
+consecutive turns — it stays in the record, and no turn carries a
+`serviceTier` because of it. Configuring the speed explicitly is the only thing
+observed to resolve it. A genuinely deferred selection behaves as it always
+did: a `pending_codex_speed` of `fast-mode` survives the selector's absence, is
+reapplied when the selector returns and is cleared on acknowledgment, with no
+new configuration. The cost is therefore one durable field that does not match
+the adapter the worker replaces, lasting until the speed is next configured.
+
+The `XMD bridged codex speed:` seam reads one explicit statement instead.
+`codexConfigDialect` answers with the Codex adapter dialect a set of identity
+facts stands for. A worker that reports the adapter's own name keeps the
+release it reports, whatever else it says, so a published adapter's precedence
+is exactly what it was. Otherwise the `initialize` result's
+`_meta["executablemd.acp-bridge/v1"]` answers, and only when it states `backend`
+`codex`, an `adapter` named `@agentclientprotocol/codex-acp`, and a version
+string `isToggleRelease` can parse. Anything else — another backend, another
+adapter, a missing or unparseable version, no statement at all — keeps generic
+ACP behavior, so a malformed statement can never select the other dialect and
+the bridge name may be shared with a Claude bridge. The dialect carries the
+adapter version, which is the only input to `isToggleRelease`; the XMD release
+version never reaches it.
+
+The statement is a declared dialect, open to any worker a person has already
+configured, and it is never read as proof of which program answered. Nothing
+derives a session key, route, launch refusal or usage label from it, and
+`isOpenClawAcpAgent`, the CodeBuddy normalizer and the Antigravity check are
+untouched. The scope is asserted rather than assumed: a third-party worker that
+states the dialect receives this handling and nothing else.
+
+`configForReplay` reads the live `initialize` result and the saved record
+through that one reader, because a reopen replays preferences before the record
+is refreshed. The result's top-level `_meta` is what persists: the record keeps
+it whole as `initialize_meta`, while `agentInfo._meta` is dropped. Each side is
+read on its own, so a carried leg followed by a bridged leg and the reverse both
+resolve. This statement is a compatibility dialect, not an identity control: a
+worker could state it exactly as it could report the Codex name today. Durable
+identity and the launch refusal stay with the carried-adapter identity.
+
+A record a bridged session wrote is read by this seam only in a build that
+carries it. Reopened by a build without it — any release before the seam ships
+— the same record takes the released path and writes that one spurious
+`pending_codex_speed` again. No downgrade loses a preference, and the flag
+behaves there as it does here: it persists through the observed unchanged
+turns, carries no service tier, and is resolved only by configuring the speed.
+
+Remove this seam when a published runtime reads a worker's stated backend and
+adapter dialect rather than its reported name, and passes the same configured
+session regressions and offline vendor verification.
+
+## Bridged Codex permission presentation (#1834)
+
+`preferCodexPermissionRefusal` and `codexPermissionNotice` decided the same way,
+from `agentInfo.name`. The first puts Codex's own `decline` ahead of its other
+refusals, so a host that answers with a kind rather than an option refuses
+without cancelling the turn; the second explains a refusal that selected
+Codex's cancellation option, which can end the turn. A worker answering for
+Codex offers exactly those options, so under the released code a refused
+request on the mode-resolved path could select the cancelling option, and a
+person would see no explanation for the turn ending.
+
+The `XMD bridged codex permissions:` seam reads `codexConfigDialect` — the one
+reader the speed seam already uses — instead, so both decisions follow the
+stated dialect. The scope is the same declared statement: a published Codex
+adapter keeps the handling it had, a worker that states the dialect gets it,
+and anything else keeps generic ACP behavior. Nothing else about a request, a
+decision, an escalation or a notice changes, and a host that answers with an
+exact option id is unaffected either way, because that path never consults the
+preference.
+
+Remove this seam when a published runtime presents and explains a Codex
+refusal from a worker's stated dialect rather than its reported name, and
+passes the same permission regressions and offline vendor verification.
 
 ## Exact-model replay (#1177)
 

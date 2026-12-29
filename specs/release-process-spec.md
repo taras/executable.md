@@ -870,7 +870,9 @@ through their manifests.
 `scripts/tests/bun-standalone.test.ts` builds it and runs it from a temporary
 directory: eval blocks against the source entrypoint, packaged documents and
 documentation, a build with the documents left out, help, formatting, a Plugin,
-a worker relaunch and a reopened REPL session. No runtime is
+a worker relaunch, a reopened REPL session, and two Codex documents in one named
+session that the executable answers for itself against a compiled script of the
+host CLI, with nothing materialized under `~/.xmd/adapters`. No runtime is
 on the executable's `PATH`, its package cache is empty and its registry is
 unreachable. Reading any document runs the WebAssembly boundary module (§13), and
 the REPL draws through the WebAssembly terminal engine (§12); neither has a

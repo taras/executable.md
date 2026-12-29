@@ -32,8 +32,8 @@ import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { cp, readdir, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { cp, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { delimiter, isAbsolute, join, relative } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { fetch } from "@effectionx/fetch";
@@ -52,9 +52,10 @@ import { FormOpener } from "../../packages/web/src/opener.ts";
 import { SECURITY_HEADERS } from "../../packages/web/src/page.ts";
 import { FormResponder, submitForm } from "../../packages/web/src/responder.ts";
 import { portRefuses } from "../../packages/web/tests/server-support.ts";
-import { compileBun } from "../lib/compile-bun.ts";
+import { bridgeProgram, compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
 import { readWorkspaceManifests } from "../setup-bun-deps.ts";
+import { embeddedAdapterIdentities } from "../../packages/acp/embedded-adapters.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const TIMEOUT = 60_000;
@@ -93,6 +94,13 @@ const HOST_MODULES = [
 ].join("\n");
 
 const WINDOWS = process.platform === "win32";
+
+/** The Codex adapter snapshot this build's own worker speaks for. */
+const CODEX_SNAPSHOT_ENTRY = embeddedAdapterIdentities().find(
+  ({ provider }) => provider === "codex",
+)!;
+const CODEX_DIALECT: string = CODEX_SNAPSHOT_ENTRY.version;
+const CODEX_SNAPSHOT: string = CODEX_SNAPSHOT_ENTRY.sha256;
 
 /** A command that would outlast every row, for a document to give up on. */
 const ENDLESS = WINDOWS ? ["ping", "-n", "600", "127.0.0.1"] : ["/bin/sleep", "600"];
@@ -143,7 +151,7 @@ interface Elsewhere {
   readonly cache: string;
   /** Bun's own settings, for a run that reaches neither npm nor this machine's cache. */
   readonly packages: Record<string, string>;
-  run(args: readonly string[]): Operation<ProcessResult>;
+  run(args: readonly string[], extra?: Record<string, string>): Operation<ProcessResult>;
 }
 
 function* build(assets?: readonly string[]): Operation<string> {
@@ -163,12 +171,12 @@ function* useElsewhere(binary: string): Operation<Elsewhere> {
     directory,
     cache,
     packages,
-    *run(args) {
+    *run(args, extra = {}) {
       const attempt = yield* timebox(TIMEOUT, () =>
         exec(shellQuote(binary), {
           arguments: [...args],
           cwd: directory,
-          env: { ...environment(directory), ...packages },
+          env: { ...environment(directory), ...packages, ...extra },
         }).join(),
       );
       if (attempt.timeout) {
@@ -350,6 +358,338 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       [],
     );
   });
+
+  /**
+   * The one provider this executable answers for itself.
+   *
+   * Everything else about the launch stays the carried Codex adapter's: the
+   * released coordinate the session key, the route and the record are named by,
+   * and the host CLI the adapter would have selected. What differs is that no
+   * `node` runs the archive, because this row's `PATH` holds none — so a build
+   * that still reached for the archive would reach for a program that is not
+   * there, and the scripted Codex would never be asked for a thread.
+   *
+   * The scripted `codex app-server` is compiled to an executable of its own for
+   * the same reason: a fixture with a `node` shebang would put the interpreter
+   * back on the path being tested.
+   */
+  it("answers for Codex itself, with no Node to run the carried archive", function* () {
+    const xmd = yield* useElsewhere(binary);
+    const doubles = yield* useTempDirectory("xmd-bun-codex-double-");
+    const codex = join(doubles, WINDOWS ? "codex.exe" : "codex");
+    const built = yield* exec(shellQuote(process.execPath), {
+      arguments: [
+        "--no-install",
+        "build",
+        "--compile",
+        join(ROOT, "packages/acp/tests/fixtures/fake-codex-app-server.cjs"),
+        "--outfile",
+        codex,
+      ],
+      cwd: ROOT,
+      env: { ...process.env, BUN_INSTALL_CACHE_DIR: doubles },
+    }).join();
+    expect([built.code, built.stderr]).toEqual([0, ""]);
+
+    const state = join(xmd.directory, "codex-state");
+    yield* ensureDir(join(state, "holders"));
+    yield* ensureDir(join(state, "replies"));
+    for (const turn of [1, 2, 3, 4]) {
+      yield* writeTextFile(join(state, "replies", `${turn}.txt`), `scripted answer ${turn}`);
+    }
+    const provider = {
+      CODEX_PATH: codex,
+      FAKE_CODEX_WRITERS: state,
+      FAKE_CODEX_LAUNCH_LOG: join(state, "launch.jsonl"),
+    };
+
+    const asked = function* (name: string, text: string): Operation<ProcessResult> {
+      yield* writeTextFile(
+        join(xmd.directory, name),
+        `<Session name="standalone-codex">\n  <Prompt text="${text}" />\n</Session>\n`,
+      );
+      return yield* xmd.run(
+        ["run", name, "--default-agent", "codex", "--deny-all", "--raw"],
+        provider,
+      );
+    };
+
+    const first = yield* asked("first.md", "first question");
+    expect([first.code, first.stderr]).toEqual([0, ""]);
+    expect(first.stdout).toContain("scripted answer 1");
+
+    // The same named session in another process: a reopen, not a second thread.
+    const second = yield* asked("second.md", "second question");
+    expect([second.code, second.stderr]).toEqual([0, ""]);
+    expect(second.stdout).toContain("scripted answer 2");
+
+    const events = (yield* readTextFile(join(state, "events.jsonl")))
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => JSON.parse(line));
+    const threads = new Set(
+      events.flatMap((entry) => (entry.thread === undefined ? [] : [String(entry.thread)])),
+    );
+    // One conversation: the reopen continued the thread the first run began.
+    expect([...threads].length).toBe(1);
+    const count = (event: string): number => events.filter((entry) => entry.event === event).length;
+    expect([count("thread/start"), count("turn/accepted")]).toEqual([1, 2]);
+    expect(count("thread/resume")).toBeGreaterThan(0);
+
+    // Every backend the worker started is one it asked the host CLI for, and
+    // each ended through its own input rather than being left behind.
+    const launches = (yield* readTextFile(join(state, "launch.jsonl")))
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => JSON.parse(line));
+    const servers = launches.filter((entry) => entry.appServer === true);
+    expect([servers.length > 0, count("eof")]).toEqual([true, servers.length]);
+
+    // The worker that spoke says so, and says which backend and dialect it drove.
+    const sessions = join(xmd.directory, ".acpx", "sessions");
+    const [name, ...others] = yield* until(readdir(sessions));
+    expect([name !== undefined, others]).toEqual([true, []]);
+    const record = JSON.parse(yield* readTextFile(join(sessions, name!)));
+    expect(record.agent_info?.name).toBe("xmd-acp-bridge");
+    expect(record.agent_info?.title).toBe("Codex");
+    expect(record.initialize_meta?.["executablemd.acp-bridge/v1"]).toEqual({
+      backend: "codex",
+      adapter: { name: "@agentclientprotocol/codex-acp", version: CODEX_DIALECT },
+    });
+    // The released coordinate, which is what a Deno host would have saved too.
+    expect(record.agent_command).toMatch(/^node ".*index\.js"$/u);
+    // Nothing was put on disk for it: the archive is what `node` would have run.
+    expect(yield* exists(join(xmd.directory, ".xmd", "adapters"))).toBe(false);
+
+    // The surface a carried adapter owns, answered by this worker instead. One
+    // scripted command approval decided by the host's own permission policy, the
+    // compactions the turn confirmed and the readings it reported — read back
+    // from the journal the run was asked to keep, which is where a host retains
+    // what a turn was granted.
+    const reading = (input: number, cached: number, output: number, reasoning: number) => ({
+      totalTokens: input + output,
+      inputTokens: input,
+      cachedInputTokens: cached,
+      outputTokens: output,
+      reasoningOutputTokens: reasoning,
+    });
+    const mediating = {
+      ...provider,
+      FAKE_CODEX_APPROVAL: "command",
+      FAKE_CODEX_COMPACTION: "1",
+      // Two internal requests in one turn: the second is the last reading.
+      FAKE_CODEX_TOKEN_USAGE: JSON.stringify([
+        { last: reading(100, 40, 10, 3), total: reading(100, 40, 10, 3), modelContextWindow: 1000 },
+        { last: reading(150, 90, 5, 2), total: reading(250, 130, 15, 5), modelContextWindow: 1000 },
+      ]),
+    };
+    const decided = function* (name: string, policy: string): Operation<Record<string, unknown>> {
+      const trace = join(xmd.directory, `${name}.jsonl`);
+      yield* writeTextFile(
+        join(xmd.directory, `${name}.md`),
+        `<Session name="standalone-codex">\n  <Prompt text="${name} question" />\n</Session>\n`,
+      );
+      const run = yield* xmd.run(
+        ["run", `${name}.md`, "--default-agent", "codex", policy, "--journal", trace, "--raw"],
+        mediating,
+      );
+      expect([name, run.code, run.stderr]).toEqual([name, 0, ""]);
+      const records = (yield* readTextFile(trace))
+        .split("\n")
+        .filter((line) => line.includes('"agent_prompt"'))
+        .map((line) => Object(Reflect.get(Object(JSON.parse(line)), "result")))
+        .map((result) => Object(Reflect.get(result, "value")));
+      expect([name, records.length]).toEqual([name, 1]);
+      return records[0]!;
+    };
+    /** The vocabulary a person chooses from, which is the adapter's own. */
+    const offered = [
+      { optionId: "allow_once", name: "Yes, proceed", kind: "allow_once" },
+      {
+        optionId: "allow_for_session",
+        name: "Yes, and don't ask again for this command in this session",
+        kind: "allow_always",
+      },
+      { optionId: "decline", name: "No, continue without running it", kind: "reject_once" },
+      {
+        optionId: "cancel",
+        name: "No, and tell Codex what to do differently",
+        kind: "reject_once",
+      },
+    ];
+    const retained = function (record: Record<string, unknown>, optionId: string): void {
+      expect(record["permissions"]).toEqual([
+        {
+          toolCallId: "approved-shell",
+          title: "Run command",
+          kind: "execute",
+          options: offered,
+          outcome: { outcome: "selected", optionId },
+        },
+      ]);
+      // Two reports of one compaction and one of another: two confirmations.
+      expect(record["contextCompactions"]).toBe(2);
+      const usage = Object(record["usage"]);
+      expect(Reflect.get(Object(usage["provenance"]), "adapter")).toEqual({
+        version: "xmd-bridge",
+      });
+      const readings = Array.isArray(usage["readings"]) ? usage["readings"] : [];
+      // The last internal request, net of cached input, with reasoning apart —
+      // and what the turn said it meant, rather than that it is unknown.
+      expect(readings.find((entry) => Reflect.get(Object(entry), "source") === "response")).toEqual(
+        {
+          source: "response",
+          scope: "last-request",
+          kind: "tokens",
+          counter: "snapshot",
+          tokens: {
+            totalTokens: 155,
+            inputTokens: 60,
+            cachedReadTokens: 90,
+            outputTokens: 5,
+            thoughtTokens: 2,
+          },
+        },
+      );
+      expect(readings.find((entry) => Reflect.get(Object(entry), "kind") === "context")).toEqual({
+        source: "update",
+        scope: "session",
+        kind: "context",
+        used: 155,
+        size: 1000,
+      });
+      const coverage = Object(usage["coverage"]);
+      expect(coverage["outerPrompt"]).toBe("partial");
+      expect(coverage["limitations"]).toEqual(expect.arrayContaining(["codex-last-request-only"]));
+      expect(coverage["limitations"]).not.toContain("source-semantics-unknown");
+    };
+    const approved = yield* decided("approved", "--approve-all");
+    retained(approved, "allow_once");
+    expect(approved["text"]).toContain("scripted answer 3");
+    const denied = yield* decided("denied", "--deny-all");
+    retained(denied, "decline");
+
+    // The command ran under the decision that allowed it and not under the one
+    // that refused it, which is what the backend did with the answer it got.
+    const answered = (yield* readTextFile(join(state, "events.jsonl")))
+      .split("\n")
+      .filter((line) => line.includes("approval-decision"))
+      .map((line) => Reflect.get(Object(JSON.parse(line)), "decision"));
+    expect(answered).toEqual(["accept", "decline"]);
+
+    // The program this build states is the worker it was compiled from, and not
+    // the source placeholder: the compile replaced it, and the launch above is
+    // the one that executable alone writes.
+    const program = yield* bridgeProgram();
+    expect((yield* until(readFile(binary, "utf8"))).includes(program)).toBe(true);
+    // A launch naming this release and the snapshot without that program is
+    // what another build of this release would write, and is refused.
+    const release = Reflect.get(
+      Object(JSON.parse(yield* readTextFile(join(ROOT, "packages/cli/deno.json")))),
+      "version",
+    );
+    const replaced = yield* xmd.run([
+      "__xmd-acp-bridge",
+      "codex",
+      `xmd-bridge@${release}+${CODEX_SNAPSHOT}`,
+    ]);
+    expect(replaced.code).toBe(1);
+    expect(replaced.stderr).toContain("did not name a worker this build carries");
+  });
+
+  /**
+   * The one launch only Windows can get wrong, on the only host that runs it.
+   *
+   * The Codex here is installed the way npm installs one: a directory on `PATH`
+   * holding both the `.cmd` shim and the extensionless file beside it. Nothing
+   * names the launcher, so the host's own search selects it — the same search
+   * every run uses, whose candidates start with no extension at all, so what it
+   * returns is the extensionless file. Windows can execute neither that file
+   * nor the shim; only the command processor can, and only the processor finds
+   * the shim from the extensionless name.
+   *
+   * The directory those two sit under carries a space and parentheses — what
+   * `C:\Program Files (x86)` is made of — and both are syntax to that
+   * processor, so this row fails wherever the command line is handed over as
+   * anything but one pre-escaped, verbatim argument. It also names no `ComSpec`,
+   * because this suite's Windows environment does not, so the default processor
+   * is the one the launch has to find.
+   */
+  const itOnWindows = WINDOWS ? it : it.skip;
+
+  itOnWindows(
+    "starts the Codex its own search finds in an npm directory holding a space and parentheses",
+    function* () {
+      const xmd = yield* useElsewhere(binary);
+      const doubles = yield* useTempDirectory("xmd-bun-codex-shim-");
+      const codex = join(doubles, "codex.exe");
+      const built = yield* exec(shellQuote(process.execPath), {
+        arguments: [
+          "--no-install",
+          "build",
+          "--compile",
+          join(ROOT, "packages/acp/tests/fixtures/fake-codex-app-server.cjs"),
+          "--outfile",
+          codex,
+        ],
+        cwd: ROOT,
+        env: { ...process.env, BUN_INSTALL_CACHE_DIR: doubles },
+      }).join();
+      expect([built.code, built.stderr]).toEqual([0, ""]);
+
+      const shimmed = join(doubles, "npm global (x86)");
+      yield* ensureDir(shimmed);
+      // What an npm installation leaves on a Windows PATH: the batch file that
+      // runs the program with the arguments it was given, and the shell script
+      // beside it that no Windows program can run and that the host's search
+      // nonetheless reaches first.
+      yield* writeTextFile(join(shimmed, "codex.cmd"), `@echo off\r\n"${codex}" %*\r\n`);
+      yield* writeTextFile(
+        join(shimmed, "codex"),
+        `#!/bin/sh\nexec ${JSON.stringify(codex)} "$@"\n`,
+      );
+
+      const state = join(xmd.directory, "codex-state");
+      yield* ensureDir(join(state, "holders"));
+      yield* ensureDir(join(state, "replies"));
+      yield* writeTextFile(join(state, "replies", "1.txt"), "answered through the shim");
+      yield* writeTextFile(
+        join(xmd.directory, "shim.md"),
+        '<Session name="shimmed-codex">\n  <Prompt text="a question" />\n</Session>\n',
+      );
+      const answered = yield* xmd.run(
+        ["run", "shim.md", "--default-agent", "codex", "--deny-all", "--raw"],
+        {
+          // No `CODEX_PATH`: the launcher is selected off `PATH`, with the
+          // extensions a Windows host states, which is what makes the
+          // extensionless file the selected one.
+          PATH: [shimmed, join(process.env.SystemRoot ?? "C:\\Windows", "System32")].join(
+            delimiter,
+          ),
+          PATHEXT: ".COM;.EXE;.BAT;.CMD",
+          FAKE_CODEX_WRITERS: state,
+          FAKE_CODEX_LAUNCH_LOG: join(state, "launch.jsonl"),
+        },
+      );
+      expect([answered.code, answered.stderr]).toEqual([0, ""]);
+      expect(answered.stdout).toContain("answered through the shim");
+
+      // The backend that answered is the one the shim started, for the one turn
+      // this row asked for.
+      const recorded = (text: string): Record<string, unknown>[] =>
+        text
+          .split("\n")
+          .filter((line) => line.trim() !== "")
+          .map((line) => JSON.parse(line));
+      const launches = recorded(yield* readTextFile(join(state, "launch.jsonl")));
+      // Both halves of the selection ran through the shim: the host's own
+      // `--version` check on the path it selected, and the backend turn.
+      expect(launches.some((entry) => entry["version"] === true)).toBe(true);
+      expect(launches.some((entry) => entry["appServer"] === true)).toBe(true);
+      const events = recorded(yield* readTextFile(join(state, "events.jsonl")));
+      expect(events.filter((entry) => entry["event"] === "turn/accepted").length).toBe(1);
+    },
+  );
 
   const itInTerminal = WINDOWS ? it.skip : it;
 

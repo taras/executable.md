@@ -33,7 +33,7 @@ import {
   hostCodexExecutable,
   useQuietProcessOutput,
 } from "@executablemd/runtime";
-import { agentCommandIdentity, createAgentRegistry, tagCarriedAgentArgv } from "./acpx-runtime.ts";
+import { createAgentRegistry, tagCarriedAgentArgv } from "./acpx-runtime.ts";
 import type { AcpAgentRegistry, CarriedAgentLaunch } from "./acpx-runtime.ts";
 import type { AcpxProviderDependencies } from "./provider.ts";
 import { ensure, type Operation, scoped, sleep } from "effection";
@@ -140,8 +140,8 @@ function parseMarker(raw: string): Published | undefined {
 
 /**
  * Package-private marker on factory-built {@link EmbeddedAdapters} instances
- * carrying the structured two-member launch pairs alongside their legacy XMD
- * command strings. Defined as an own enumerable symbol so object-spread
+ * carrying the structured launch pairs alongside their legacy XMD command
+ * strings. Defined as an own enumerable symbol so object-spread
  * decorators (such as `{ ...embedded, *materialize() {} }`) preserve it, while
  * injected command-only test adapters remain unqualified.
  */
@@ -183,9 +183,9 @@ export interface EmbeddedAdapters {
    *
    * Answers before the adapter is on disk, because the path is the snapshot's
    * digest beneath a known root. Session keys, ownership tuples, routes and
-   * selector matching compare against this spelling; live execution passes the
-   * structured `["node", executablePath]` vector through the overlay so spaces
-   * and platform path separators survive without command-line splitting.
+   * selector matching compare against this spelling; live execution passes a
+   * structured vector through the overlay so spaces and platform path separators
+   * survive without command-line splitting.
    */
   command(provider: string): string;
   /**
@@ -235,8 +235,7 @@ function entryPoint(root: string, snapshot: EmbeddedAdapterSnapshot): string {
  * The legacy quoted XMD command coordinate for one materialized adapter entry.
  *
  * Kept byte-for-byte for XMD session keys, ownership tuples, routes, selector
- * matching and legacy records. Live execution passes the structured
- * `["node", entry]` vector instead.
+ * matching and legacy records. Live execution passes a structured vector instead.
  */
 function legacyCommandFor(entry: string): string {
   return `node "${entry.replaceAll('"', '\\"')}"`;
@@ -353,6 +352,93 @@ export interface EmbeddedAdapterObservers {
 }
 
 /**
+ * How a copy of XMD serves a provider itself, in place of the adapter archive.
+ *
+ * Both halves together, because neither says anything alone: the invocation that
+ * starts this program again, and which providers it answers for when it does.
+ * Stating only a build would name a worker nothing launches, and stating only
+ * the invocation would relaunch this program as no particular thing.
+ */
+export interface AdapterBridges {
+  /**
+   * The complete invocation that starts this program again, from a host that
+   * answers {@link isAdapterBridgeMode} before it parses anything public.
+   */
+  readonly relaunch: readonly string[];
+  /** The XMD build each bridged provider's worker belongs to. */
+  readonly builds: Readonly<Partial<Record<string, string>>>;
+}
+
+/** What a host states about the adapters it creates, beside where they go. */
+export interface EmbeddedAdapterOptions extends EmbeddedAdapterObservers {
+  /**
+   * The providers this program answers for itself. A bridged provider is never
+   * put on disk; every other one is still run from its archive with `node`.
+   */
+  readonly bridges?: AdapterBridges;
+}
+
+/**
+ * The internal first argument that asks this program to be an ACP worker.
+ *
+ * An execution mode rather than a command: it appears in no help and no public
+ * grammar.
+ */
+const ADAPTER_BRIDGE_MODE = "__xmd-acp-bridge";
+
+/** Whether these arguments ask this program to be a worker it carries. */
+export function isAdapterBridgeMode(argv: readonly string[]): boolean {
+  return argv[0] === ADAPTER_BRIDGE_MODE;
+}
+
+/**
+ * What an internal launch calls the worker it expects.
+ *
+ * The XMD build and the carried snapshot the worker speaks for, because both
+ * decide what it answers: the build says which program this is, and the snapshot
+ * says which adapter dialect its configuration answers speak. A refreshed
+ * snapshot therefore changes the program a build answers to, so a stale worker
+ * cannot keep an identity a build already carries.
+ *
+ * A build is more than its release: a host that states only one says only that,
+ * and two builds of one release carrying different workers would then answer
+ * each other's launches. The standalone build states its release and the digest
+ * of the worker it carries, so a replaced executable is refused.
+ *
+ * It exists only in the arguments between a process and the one it starts.
+ * Sessions are found and saved by the released coordinate, which is the same
+ * whichever program runs.
+ */
+function bridgeIdentity(snapshot: EmbeddedAdapterSnapshot, build: string): string {
+  return `xmd-bridge@${build}+${snapshot.sha256}`;
+}
+
+/**
+ * The provider an internal launch asks this program to be, or a refusal when
+ * this build carries no such worker.
+ *
+ * Any caller can write these arguments, so they choose among fixed answers and
+ * nothing else: a launch names the provider and the program, and both have to be
+ * this build's own. A process started by a build that carries another program is
+ * refused the same way, which is what happens when the executable was replaced
+ * while that process ran.
+ */
+export function adapterBridgeProgram(argv: readonly string[], bridges: AdapterBridges): string {
+  const [, provider, identity, ...rest] = argv;
+  const snapshot = EMBEDDED_ADAPTER_SNAPSHOTS.find((one) => one.provider === provider);
+  const build = provider === undefined ? undefined : bridges.builds[provider];
+  if (
+    rest.length === 0 &&
+    snapshot !== undefined &&
+    build !== undefined &&
+    identity === bridgeIdentity(snapshot, build)
+  ) {
+    return snapshot.provider;
+  }
+  throw new AdapterSnapshotError("an internal launch did not name a worker this build carries");
+}
+
+/**
  * The embedded adapters, materializing beneath `root`.
  *
  * `root` is host-owned private state. Nothing a document can name reaches it,
@@ -361,7 +447,7 @@ export interface EmbeddedAdapterObservers {
  */
 export function createEmbeddedAdapters(
   root: string,
-  observers: EmbeddedAdapterObservers = {},
+  options: EmbeddedAdapterOptions = {},
 ): EmbeddedAdapters {
   const byProvider = new Map(
     EMBEDDED_ADAPTER_SNAPSHOTS.map((snapshot) => [snapshot.provider, snapshot]),
@@ -548,7 +634,7 @@ export function createEmbeddedAdapters(
       yield* ensure(() => releaseTicket(claims, mine));
 
       for (let attempt = 0; attempt < RECOVERY_ATTEMPTS; attempt += 1) {
-        const observe = observers.beforeRecoveryElection;
+        const observe = options.beforeRecoveryElection;
         if (observe !== undefined) {
           yield* observe();
         }
@@ -583,7 +669,7 @@ export function createEmbeddedAdapters(
       }
 
       yield* scoped(function* () {
-        const observe = observers.beforeRecoveryCleanup;
+        const observe = options.beforeRecoveryCleanup;
         if (observe !== undefined) {
           yield* observe();
         }
@@ -618,8 +704,18 @@ export function createEmbeddedAdapters(
       const entry = entryPoint(root, snapshot);
       const argv = Object.freeze(["node", entry] as const);
       const legacyCommand = legacyCommandFor(entry);
-      const renderedCommand = agentCommandIdentity(argv);
-      return [snapshot.provider, Object.freeze({ legacyCommand, renderedCommand, argv })];
+      const bridges = options.bridges;
+      const bridge = bridges?.builds[snapshot.provider];
+      if (bridges === undefined || bridge === undefined) {
+        return [snapshot.provider, Object.freeze({ legacyCommand, argv, live: argv })];
+      }
+      const live = [
+        ...bridges.relaunch,
+        ADAPTER_BRIDGE_MODE,
+        snapshot.provider,
+        bridgeIdentity(snapshot, bridge),
+      ];
+      return [snapshot.provider, Object.freeze({ legacyCommand, argv, live, bridge })];
     }),
   );
 
@@ -700,6 +796,23 @@ export function createEmbeddedAdapters(
 }
 
 /**
+ * How this host launches one provider's carried adapter, or nothing when
+ * `adapters` names some other command or entry for it.
+ */
+function carriedLaunchFor(
+  adapters: EmbeddedAdapters,
+  agentName: string,
+): CarriedAgentLaunch | undefined {
+  const pair = carriedLaunchTable(adapters)?.get(agentName);
+  return pair !== undefined &&
+    adapters.providers.includes(agentName) &&
+    adapters.command(agentName) === pair.legacyCommand &&
+    adapters.executablePath(agentName) === pair.argv[1]
+    ? pair
+    : undefined;
+}
+
+/**
  * ACPX's own agent registry, with this host's embedded adapters over the top.
  *
  * An overlay, not a replacement. The two providers this build carries a patched
@@ -721,8 +834,10 @@ export function createEmbeddedAdapters(
  *
  * `resolve` answers without touching the disk on both paths. For factory-built
  * embedded adapters whose command and entry path remain unchanged, it returns a
- * fresh `["node", executablePath]` argument vector carrying its released quoted
- * `command()` coordinate privately on that vector, so delegating registry
+ * fresh copy of the vector this host launches, `["node", executablePath]` unless
+ * the host serves that provider itself. That vector privately carries the
+ * released quoted `command()` coordinate and the vector records keep, so
+ * delegating registry
  * decorators (such as the REPL's headless-children wrapper) preserve XMD
  * session keys, routes, ownership, host selection and store compatibility while
  * replaced registries receive no conversion. Injected command-only adapters
@@ -733,31 +848,13 @@ export function overlaidAdapterRegistry(
   baseline: AcpAgentRegistry = createAgentRegistry(),
 ): AcpAgentRegistry {
   const embedded = new Set(adapters.providers);
-  const carried = carriedLaunchTable(adapters);
-
-  function carriedFor(agentName: string): CarriedAgentLaunch | undefined {
-    if (!embedded.has(agentName) || carried === undefined) {
-      return undefined;
-    }
-    const pair = carried.get(agentName);
-    if (pair === undefined) {
-      return undefined;
-    }
-    if (
-      adapters.command(agentName) !== pair.legacyCommand ||
-      adapters.executablePath(agentName) !== pair.argv[1]
-    ) {
-      return undefined;
-    }
-    return pair;
-  }
 
   return {
     resolve: (agentName: string) => {
       if (!embedded.has(agentName)) {
         return baseline.resolve(agentName);
       }
-      const pair = carriedFor(agentName);
+      const pair = carriedLaunchFor(adapters, agentName);
       return pair === undefined ? adapters.command(agentName) : tagCarriedAgentArgv(pair);
     },
     // Both, deduplicated: the embedded providers are ACPX names this build
@@ -783,7 +880,9 @@ export function carriesEmbeddedAdapter(adapters: EmbeddedAdapters, agentName: st
  * Preparation happens at the first point the provider would run that command,
  * which is its availability probe — earlier than a `<Session>` request, and
  * earlier than any turn. A snapshot that cannot prove itself refuses the agent
- * there rather than surfacing later as an adapter that would not start.
+ * there rather than surfacing later as an adapter that would not start. A
+ * provider this program answers for itself is neither read from disk nor written
+ * there.
  *
  * It is asked only about an agent this build actually carries. An agent ACPX
  * resolves is already a command on this machine, so there is nothing to put on
@@ -830,6 +929,9 @@ export function embeddedAdapterDependencies(
     },
     *prepareAgent(agentName: string): Operation<void> {
       if (!carriesEmbeddedAdapter(adapters, agentName)) {
+        return;
+      }
+      if (carriedLaunchFor(adapters, agentName)?.bridge !== undefined) {
         return;
       }
       yield* adapters.materialize(agentName);
