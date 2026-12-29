@@ -29,7 +29,7 @@ import { ensure, type Operation, scoped, sleep, withResolvers } from "effection"
 
 import type { ReplTerminalSize } from "../../src/repl/terminal.ts";
 import type { FocusedLabel } from "./focused-control.ts";
-import { DETACH, DETAILS_BUTTON, EXIT, readyForRound, frameOpened } from "./repl-frame.ts";
+import { DETACH, DETAILS_BUTTON, EXIT, frameOpened, readyForRound } from "./repl-frame.ts";
 import { readScreen, usedRows } from "./terminal-screen.ts";
 
 /** The window a pty has unless a row asks for another, which is a size the REPL draws at. */
@@ -452,7 +452,7 @@ function* showing(pty: Pty, what: string, within: number): Operation<void> {
 }
 
 /** Wait until focus is on a control whose label starts with this text. */
-function* focusing(pty: Pty, label: string, within: number): Operation<void> {
+function* focusing(pty: Pty, label: string, within: number, sent?: string): Operation<void> {
   const deadline = Date.now() + within;
   while (true) {
     const focused = yield* pty.focused();
@@ -461,7 +461,9 @@ function* focusing(pty: Pty, label: string, within: number): Operation<void> {
     }
     if (Date.now() > deadline) {
       throw new Error(
-        `focus never reached ${label} within ${within}ms. focused=${JSON.stringify(focused)} ` +
+        `focus never reached ${label} within ${within}ms. sent=${
+          sent ?? "unspecified"
+        } focused=${JSON.stringify(focused)} ` +
           `screen=${JSON.stringify((yield* pty.shows()).filter((line) => line.trim() !== ""))}`,
       );
     }
@@ -540,10 +542,19 @@ export function* focusPtyDraft(pty: Pty, within: number): Operation<void> {
   const opener = "+ New Round";
   if ((yield* pty.shows()).some((line) => line.includes(opener))) {
     yield* click(pty, opener);
+    yield* focusing(pty, "New round draft", within, `pointer on ${opener}`);
   } else {
     yield* pty.type("\x075");
+    yield* focusing(pty, "New round draft", within, "Ctrl+G 5");
   }
-  yield* focusing(pty, "New round draft", within);
+}
+
+/** Open a draft only after its pointer target is visible on the terminal. */
+export function* focusPtyDraftOnVisibleOpener(pty: Pty, within: number): Operation<void> {
+  const opener = "+ New Round";
+  yield* showing(pty, opener, within);
+  yield* click(pty, opener);
+  yield* focusing(pty, "New round draft", within, `pointer on ${opener}`);
 }
 
 /**
@@ -656,8 +667,8 @@ export {
   headSettled,
   leaveRepl,
   readyFor,
+  replOpened,
   settledEntry,
   showing,
   showingAcross,
-  replOpened,
 };
