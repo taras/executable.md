@@ -264,6 +264,43 @@ describe("Round Source and Output panels", () => {
     expect(outputArea(settled).some((row) => /│\s+42\s+│/.test(row))).toBe(true);
   });
 
+  it("gives text and keys read in one burst with a click to the reading the click entered", function* () {
+    const held = yield* running(MEDIUM);
+    const { page } = held;
+    const live = page.screen();
+    const heading = stackedHeading(live);
+    const column = live.rows[rowOf(live, "Round 1")].indexOf("Round 1") + 2;
+    const status = rowOf(live, "● Round 1");
+    const outputArea = (one: ScreenReading) => between(one, heading, status - 1);
+    const atFirstLine = (one: ScreenReading) =>
+      outputArea(one)[0].includes("<!-- Run the watcher tests. -->");
+    expect(atFirstLine(live)).toBe(false);
+    /** Press and release on a cell, as bytes to send with whatever follows. */
+    const click = (row: number) =>
+      `\x1b[<0;${column + 1};${row + 1}M\x1b[<0;${column + 1};${row + 1}m`;
+
+    // With Sidekick's message box focused, a click into Output and the text
+    // typed behind it arrive together: the text is never Sidekick's.
+    const box = live.locate("Send sidekick a message");
+    yield* settle(page, () => page.click(box));
+    page.repl.terminal.feed(click(heading + 3) + "Zebra");
+    // Home, read after the text, is the reading's too.
+    yield* page.key("Home");
+    const typed = yield* page.until("Output at its first line after the text", atFirstLine);
+    expect(typed.shows("Zebra")).toBe(false);
+
+    // With Sidekick's tab focused, ArrowDown behind a click into Output is the
+    // reading's, never the tab's way down into Sidekick.
+    yield* page.key("End");
+    yield* page.until("Output at its end", (one) => !atFirstLine(one));
+    yield* settle(page, () => page.key("Ctrl+G"));
+    yield* settle(page, () => page.type("6"));
+    page.repl.terminal.feed(click(heading + 3) + "\x1b[B");
+    yield* page.key("Home");
+    yield* page.until("Output at its first line after ArrowDown", atFirstLine);
+    yield* held.release();
+  });
+
   it("puts Output beside Source at 320×50 and keeps both through settlement", function* () {
     const held = yield* running(WIDE);
     const { page } = held;
