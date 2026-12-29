@@ -72,168 +72,75 @@ const FINAL_OUTPUT_LIMIT = 4_000;
 // How long an exit report waits for the end it has not yet seen, so a late
 // exit code or final output can join it without either end being required.
 const EXIT_DRAIN = 500;
-const SYNC_MODE = 2026;
-const MAX_PENDING_CSI = 64;
+const SYNC_BEGIN = Buffer.from("\x1b[?2026h");
+const SYNC_END = Buffer.from("\x1b[?2026l");
 
-/** Whether a DEC private mode CSI (`ESC [ ? <params> h/l`) names mode 2026. */
-function namesSyncMode(sequence: readonly number[]): boolean {
-  let value = 0;
-  let hasDigits = false;
-  for (let index = 3; index < sequence.length - 1; index += 1) {
-    const byte = sequence[index];
-    if (byte === 0x3b) {
-      if (hasDigits && value === SYNC_MODE) {
-        return true;
-      }
-      value = 0;
-      hasDigits = false;
-    } else {
-      value = value * 10 + (byte - 0x30);
-      hasDigits = true;
-    }
-  }
-  return hasDigits && value === SYNC_MODE;
-}
-
-/**
- * Buffers DEC mode 2026 synchronized updates (`CSI ?2026h` .. `CSI ?2026l`)
- * across arbitrary PTY byte chunks so the emulator applies each frame whole
- * when its closing `CSI ?2026l` arrives.
- */
+/** Apply complete REPL presentations across arbitrary PTY read boundaries. */
 function createSyncOutputBuffer(onReady: (bytes: Uint8Array) => void) {
-  let synchronized = false;
-  let pending: number[] = [];
-  let held: number[] = [];
+  let held = Buffer.alloc(0);
+  let depth = 0;
+  let scanned = 0;
 
-  function emitHeld(): boolean {
-    if (held.length === 0) {
+  function emit(length: number): boolean {
+    if (length === 0) {
       return false;
     }
-    const batch = Uint8Array.from(held);
-    held = [];
-    onReady(batch);
+    onReady(held.subarray(0, length));
+    held = held.subarray(length);
     return true;
-  }
-
-  function appendPending(immediate: number[]): void {
-    const target = synchronized ? held : immediate;
-    for (const byte of pending) {
-      target.push(byte);
-    }
-    pending = [];
   }
 
   return {
     push(bytes: Uint8Array): boolean {
+      held = Buffer.concat([held, bytes]);
       let emitted = false;
-      let immediate: number[] = [];
-      function flushImmediate(): void {
-        if (immediate.length === 0) {
-          return;
-        }
-        const batch = Uint8Array.from(immediate);
-        immediate = [];
-        onReady(batch);
-        emitted = true;
-      }
-
-      for (const byte of bytes) {
-        if (pending.length === 0) {
-          if (byte === 0x1b) {
-            pending.push(byte);
-          } else if (synchronized) {
-            held.push(byte);
-          } else {
-            immediate.push(byte);
-          }
+      let index = scanned;
+      while (index < held.length) {
+        if (held[index] !== 0x1b) {
+          index++;
           continue;
         }
-        if (pending.length === 1) {
-          if (byte === 0x5b) {
-            pending.push(byte);
-            continue;
-          }
-          appendPending(immediate);
-          if (byte === 0x1b) {
-            pending.push(byte);
-          } else if (synchronized) {
-            held.push(byte);
-          } else {
-            immediate.push(byte);
-          }
-          continue;
+        const rest = held.subarray(index);
+        if (
+          (rest.length < SYNC_BEGIN.length && SYNC_BEGIN.subarray(0, rest.length).equals(rest)) ||
+          (rest.length < SYNC_END.length && SYNC_END.subarray(0, rest.length).equals(rest))
+        ) {
+          break;
         }
-        if (pending.length === 2) {
-          if (byte === 0x3f) {
-            pending.push(byte);
-            continue;
+        if (rest.subarray(0, SYNC_BEGIN.length).equals(SYNC_BEGIN)) {
+          if (depth === 0) {
+            emitted = emit(index) || emitted;
+            index = 0;
           }
-          appendPending(immediate);
-          if (byte === 0x1b) {
-            pending.push(byte);
-          } else if (synchronized) {
-            held.push(byte);
-          } else {
-            immediate.push(byte);
-          }
-          continue;
-        }
-        if ((byte >= 0x30 && byte <= 0x39) || byte === 0x3b) {
-          pending.push(byte);
-          if (pending.length >= MAX_PENDING_CSI) {
-            appendPending(immediate);
-          }
-          continue;
-        }
-        if (byte === 0x68 || byte === 0x6c) {
-          pending.push(byte);
-          if (namesSyncMode(pending)) {
-            if (byte === 0x68) {
-              if (!synchronized) {
-                flushImmediate();
-                synchronized = true;
-              }
-              appendPending(immediate);
-            } else if (synchronized) {
-              appendPending(immediate);
-              synchronized = false;
-              if (emitHeld()) {
-                emitted = true;
-              }
-            } else {
-              appendPending(immediate);
+          depth++;
+          index += SYNC_BEGIN.length;
+        } else if (rest.subarray(0, SYNC_END.length).equals(SYNC_END)) {
+          if (depth > 0) {
+            depth--;
+            index += SYNC_END.length;
+            if (depth === 0) {
+              emitted = emit(index) || emitted;
+              index = 0;
             }
           } else {
-            appendPending(immediate);
+            index += SYNC_END.length;
           }
-          continue;
-        }
-        appendPending(immediate);
-        if (byte === 0x1b) {
-          pending.push(byte);
-        } else if (synchronized) {
-          held.push(byte);
         } else {
-          immediate.push(byte);
+          index++;
         }
       }
-      if (!synchronized) {
-        flushImmediate();
+      if (depth === 0) {
+        emitted = emit(index) || emitted;
+        scanned = 0;
+      } else {
+        scanned = index;
       }
       return emitted;
     },
     flush(): boolean {
-      const target: number[] = [];
-      appendPending(target);
-      if (synchronized) {
-        synchronized = false;
-        return emitHeld();
-      }
-      if (target.length === 0) {
-        return false;
-      }
-      onReady(Uint8Array.from(target));
-      return true;
+      depth = 0;
+      scanned = 0;
+      return emit(held.length);
     },
   };
 }

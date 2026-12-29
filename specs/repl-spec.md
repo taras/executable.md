@@ -5560,6 +5560,13 @@ then acknowledgement. Refused resize redraws without acknowledging unapplied
 geometry or accepting stale targets. Slow or failed connections release their
 own lease and frame work; a detached root holds no screen frame demand.
 
+The full-screen REPL presents each non-empty frame between DEC synchronized
+output mode 2026 begin and end markers. The markers enclose the whole terminal
+write, including cursor movement, clearing and the first background query when
+present. An empty presentation adds no markers. Inline `xmd run` forms use their
+own terminal modes and keep their unframed output. On exit, the full-screen
+terminal sends the end marker before restoring the previous screen.
+
 Submitting is not on the input loop. Validating a document and starting an entry
 both suspend, and the keyboard belongs to the person throughout: the draft keeps
 taking what they type, Pause and Exit keep working, and what the submission

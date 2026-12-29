@@ -1510,6 +1510,7 @@ while [ ! -f release-fail ]; do sleep 0.05; done
         while [ ! -f at-sidekick-round ]; do sleep 0.05; done
         ```
 
+        <Terminal.WaitForText text="Round 1" row={2} />
         <Repl.Panes.Round text="Sidekick parcel count." as="running" />
         <AssertMatch actual={running.bar} expected={/^● Round 1 {2}\S/} />
         <AssertMatch actual={running.actions} expected={/^(?:>\s*)?\+ New Round\s+Pause\s+(?:>\s*)?Stop$/} />

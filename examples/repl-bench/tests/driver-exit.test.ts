@@ -280,6 +280,7 @@ function* runPartialPane(scenario: {
   readonly delayMs?: number;
   readonly timeout?: number;
   readonly cancelAfterMs?: number;
+  readonly endAfterHead?: boolean;
 }) {
   const cwd = yield* useTempDirectory("xmd-bench-driver-project-");
   const directory = yield* useTempDirectory("xmd-bench-driver-run-");
@@ -312,6 +313,7 @@ function* runPartialPane(scenario: {
   return {
     outcome: JSON.parse(result.stdout),
     ansi: yield* readTextFile(join(directory, "terminal.ansi")),
+    screen: yield* readTextFile(join(directory, "screen.txt")),
     closed,
   };
 }
@@ -373,6 +375,21 @@ Deno.test("driver reads the whole Round pane when a synchronized paint spans del
     assert.equal(closed.providerQuiescent, true);
   }));
 
+Deno.test("driver keeps a nested synchronized update inside its outer Round frame", () =>
+  run(function* () {
+    const frame = roundPaneFrame("Final note arrived");
+    const nested = ["\u001b[?2026h", "\u001b[?2026l"];
+    const { outcome, ansi } = yield* runPartialPane({
+      text: "Pickup call returned",
+      head: [...frame.head, ...nested],
+      tail: frame.tail,
+      delayMs: 100,
+    });
+    assert.equal(outcome.status, "pane");
+    assert.equal(outcome.pane.body, "Pickup call returned\nFinal note arrived");
+    assert.equal(ansi, frame.head.join("") + nested.join("") + frame.tail.join(""));
+  }));
+
 Deno.test("driver times out when a synchronized Round pane never closes, and reports a wrong tail", () =>
   run(function* () {
     const missing = roundPaneFrame("Final note arrived");
@@ -421,4 +438,17 @@ Deno.test("driver cancels read-round-pane cleanly while waiting for a synchroniz
     assert.equal(closed.step, "read-round-pane");
     assert.equal(closed.joined, true);
     assert.equal(closed.providerQuiescent, true);
+  }));
+
+Deno.test("driver flushes an unfinished synchronized frame when the PTY ends", () =>
+  run(function* () {
+    const frame = roundPaneFrame("Final note arrived");
+    const { outcome, screen, closed } = yield* runPartialPane({
+      text: "Pickup call returned",
+      head: frame.head,
+      endAfterHead: true,
+    });
+    assert.equal(outcome.status, "error");
+    assert.ok(screen.includes("Pickup call returned"));
+    assert.equal(closed.joined, true);
   }));

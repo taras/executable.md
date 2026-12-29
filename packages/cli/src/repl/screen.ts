@@ -72,7 +72,28 @@ export interface ReplScreen {
   events(): Stream<ReplScreenEvent, void>;
 }
 
+const SYNC_BEGIN = new TextEncoder().encode("\x1b[?2026h");
 const SYNC_END = new TextEncoder().encode("\x1b[?2026l");
+
+function presented(bytes: Uint8Array, query: Uint8Array, fullScreen: boolean): Uint8Array {
+  const frame = fullScreen && bytes.length > 0;
+  const output = new Uint8Array(
+    bytes.length + query.length + (frame ? SYNC_BEGIN.length + SYNC_END.length : 0),
+  );
+  let at = 0;
+  if (frame) {
+    output.set(SYNC_BEGIN, at);
+    at += SYNC_BEGIN.length;
+  }
+  output.set(bytes, at);
+  at += bytes.length;
+  output.set(query, at);
+  at += query.length;
+  if (frame) {
+    output.set(SYNC_END, at);
+  }
+  return output;
+}
 
 /**
  * The modes a full-screen REPL takes, and therefore has to give back.
@@ -255,15 +276,11 @@ export function useReplScreen(options?: {
         return ReplTerminal.operations.size();
       },
       present(bytes: Uint8Array): Operation<void> {
-        if (!pendingBackgroundQuery) {
-          return ReplTerminal.operations.write(bytes);
-        }
+        const query = pendingBackgroundQuery
+          ? new TextEncoder().encode("\x1b]11;?\x1b\\")
+          : new Uint8Array();
         pendingBackgroundQuery = false;
-        const query = new TextEncoder().encode("\x1b]11;?\x1b\\");
-        const frame = new Uint8Array(bytes.length + query.length);
-        frame.set(bytes);
-        frame.set(query, bytes.length);
-        return ReplTerminal.operations.write(frame);
+        return ReplTerminal.operations.write(presented(bytes, query, options?.modes === undefined));
       },
       events(): Stream<ReplScreenEvent, void> {
         return {
