@@ -6,6 +6,7 @@
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
       <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="Loading decision" help="Say go when the van is ready to be loaded at bay six." required><Form.Item label="go" value="go" /><Form.Item label="wait" value="wait" /></Form.Select1>Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+      <Terminal.WaitForText text="Decision: {answer.decision}" />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
 
@@ -101,6 +102,7 @@
     <Repl.Focus.Draft />
     <Terminal.Key key="Enter" />
     <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /></Form.Select1>Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+    <Terminal.WaitForText text="Decision: {answer.decision}" />
     <Terminal.WaitForText text="Submit" as="submit" />
     <Terminal.Click at={submit} />
     <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
