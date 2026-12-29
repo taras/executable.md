@@ -50,6 +50,7 @@ const ANOTHER = "claude-sonnet-5-5";
 /** One entry the fake CLI logged. */
 interface Logged {
   readonly event?: string;
+  readonly pid?: number;
   readonly control?: string;
   readonly session?: string;
   readonly model?: string;
@@ -131,17 +132,34 @@ function* logged(world: World): Operation<Logged[]> {
     .map((line) => JSON.parse(line));
 }
 
-function* waitForExits(world: World, before: number, starts: number): Operation<Logged[]> {
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && Reflect.get(error, "code") === "ESRCH") {
+      return false;
+    }
+    throw error;
+  }
+}
+
+function* waitForTerminations(world: World, before: number, pids: number[]): Operation<Logged[]> {
   let repeated: Logged[] = [];
   for (let count = 0; count < 1000; count++) {
     repeated = (yield* logged(world)).slice(before);
-    if (repeated.filter((entry) => entry.event === "exit").length >= starts) {
+    const terminated = repeated.filter((entry) => ["exit", "signal"].includes(entry.event ?? ""));
+    if (pids.every((pid) => terminated.some((entry) => entry.pid === pid) && !running(pid))) {
       return repeated;
     }
     yield* sleep(5);
   }
-  const exits = repeated.filter((entry) => entry.event === "exit").length;
-  throw new Error(`fake Claude exits did not arrive: ${exits}/${starts} in ${world.log}`);
+  const terminated = repeated.filter((entry) => ["exit", "signal"].includes(entry.event ?? ""));
+  const missing = pids.filter((pid) => !terminated.some((entry) => entry.pid === pid));
+  const live = pids.filter(running);
+  throw new Error(
+    `fake Claude children did not terminate: ${terminated.length}/${pids.length} events, missing PIDs ${JSON.stringify(missing)}, live PIDs ${JSON.stringify(live)}; log ${world.log}`,
+  );
 }
 
 /** What a span of the log says, in the terms the acceptance is stated in. */
@@ -256,7 +274,7 @@ describe(
       const world = yield* useWorld("fable");
       const ownership = makeCoordinator();
       yield* scoped(function* () {
-        yield* installProvider(world, ownership);
+        yield* installProvider(world, ownership, { FAKE_CLAUDE_HOLD_AFTER_STDIN_END: "1" });
 
         const selection = { model: EXPLICIT, effort: "high" };
         const first = yield* configuredPrompt(selection, "first");
@@ -268,7 +286,13 @@ describe(
         const started = (yield* logged(world)).slice(before);
         const starts = started.filter((entry) => entry.event === "started").length;
         expect(starts).toBeGreaterThanOrEqual(3);
-        const repeated = yield* waitForExits(world, before, starts);
+        const pids = started.filter((entry) => entry.event === "started").map((entry) => entry.pid);
+        expect(pids.every((pid) => typeof pid === "number")).toBe(true);
+        const repeated = yield* waitForTerminations(
+          world,
+          before,
+          pids.filter((pid) => pid !== undefined),
+        );
         const { modelWrites, prompts } = observed(repeated);
         // Each unmarked reconnect reasserts the global alias in the adapter, and
         // ACPX replays the saved selection over it.
@@ -285,7 +309,10 @@ describe(
         // Each use reconnected through a fresh child and released it: the
         // eager resolution and the prompt each own one, and every one closed.
         expect(repeated.filter((entry) => entry.event === "started").length).toBe(starts);
-        expect(repeated.filter((entry) => entry.event === "exit").length).toBe(starts);
+        expect(
+          repeated.filter((entry) => ["exit", "signal"].includes(entry.event ?? "")).length,
+        ).toBe(starts);
+        expect(repeated.filter((entry) => entry.event === "signal").length).toBeGreaterThan(0);
         expect(ownership.events.filter((event) => event === "released-active")).toEqual([]);
         // No XMD load or resume carries the explicit-model marker.
         expect(yield* markers(world)).not.toContain(true);
