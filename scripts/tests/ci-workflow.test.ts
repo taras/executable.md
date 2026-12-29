@@ -909,7 +909,7 @@ describe("the standalone Bun job", () => {
     expect(confirmDeno?.run).toContain(
       `test "$(deno --version | awk 'NR == 1 { print $2 }')" = "${denoVersion}"`,
     );
-    expect(depsStep?.run).toBe("deno task deps");
+    expect(depsStep?.run).toBe("bash scripts/ci-prefetch.sh\ndeno task deps\n");
     expect(mdSender?.shell).toBe("bash");
     expect(mdSender?.run).toBe(
       `bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-${denoVersion} markdown "$RUNNER_TEMP/bun-markdown"`,
@@ -919,7 +919,7 @@ describe("the standalone Bun job", () => {
       `bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-${denoVersion} markdown+tty "$RUNNER_TEMP/bun-markdown-tty"`,
     );
 
-    const depsIndex = inputs.steps.findIndex((step) => step.run === "deno task deps");
+    const depsIndex = inputs.steps.indexOf(depsStep!);
     const mdSenderIndex = inputs.steps.indexOf(mdSender!);
     const mdTtySenderIndex = inputs.steps.indexOf(mdTtySender!);
     const refUpload = uploadByName(inputs, "standalone-bun-inputs");
@@ -1992,7 +1992,7 @@ describe("the dedicated ReplBench job", () => {
     expect(prepare).toEqual({
       id: "prepare",
       name: "Prepare the worktree",
-      run: `deno task setup\n${CONFIRM_BUN}\n`,
+      run: `bash scripts/ci-prefetch.sh\ndeno task setup\n${CONFIRM_BUN}\n`,
       shell: "bash",
       workingDirectory: "repl bench checkout",
     });
@@ -2002,15 +2002,24 @@ describe("the dedicated ReplBench job", () => {
       ["pinned", { bun: "echo 1.5.0" }, true],
       ["older", { bun: "echo 1.4.0" }, false],
       ["unavailable", { bun: "exit 127" }, false],
-      ["setup failed", { bun: "echo 1.5.0", deno: `${setup}\nexit 1` }, false],
+      [
+        "setup failed",
+        { bun: "echo 1.5.0", deno: `${setup}\nif [ "$2" = "--frozen" ]; then exit 0; fi\nexit 1` },
+        false,
+      ],
     ];
     for (const [label, stubs, succeeds] of outcomes) {
       const directory = yield* useTempDirectory("repl-bench-prepare-");
+      yield* ensureDir(join(directory, "scripts"));
+      yield* writeTextFile(
+        join(directory, "scripts", "ci-prefetch.sh"),
+        yield* readTextFile(new URL("../ci-prefetch.sh", import.meta.url)),
+      );
       const { result, args } = yield* runStep(prepare.run, directory, {}, stubs);
       expect({ label, succeeds: result.code === 0, args }).toEqual({
         label,
         succeeds,
-        args: ["task", "setup"],
+        args: ["task", "--frozen", "--eval", "true", "task", "setup"],
       });
     }
 
@@ -2629,11 +2638,11 @@ describe("the verify tasks", () => {
 });
 
 describe("Main Health install-step coverage", () => {
-  const DEPS_COMMAND = "deno task deps";
+  const DEPS_COMMAND = "bash scripts/ci-prefetch.sh\ndeno task deps";
   const FILESYSTEM_INSTALL_COMMAND =
     "deno install --entrypoint --frozen packages/runtime/tests/host-files.test.ts";
 
-  it("aligns pure deno task deps steps with INSTALL_STEP and excludes other commands", function* () {
+  it("keeps the prefetch and dependency install in Main Health's install step", function* () {
     const parsed = yield* workflow();
     const allSteps = Object.entries(parsed).flatMap(([id, entry]) =>
       entry.steps.map((step) => ({
@@ -2666,5 +2675,44 @@ describe("Main Health install-step coverage", () => {
         (step) => step.id === "filesystem-contract" && step.run === FILESYSTEM_INSTALL_COMMAND,
       ),
     ).toBe(true);
+  });
+});
+
+describe("Deno CI preparation prefetch", () => {
+  it("runs in the owning preparation step before every setup or dependency task", function* () {
+    for (const path of [
+      ".github/workflows/ci.yml",
+      ".github/workflows/main-health.yml",
+      ".github/workflows/measure-test-weights.yml",
+      ".github/workflows/publish-one.yml",
+      ".github/workflows/publish-packages.yml",
+      ".github/workflows/release.yml",
+    ]) {
+      const source = yield* readTextFile(new URL(`../../${path}`, import.meta.url));
+      const document = object(matter(`---\n${source}\n---`).data, path);
+      const jobs = object(document.jobs, `${path}.jobs`);
+      for (const [id, entry] of Object.entries(jobs)) {
+        const record = object(entry, `${path}.${id}`);
+        if (!("steps" in record)) {
+          continue;
+        }
+        if (!Array.isArray(record.steps)) {
+          throw new Error(`${path}.${id}.steps is not an array`);
+        }
+        for (const entry of record.steps) {
+          const step = object(entry, `${path}.${id}.step`);
+          const run = typeof step.run === "string" ? step.run : "";
+          if (!/(?:^|\n)deno task (?:deps|setup)(?:\n|$)/.test(run)) {
+            continue;
+          }
+          expect({ path, id, name: step.name, run }).toEqual({
+            path,
+            id,
+            name: step.name,
+            run: `bash scripts/ci-prefetch.sh\n${run.slice(run.indexOf("deno task "))}`,
+          });
+        }
+      }
+    }
   });
 });

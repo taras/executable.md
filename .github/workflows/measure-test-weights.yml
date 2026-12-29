@@ -64,7 +64,9 @@ jobs:
       # prepares and installs the same thing, so all three record the same
       # toolchain and assembly can hold them to it.
       - name: Prepare the checkout
-        run: deno task setup
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task setup
 
       # The versions are read from the executables this job just installed, not
       # from the pins above: a pin says what was asked for and these say what
@@ -146,7 +148,9 @@ jobs:
 
       - name: Prepare the checkout
         working-directory: repl bench checkout
-        run: deno task setup
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task setup
 
       # The step's timeout sits inside the job's for the reason above: an
       # overrun still uploads the `partial` record.
@@ -203,7 +207,9 @@ jobs:
       # Assembly derives every measured corpus from this checkout,
       # which needs the Deno dependencies and nothing else.
       - name: Install dependencies
-        run: deno task deps
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno task deps
 
       # Only this attempt's records: a re-run's measurement is never stitched to
       # an earlier attempt's, and assembly refuses one that disagrees anyway.

@@ -1294,6 +1294,13 @@ run as named files do. An empty selection says so and exits with 0.
 
 ### CI topology
 
+CI jobs that prepare a Deno worktree run the frozen no-op npm prefetch in their
+preparation step before `deno task deps` or `deno task setup`. Its single
+repeat recovers an interrupted initial download while leaving the later
+preparation command and checks single-attempt. The `Install dependencies` step
+retains its name so Main Health classifies a failed npm download from either
+prefetch attempt in that step's log.
+
 `test-deno`, `test-node`, and `test-bun` are `fail-fast: false` matrices under
 those same job IDs. Each shows its selection in its name, passes that selection
 only to its `Test` step, and keeps that runtime's own preparation unchanged and
