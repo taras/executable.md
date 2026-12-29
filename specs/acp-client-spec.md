@@ -2305,6 +2305,20 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   life, so a second Session element naming the same session is answered with it
   and a Prompt given it is acting on the thing that was pinned.
 
+  **Creation settings do not retrofit a retained conversation.** A host that
+  supplies `AcpxProviderDependencies.newSessionOptions.disallowedTools` is
+  stating settings a conversation can only be created with, so the provider
+  compares them with the retained record before any ensure reaches the runtime
+  and before any turn starts. The record's `acpx.session_options` must carry
+  exactly that deny list, in that order, and every environment value the host
+  selected in `newSessionOptions.env` must already stand there under the same
+  name; other retained values are not consulted. A difference in either throws
+  `AcpxSessionPolicyError` rather than reconfiguring, replacing or resetting the
+  conversation — the retained session is preserved. A session key with no
+  retained record is new: nothing is compared, and creation records these
+  settings so a later reconnect compares against them. A host that supplies no
+  deny list is not asking for this check, and construction is unchanged.
+
 - **Creation.** The first subscribed Prompt constructs a new ACP session. An
   adapter declaring `acceptance: "first-turn-acceptance"` uses the stronger
   barrier below; Codex and Claude declare it through the existing native
