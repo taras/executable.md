@@ -1034,7 +1034,9 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     yield* ensureDir(tools);
     yield* until(symlink(git.stdout.trim(), join(tools, "git")));
     const linked = yield* useSandboxOnPath(sandbox, tools);
-    expect(yield* until(readdir(tools))).toEqual(["git", ...linked].sort());
+    // Membership, not the order a filesystem happens to iterate in: what this
+    // states is that `node` and `npm` are absent and only these are here.
+    expect([...(yield* until(readdir(tools)))].sort()).toEqual(["git", ...linked].sort());
     const checkout = join(xmd.directory, "checkout");
     yield* ensureDir(checkout);
     for (const args of [["init", "-q", checkout]]) {
@@ -1108,7 +1110,9 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const linked = yield* useSandboxOnPath(sandbox, tools);
     // Exactly `git`, and the sandbox itself where this platform resolves that
     // through `PATH` as well. Neither runs anything: still no `node`, no `npm`.
-    expect(yield* until(readdir(tools))).toEqual(["git", ...linked].sort());
+    // Membership, not the order a filesystem happens to iterate in: what this
+    // states is that `node` and `npm` are absent and only these are here.
+    expect([...(yield* until(readdir(tools)))].sort()).toEqual(["git", ...linked].sort());
 
     const run = function* (args: readonly string[]): Operation<ProcessResult> {
       return yield* exec(shellQuote(found.stdout.trim()), {
@@ -1397,40 +1401,74 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       };
 
       /**
-       * Which of these are still running, read from outside the sandbox.
+       * The three paths only this run uses, which is how the host can be asked
+       * about processes a diagnosis started inside its own namespaces.
        *
-       * A diagnosis's sandbox refuses to execute `ps` — it is setuid — so the
-       * processes inside it cannot answer this about themselves, and the host that
-       * started them is where the question belongs anyway. An id alone would not
-       * answer it either: a match counts only when the command line is still the
-       * one that id was recorded for, so a number the host has since given to
-       * something else reads as gone. Each id is asked about on its own, so this
-       * machine's process table never reaches a log.
+       * The sandbox unshares the PID namespace — that is the product's flag and
+       * it stays — so the ids the backend reports are the ids *it* sees, and
+       * they name nothing on the host. An id is the wrong identity to carry
+       * across that boundary; a path is not. The tool link and the compiled
+       * backend double live in temporary directories made for this run, and the
+       * worker is this suite's own executable followed by the private argument
+       * only a diagnosis passes it, so each of the three patterns below belongs
+       * to this run and to no other.
        */
-      const running = function* (ready: Ready, token: string): Operation<string[]> {
-        const alive: string[] = [];
-        for (const [role, pid, command] of [
-          ["tool", ready.tool, token],
-          ["backend", ready.backend, codex],
-          ["worker", ready.worker, "__xmd-acp-bridge"],
-        ] as const) {
-          const read = yield* exec(shellQuote("/bin/ps"), {
-            arguments: ["-p", String(pid), "-o", "command="],
+      const identities = (token: string) =>
+        [
+          ["tool", token],
+          ["backend", codex],
+          ["worker", `${binary} __xmd-acp-bridge`],
+        ] as const;
+
+      /**
+       * The host's own ids for those paths, each confirmed to still carry one.
+       *
+       * `pgrep` answers with ids and nothing else, so this machine's process
+       * table never reaches a log, and every id it returns is then asked about
+       * on its own: a match counts only while its command line still holds the
+       * path it was found by, so an id the host has since handed to something
+       * else reads as gone. A probe that fails for any other reason raises,
+       * because "nothing found" and "nothing asked" are not the same answer.
+       */
+      const owned = function* (token: string): Operation<{ role: string; pid: number }[]> {
+        const alive: { role: string; pid: number }[] = [];
+        for (const [role, pattern] of identities(token)) {
+          const search = yield* exec(shellQuote("/usr/bin/pgrep"), {
+            arguments: ["-f", pattern],
           }).join();
-          if (read.code === 0 && read.stdout.includes(command)) {
-            alive.push(`${role}:${pid}`);
+          // 1 is pgrep's "no match", which is an answer; anything above it is not.
+          if (search.code === 1) {
+            continue;
+          }
+          expect([role, search.code, search.stderr]).toEqual([role, 0, ""]);
+          for (const line of search.stdout.split("\n")) {
+            const pid = Number(line.trim());
+            if (!Number.isInteger(pid) || pid <= 0) {
+              continue;
+            }
+            const read = yield* exec(shellQuote("/bin/ps"), {
+              arguments: ["-p", String(pid), "-o", "command="],
+            }).join();
+            if (read.code === 0 && read.stdout.includes(pattern)) {
+              alive.push({ role, pid });
+            }
           }
         }
         return alive;
       };
 
+      /** Which of the three are alive, as roles rather than as this host's numbering. */
+      const running = function* (token: string): Operation<string[]> {
+        return [...new Set((yield* owned(token)).map(({ role }) => role))].sort();
+      };
+
       /** Bounded: the run has already returned, so this is the host's remaining time. */
-      const quiescent = function* (ready: Ready, token: string): Operation<string[]> {
+      const quiescent = function* (token: string): Operation<string[]> {
         const deadline = Date.now() + 5_000;
-        let alive = yield* running(ready, token);
+        let alive = yield* running(token);
         while (alive.length > 0 && Date.now() < deadline) {
           yield* sleep(100);
-          alive = yield* running(ready, token);
+          alive = yield* running(token);
         }
         return alive;
       };
@@ -1466,8 +1504,11 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
           while (!(yield* exists(ready))) {
             yield* sleep(50);
           }
+          // The marker says the chain is up — under the namespace's numbering —
+          // and the host says which of it is alive, by path.
           const marker = JSON.parse(yield* readTextFile(ready)) as Ready;
-          held.push({ alive: yield* running(marker, token), returned });
+          expect([name, marker.tool > 0]).toEqual([name, true]);
+          held.push({ alive: yield* running(token), returned });
         });
 
         const outcome = yield* xmd.run(
@@ -1486,33 +1527,28 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
         // a pipe the tool is holding.
         expect([name, outcome.code]).toEqual([name, hold ? 1 : 0]);
 
-        // Every process the backend named, recorded as it started its tool.
+        // What the backend reported from inside: three processes it saw, under
+        // the namespace's own numbering, which is why nothing here asks the host
+        // about these numbers.
         const marker = JSON.parse(yield* readTextFile(ready)) as Ready;
-        started.push(marker.tool, marker.backend, marker.worker);
         expect([name, marker.tool > 0, marker.backend > 0, marker.worker > 0]).toEqual([
           name,
           true,
           true,
           true,
         ]);
+        // Anything of this run's still on the host is this suite's to end,
+        // whatever the rows below conclude — and these are the host's own ids.
+        started.push(...(yield* owned(token)).map(({ pid }) => pid));
         // The whole chain was alive, observed from outside while the run was
         // still going, before any of it is asked to be gone.
         if (hold) {
           expect([name, held]).toEqual([
             name,
-            [
-              {
-                alive: [
-                  `tool:${marker.tool}`,
-                  `backend:${marker.backend}`,
-                  `worker:${marker.worker}`,
-                ],
-                returned: false,
-              },
-            ],
+            [{ alive: ["backend", "tool", "worker"], returned: false }],
           ]);
         }
-        expect([name, yield* quiescent(marker, token)]).toEqual([name, []]);
+        expect([name, yield* quiescent(token)]).toEqual([name, []]);
       };
 
       yield* ending("ends", false);
@@ -1523,12 +1559,16 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       // nothing left behind. Without it those rows would pass on a check that
       // cannot see anything at all.
       const control = yield* named("control");
+      // Nothing is running under that name yet, so the check discriminates
+      // rather than answering the same way to everything.
+      expect(yield* owned(control)).toEqual([]);
       const alive = spawnChild(control, ["60"], { stdio: "ignore" });
       started.push(alive.pid ?? 0);
-      expect(yield* running({ tool: alive.pid ?? 0, backend: 0, worker: 0 }, control)).toEqual([
-        `tool:${alive.pid}`,
-      ]);
+      expect(yield* owned(control)).toEqual([{ role: "tool", pid: alive.pid }]);
+      // And the same name stops counting once that process is gone, which is
+      // what the rows above read as quiescence.
       alive.kill("SIGKILL");
+      expect(yield* quiescent(control)).toEqual([]);
     },
   );
 
