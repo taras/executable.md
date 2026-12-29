@@ -16,7 +16,7 @@
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { ensure, scoped, until } from "effection";
+import { ensure, scoped, sleep, until } from "effection";
 import type { Operation, Result } from "effection";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { ensureDir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
@@ -129,6 +129,19 @@ function* logged(world: World): Operation<Logged[]> {
     .split("\n")
     .filter((line) => line.length > 0)
     .map((line) => JSON.parse(line));
+}
+
+function* waitForExits(world: World, before: number, starts: number): Operation<Logged[]> {
+  let repeated: Logged[] = [];
+  for (let count = 0; count < 1000; count++) {
+    repeated = (yield* logged(world)).slice(before);
+    if (repeated.filter((entry) => entry.event === "exit").length >= starts) {
+      return repeated;
+    }
+    yield* sleep(5);
+  }
+  const exits = repeated.filter((entry) => entry.event === "exit").length;
+  throw new Error(`fake Claude exits did not arrive: ${exits}/${starts} in ${world.log}`);
 }
 
 /** What a span of the log says, in the terms the acceptance is stated in. */
@@ -252,7 +265,10 @@ describe(
           const use = yield* configuredPrompt(selection, text);
           expect(sessionOf(use)).toBe(sessionOf(first));
         }
-        const repeated = (yield* logged(world)).slice(before);
+        const started = (yield* logged(world)).slice(before);
+        const starts = started.filter((entry) => entry.event === "started").length;
+        expect(starts).toBeGreaterThanOrEqual(3);
+        const repeated = yield* waitForExits(world, before, starts);
         const { modelWrites, prompts } = observed(repeated);
         // Each unmarked reconnect reasserts the global alias in the adapter, and
         // ACPX replays the saved selection over it.
@@ -268,8 +284,7 @@ describe(
         ]);
         // Each use reconnected through a fresh child and released it: the
         // eager resolution and the prompt each own one, and every one closed.
-        const starts = repeated.filter((entry) => entry.event === "started").length;
-        expect(starts).toBeGreaterThanOrEqual(3);
+        expect(repeated.filter((entry) => entry.event === "started").length).toBe(starts);
         expect(repeated.filter((entry) => entry.event === "exit").length).toBe(starts);
         expect(ownership.events.filter((event) => event === "released-active")).toEqual([]);
         // No XMD load or resume carries the explicit-model marker.
