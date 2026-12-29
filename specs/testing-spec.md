@@ -1302,6 +1302,11 @@ retains its name. The prefetch prints retry and completion boundaries so Main
 Health classifies only the final failed attempt in that step's log, including a
 download failure in the later dependency task.
 
+The `filesystem-contract` matrix also runs that prefetch in its `Install
+dependencies` step before its focused `deno install --entrypoint --frozen
+packages/runtime/tests/host-files.test.ts`. The focused install and the later
+probe graph cache each run once.
+
 `test-deno`, `test-node`, and `test-bun` are `fail-fast: false` matrices under
 those same job IDs. Each shows its selection in its name, passes that selection
 only to its `Test` step, and keeps that runtime's own preparation unchanged and

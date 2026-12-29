@@ -624,7 +624,9 @@ jobs:
       # The runtime-only test graph does not need Core's prepared Markdown
       # module or the other producers used by the CLI graph.
       - name: Install dependencies
-        run: deno install --entrypoint --frozen packages/runtime/tests/host-files.test.ts
+        run: |
+          bash scripts/ci-prefetch.sh
+          deno install --entrypoint --frozen packages/runtime/tests/host-files.test.ts
 
       # The compile below runs under `--node-modules-dir=none`, which resolves
       # npm packages from the Deno cache rather than from `node_modules`. This
