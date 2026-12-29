@@ -58,6 +58,20 @@ const CAPACITY = new Set([
   "TEXT_MEASUREMENT_CAPACITY_EXCEEDED",
 ]);
 
+const SYNC_BEGIN = new TextEncoder().encode("\x1b[?2026h");
+const SYNC_END = new TextEncoder().encode("\x1b[?2026l");
+
+function synchronizedCopy(bytes: Uint8Array): Uint8Array {
+  if (bytes.length === 0) {
+    return new Uint8Array(0);
+  }
+  const framed = new Uint8Array(SYNC_BEGIN.length + bytes.length + SYNC_END.length);
+  framed.set(SYNC_BEGIN, 0);
+  framed.set(bytes, SYNC_BEGIN.length);
+  framed.set(SYNC_END, SYNC_BEGIN.length + bytes.length);
+  return framed;
+}
+
 /** A render that could not be completed. */
 export class ReplRenderError extends Error {
   override name = "ReplRenderError";
@@ -305,9 +319,9 @@ export function useReplRenderer(
           tree: input.tree,
           // Copied now: this view points into the engine's memory and the next
           // render invalidates it.
-          output: colour
-            ? new Uint8Array(attempt.result.output)
-            : withoutColour(attempt.result.output),
+          output: synchronizedCopy(
+            colour ? new Uint8Array(attempt.result.output) : withoutColour(attempt.result.output),
+          ),
           map: map.value,
           pointers: Object.freeze([...attempt.result.events]),
           animating: attempt.result.animating,

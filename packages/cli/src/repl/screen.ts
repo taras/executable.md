@@ -72,6 +72,8 @@ export interface ReplScreen {
   events(): Stream<ReplScreenEvent, void>;
 }
 
+const SYNC_END = new TextEncoder().encode("\x1b[?2026l");
+
 /**
  * The modes a full-screen REPL takes, and therefore has to give back.
  *
@@ -85,6 +87,10 @@ export function replModes(): Setting {
     mouseTracking(),
     BRACKETED_PASTE,
     progressiveInput(KEYBOARD_LEVEL),
+    {
+      apply: new Uint8Array(),
+      revert: SYNC_END,
+    },
   );
 }
 
