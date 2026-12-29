@@ -19,9 +19,11 @@
  * `bun-session-ownership.test.ts` and `bun-sidekick-sessions.test.ts`.
  *
  * The REPL row needs a POSIX terminal, so on Windows this suite runs no terminal
- * engine, and the diagnosis row needs a process sandbox this host provides, so
- * it runs on macOS and Linux and the unsupported-host refusal is held by
- * `packages/cli/tests/adversarial-diagnosis.test.ts`.
+ * engine, and the diagnosis rows need a process sandbox this host provides, so
+ * they run on macOS and Linux and the unsupported-host refusal is held by
+ * `packages/cli/tests/adversarial-diagnosis.test.ts`. macOS carries
+ * `sandbox-exec` with the system; a Linux host needs bubblewrap, which each row
+ * names before it builds anything.
  *
  * The suite builds one executable and every row but the incomplete build's runs
  * it. The file is only read; what a row writes lands in its own directory.
@@ -907,7 +909,25 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
    */
   const itSandboxed = WINDOWS ? it.skip : it;
 
+  /**
+   * The sandbox command a diagnosis starts its adapter inside, on this host.
+   *
+   * macOS carries `sandbox-exec` with the system. A Linux host carries `bwrap`
+   * only where bubblewrap is installed, so every row below names that
+   * dependency before it builds anything rather than reading the provider's
+   * refusal as a product failure.
+   */
+  function* sandboxCommand(): Operation<string> {
+    const wrapper = process.platform === "darwin" ? "/usr/bin/sandbox-exec" : "bwrap";
+    const found = yield* exec(shellQuote("/bin/sh"), {
+      arguments: ["-c", `command -v ${wrapper}`],
+    }).join();
+    expect([wrapper, found.code, found.stdout.trim() === ""]).toEqual([wrapper, 0, false]);
+    return wrapper;
+  }
+
   itSandboxed("diagnoses inside its own sandbox, with no Node to run either archive", function* () {
+    const wrapper = yield* sandboxCommand();
     const xmd = yield* useElsewhere(binary);
     const doubles = yield* useTempDirectory("xmd-bun-diagnosis-double-");
     const compiled = function* (fixture: string, name: string): Operation<string> {
@@ -1102,7 +1122,6 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       saved.push(JSON.parse(yield* readTextFile(join(sessions, name))));
     }
     expect(saved.length).toBe(2);
-    const wrapper = process.platform === "darwin" ? "/usr/bin/sandbox-exec" : "bwrap";
     for (const record of saved) {
       const command = String(record.agent_command);
       expect(command.startsWith(`${wrapper} `)).toBe(true);
@@ -1152,6 +1171,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   itSandboxed(
     "leaves no backend or tool behind when a diagnosis ends or is cancelled",
     function* () {
+      yield* sandboxCommand();
       const xmd = yield* useElsewhere(binary);
       const doubles = yield* useTempDirectory("xmd-bun-quiescence-double-");
       const codex = join(doubles, "codex");
@@ -1330,6 +1350,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
    * compiled executable needs none is the separate row above.
    */
   itSandboxed("reopens one diagnosis across the carried archive and its own worker", function* () {
+    const wrapper = yield* sandboxCommand();
     const doubles = yield* useTempDirectory("xmd-bun-interchange-double-");
     const codex = join(doubles, "codex");
     const built = yield* exec(shellQuote(process.execPath), {
@@ -1456,7 +1477,6 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       // And what that one representation is: the sandbox the provider proved,
       // then the archive a host with `node` runs, named under the shared home.
       const argv = Array.isArray(after["agent_argv"]) ? after["agent_argv"].map(String) : [];
-      const wrapper = process.platform === "darwin" ? "/usr/bin/sandbox-exec" : "bwrap";
       expect([first, argv[0], argv.at(-2), argv.at(-1)]).toEqual([
         first,
         wrapper,

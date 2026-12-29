@@ -808,6 +808,18 @@ jobs:
         timeout-minutes: 2
         run: bun --no-install scripts/verify-ghostty-bun.ts
 
+      # A diagnosis starts its adapter inside a process sandbox. macOS carries
+      # `sandbox-exec` with the system; a Linux host carries `bwrap` only where
+      # bubblewrap is installed, which this image does not promise, and the
+      # package brings the AppArmor profile an unprivileged user namespace needs
+      # on this release. Without it the diagnosis rows stand down.
+      - name: Bubblewrap, for the sandbox a diagnosis runs its adapter inside
+        if: ${{ !cancelled() && steps.host.outcome == 'success' && runner.os == 'Linux' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends bubblewrap
+          bwrap --version
+
       # Whatever the step before it came to, here and below, so one failure does
       # not hide another.
       - name: Standalone xmd away from the checkout
