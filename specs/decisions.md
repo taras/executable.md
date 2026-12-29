@@ -1531,8 +1531,7 @@ children, as `<Scenario>` reads its steps.
 A provider has to be able to show fields. The REPL shows them for a Round's
 question and a Sidekick's, `xmd run` and nested `host="run"` children show them
 in the terminal and refuse them without one, and `xmd plan` and embedded
-`<Plan>` ask for their review the same way on stderr. A run that retains its
-answers suspends with the schema they derive.
+`<Plan>` ask for their review the same way on stderr.
 A child REPL's question crosses to its client as the derived schema, in the envelope
 schema questions already use. Core reads the fields back from it only when they
 derive that exact schema again. This is the author's own form arriving, and not a
