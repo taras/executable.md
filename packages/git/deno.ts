@@ -108,6 +108,7 @@ export type {
 } from "./src/deno/run-composition/verification.ts";
 export { lazily } from "./src/deno/run-composition/lazy.ts";
 export { useAdvisoryLock } from "./src/deno/run-composition/advisory-lock.ts";
+export type { AdvisoryLockOpener } from "./src/deno/run-composition/advisory-lock.ts";
 export { useLeases } from "./src/deno/run-composition/leases.ts";
 export type { Leases, SlotKind } from "./src/deno/run-composition/leases.ts";
 export { selectCheckout } from "./src/deno/run-composition/operations.ts";

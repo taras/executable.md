@@ -13,6 +13,7 @@
 import { race, suspend, useScope, withResolvers, type Operation, type Scope } from "effection";
 import { useAdvisoryLock } from "./advisory-lock.ts";
 import type { AdvisoryLockFile } from "./advisory-lock.ts";
+import type { AdvisoryLockOpener } from "./advisory-lock.ts";
 import { ManagedCheckoutError } from "./errors.ts";
 import { lockOf } from "./checkout-layout.ts";
 
@@ -28,7 +29,7 @@ export interface Leases {
   hold(kind: SlotKind, slot: string, subject: string): Operation<void>;
 }
 
-export function* useLeases(root: string): Operation<Leases> {
+export function* useLeases(root: string, open?: AdvisoryLockOpener): Operation<Leases> {
   // Capture the provider scope so leases outlive individual elements.
   const owner: Scope = yield* useScope();
   const held = new Set<string>();
@@ -45,7 +46,7 @@ export function* useLeases(root: string): Operation<Leases> {
       owner.run(function* () {
         let file: AdvisoryLockFile | undefined;
         try {
-          file = yield* useAdvisoryLock(path);
+          file = yield* useAdvisoryLock(path, open);
         } catch (error) {
           failed.reject(error instanceof Error ? error : new Error(String(error)));
           return;

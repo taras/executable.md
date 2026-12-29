@@ -71,6 +71,7 @@ import type { RepositoryRequest, WorktreeRequest } from "@executablemd/git/api";
 import type { RepositorySelection } from "@executablemd/git/api";
 import { Git } from "@executablemd/git/api";
 import type { AmbientRepository } from "@executablemd/git/deno";
+import type { AdvisoryLockOpener } from "@executablemd/git/deno";
 import {
   captureCommitIdentity,
   denoCommitVerifier,
@@ -122,6 +123,8 @@ import type { ReplPlacementRegistration, ReplSelectionEntry } from "./selections
 
 /** What a caller may state about one entry's recording. */
 export interface ReplRecordingOptions {
+  /** How this trusted host opens managed checkout lock sidecars. */
+  readonly lockOpener?: AdvisoryLockOpener;
   readonly access?: HostFilesAccess;
   readonly mounts?: WorkspaceMountTable;
   readonly projectCwd?: string;
@@ -489,7 +492,7 @@ function* initializeReplRepository(
     let acquire = roots.get(root);
     if (acquire === undefined) {
       acquire = lazily(entry, function* (): Operation<Leases> {
-        return yield* useLeases(root);
+        return yield* useLeases(root, options.lockOpener);
       });
       roots.set(root, acquire);
     }

@@ -138,6 +138,7 @@ import { useGitHubIssues, type GitHubIssuesOptions } from "../issue/github.ts";
 import { selectionRegistry } from "../selections.ts";
 import { discoverAmbientRepository, type AmbientRepository } from "./ambient.ts";
 import type { Leases } from "./leases.ts";
+import type { AdvisoryLockOpener } from "./advisory-lock.ts";
 import { captureCommitIdentity, denoIdentityReader, type IdentityReader } from "./identity.ts";
 import { denoCommitVerifier, type CommitVerifier } from "./verification.ts";
 import type { GitCommitIdentity } from "./identity.ts";
@@ -174,6 +175,8 @@ function* canonicalPath(path: string): Operation<string> {
 export interface RunCompositionOptions {
   /** Where managed checkouts live. Production passes `~/.xmd/repositories`. */
   readonly root: string;
+  /** How this trusted host opens managed checkout lock sidecars. */
+  readonly lockOpener?: AdvisoryLockOpener;
   /** The directory the command was run in, which ambient discovery starts from. */
   readonly cwd: string;
   readonly host?: RepositoryHost;
@@ -251,7 +254,7 @@ export function* useRunComposition(options: RunCompositionOptions): Operation<vo
     return yield* canonicalPath(options.root);
   });
   const useSlots = lazily(owner, function* (): Operation<Leases> {
-    return yield* useLeases(yield* useRoot());
+    return yield* useLeases(yield* useRoot(), options.lockOpener);
   });
 
   // Fresh, opaque and never derived from anything a document wrote. It names

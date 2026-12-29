@@ -18,7 +18,7 @@
  * On Windows the same rows run against its own lock. `xmd upgrade` is left out
  * there, because it replaces no Windows executable and so owns none.
  */
-import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
+import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { cliRuntime, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
@@ -43,16 +43,17 @@ import {
 } from "../../packages/runtime/bun-agent-session-io.ts";
 import { createAgentSessionHostFromIO } from "../../packages/runtime/deno-agent-session-coordinator.ts";
 import { createBunDescriptorLock } from "../../packages/runtime/bun-descriptor-lock.ts";
-import {
-  locking,
-  useAdvisoryLock as useGitLock,
-} from "../../packages/git/src/deno/run-composition/advisory-lock.ts";
+import { locking } from "../../packages/git/src/deno/run-composition/advisory-lock.ts";
+import { useLeases } from "../../packages/git/src/deno/run-composition/leases.ts";
+import { ManagedCheckoutError } from "../../packages/git/src/deno/run-composition/errors.ts";
+import { lockOf } from "../../packages/git/src/deno/run-composition/checkout-layout.ts";
 import {
   advisorySessionHost,
   advisorySessionIO,
   SESSION,
   suspendWindowsProcess,
   useLockFiles,
+  bunGitLockOpener,
 } from "./advisory-lock-hosts.ts";
 
 type Answer = "held" | "refused";
@@ -61,6 +62,12 @@ type Runtime = "deno" | "bun";
 type Launcher = Runtime | "standalone";
 
 const HOST: Runtime = cliRuntime() === "bun" ? "bun" : "deno";
+
+function openHostLock(path: string) {
+  return HOST === "bun"
+    ? bunGitLockOpener(path)
+    : locking().openSync(path, { read: true, write: true, create: true });
+}
 
 const WINDOWS = process.platform === "win32";
 
@@ -193,9 +200,18 @@ const SESSION_LEASE = join("leases", `${agentSessionKeyDigest(SESSION)}.lease`);
 const EVERY_OWNER: Owner[] = [
   {
     name: "a managed Git checkout",
-    lockFile: (dir) => join(dir, "checkout.lock"),
+    lockFile: (dir) => lockOf(dir, "repository", "managed-lock-witness"),
     *claim(dir) {
-      return (yield* useGitLock(this.lockFile(dir))) ? "held" : "refused";
+      const leases = yield* useLeases(dir, HOST === "bun" ? bunGitLockOpener : undefined);
+      try {
+        yield* leases.hold("repository", "managed-lock-witness", "test repository");
+        return "held";
+      } catch (error) {
+        if (error instanceof ManagedCheckoutError && error.reason === "in-use") {
+          return "refused";
+        }
+        throw error;
+      }
     },
   },
   {
@@ -216,6 +232,7 @@ const TARGET = RELEASE_TARGETS[0]!;
 
 /** `<Upgrade.Releases>`, which owns the installation before it reads a release. */
 function* claimInstallation(dir: string): Operation<Answer> {
+  yield* useLockFiles();
   const executablePath = join(dir, "xmd");
   yield* exec("cp", { arguments: ["/bin/echo", executablePath] }).expect();
   const components = yield* compiledUpgradeComponents(
@@ -310,7 +327,6 @@ function describeExclusion(peer: Runtime): void {
 }
 
 describe("advisory locks between processes of this runtime", () => {
-  beforeEach(useLockFiles);
   describeExclusion(HOST);
 
   it("a killed session owner releases its lock and keeps its ownership record", function* () {
@@ -373,11 +389,7 @@ describe("advisory locks between processes of this runtime", () => {
     } catch (error) {
       raised = String(error);
       // Nothing may run between the owner settling and the next one asking.
-      const next = locking().openSync(join(root, SESSION_LEASE), {
-        read: true,
-        write: true,
-        create: true,
-      });
+      const next = openHostLock(join(root, SESSION_LEASE));
       free = next.tryLockSync(true);
       next.close();
     }
@@ -414,7 +426,7 @@ describe("advisory locks between processes of this runtime", () => {
 
   it("a lock the operating system cannot take raises instead of reading as contention", function* () {
     const path = join(yield* useTempDirectory("xmd-lock-"), "checkout.lock");
-    const file = locking().openSync(path, { read: true, write: true, create: true });
+    const file = openHostLock(path);
     file.close();
     expect(() => file.tryLockSync(true)).toThrow();
   });
@@ -736,7 +748,6 @@ if (HOST === "bun") {
   });
 
   describe("advisory locks shared with a required Deno process", () => {
-    beforeEach(useLockFiles);
     describeExclusion("deno");
   });
 }

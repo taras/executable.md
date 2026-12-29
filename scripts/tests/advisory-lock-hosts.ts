@@ -1,16 +1,16 @@
 /**
  * This runtime's file locks, in the two shapes XMD's lock owners already take.
  *
- * Git, Workflow and `xmd upgrade` open lock files through the `Deno` global;
- * native agent sessions take an `AgentSessionHostIO`. The session shape is the
- * production one on both runtimes. The `Deno` global is filled from the
- * descriptor lock under Bun, so the same owners run unchanged over it.
+ * Managed Git opens sidecars through an explicit opener. Upgrade uses a
+ * test-scoped Deno global over the same Bun opener. Native agent sessions
+ * use the production AgentSessionHostIO for each runtime.
  */
 import { ensure, resource } from "effection";
 import type { Operation } from "effection";
 import { closeSync, constants, openSync } from "node:fs";
 import process from "node:process";
 import { createBunDescriptorLock } from "../../packages/runtime/bun-descriptor-lock.ts";
+import type { AdvisoryLockOpener } from "../../packages/git/src/deno/run-composition/advisory-lock.ts";
 import {
   createAgentSessionHostFromIO,
   createDenoAgentSessionHostIO,
@@ -33,28 +33,35 @@ function descriptorLock() {
   return lock;
 }
 
+/** Open, lock and close a managed Git sidecar through Bun's native descriptor lock. */
+export const bunGitLockOpener: AdvisoryLockOpener = (path) => {
+  const lock = descriptorLock();
+  // The lock interface requires a descriptor before its immediate try-lock call.
+  // oxlint-disable-next-line local/no-sync-filesystem
+  const descriptor = openSync(path, constants.O_RDWR | constants.O_CREAT, 0o666);
+  let closed = false;
+  return {
+    tryLockSync: (exclusive) => lock.tryLock(descriptor, exclusive),
+    unlockSync: () => lock.unlock(descriptor),
+    close: () => {
+      if (!closed) {
+        closed = true;
+        // The owner closes synchronously before its scope settles.
+        // oxlint-disable-next-line local/no-sync-filesystem
+        closeSync(descriptor);
+      }
+    },
+  };
+};
+
 /** Let the owners that open through the `Deno` global open here, for this scope. */
 export function useLockFiles(): Operation<void> {
   return resource<void>(function* (provide) {
     if (!Reflect.has(globalThis, "Deno")) {
-      const lock = descriptorLock();
       yield* ensure(() => {
         Reflect.deleteProperty(globalThis, "Deno");
       });
-      Reflect.set(globalThis, "Deno", {
-        openSync(path: string) {
-          // Opening and owning the descriptor is one step for every caller.
-          // oxlint-disable-next-line local/no-sync-filesystem
-          const descriptor = openSync(path, constants.O_RDWR | constants.O_CREAT, 0o666);
-          return {
-            tryLockSync: (exclusive: boolean) => lock.tryLock(descriptor, exclusive),
-            unlockSync: () => lock.unlock(descriptor),
-            // Released in the same step, so no owner can observe it half closed.
-            // oxlint-disable-next-line local/no-sync-filesystem
-            close: () => closeSync(descriptor),
-          };
-        },
-      });
+      Reflect.set(globalThis, "Deno", { openSync: bunGitLockOpener });
     }
     yield* provide(undefined);
   });
