@@ -99,10 +99,12 @@ export function* downloadClaudeInput(pin: {
   for (let attempt = 0; attempt < 3; attempt++) {
     const response = yield* until(fetch(pin.url, { signal }));
     if (response.status >= 500 && response.status <= 599 && attempt < 2) {
+      yield* releaseResponse(response);
       yield* sleep(100 * (attempt + 1));
       continue;
     }
     if (!response.ok) {
+      yield* releaseResponse(response);
       throw new Error(`${pin.url}: HTTP ${response.status}`);
     }
     const bytes = new Uint8Array(yield* until(response.arrayBuffer()));
@@ -110,6 +112,12 @@ export function* downloadClaudeInput(pin: {
     return bytes;
   }
   throw new Error(`${pin.url}: download attempts exhausted`);
+}
+
+function* releaseResponse(response: Response): Operation<void> {
+  if (response.body) {
+    yield* until(response.body.cancel().catch(() => undefined));
+  }
 }
 
 function verifyInput(
