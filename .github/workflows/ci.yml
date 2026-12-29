@@ -810,17 +810,39 @@ jobs:
 
       # A diagnosis starts its adapter inside a process sandbox. macOS carries
       # `sandbox-exec` with the system; a Linux host carries `bwrap` only where
-      # bubblewrap is installed, which this image does not promise, and the
-      # package brings the AppArmor profile an unprivileged user namespace needs
-      # on this release. The diagnosis rows below name the wrapper and link it
-      # onto the restricted PATH they hand a run, so without it they fail here
-      # rather than silently proving nothing.
+      # bubblewrap is installed, which this image does not promise. Since 23.10
+      # Ubuntu also refuses an unprivileged user namespace to a program with no
+      # AppArmor profile naming `userns`, and declined to ship one for `bwrap`,
+      # directing each application to carry its own (Launchpad #2089378) — so
+      # the package alone leaves `bwrap` unable to start, which is what the
+      # first run of this job on hosted 24.04 showed. The profile below is that
+      # per-application one, and the probe after it starts the sandbox in the
+      # shape the product's own preflight uses, so this step's receipt says
+      # whether the real boundary works on this image. It reports rather than
+      # refuses: where the sandbox cannot start, the rows below prove the
+      # fail-closed refusal instead, and say which they proved.
       - name: Bubblewrap, for the sandbox a diagnosis runs its adapter inside
         if: ${{ !cancelled() && steps.host.outcome == 'success' && runner.os == 'Linux' }}
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends bubblewrap
           bwrap --version
+          sudo tee /etc/apparmor.d/bwrap >/dev/null <<'PROFILE'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+            include if exists <local/bwrap>
+          }
+          PROFILE
+          sudo apparmor_parser --replace --write-cache /etc/apparmor.d/bwrap
+          if bwrap --unshare-user --unshare-pid --disable-userns --die-with-parent \
+            --bind / / --dev /dev --proc /proc -- /usr/bin/true
+          then
+            echo "sandbox: the product's boundary starts on this image"
+          else
+            echo "sandbox: this image refuses it; the rows below prove the refusal"
+          fi
 
       # Whatever the step before it came to, here and below, so one failure does
       # not hide another.

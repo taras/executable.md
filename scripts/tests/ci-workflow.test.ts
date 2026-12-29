@@ -161,6 +161,39 @@ const STANDALONE_BUN_TTY =
 /** Each `standalone-bun` row verifies the Ghostty module it was given. */
 const STANDALONE_BUN_GHOSTTY = "bun --no-install scripts/verify-ghostty-bun.ts";
 
+/**
+ * What each Linux `standalone-bun` row installs before the suites, for the
+ * sandbox a diagnosis starts its adapter inside.
+ *
+ * The package, the per-application AppArmor profile Ubuntu directs an
+ * application to carry for an unprivileged user namespace, and a probe that
+ * starts the sandbox in the shape the product's own preflight uses. The probe
+ * reports: an image that refuses it leaves the diagnosis rows to prove the
+ * refusal instead, which is a result rather than a silence.
+ */
+const STANDALONE_BUN_SANDBOX = [
+  "sudo apt-get update",
+  "sudo apt-get install --yes --no-install-recommends bubblewrap",
+  "bwrap --version",
+  "sudo tee /etc/apparmor.d/bwrap >/dev/null <<'PROFILE'",
+  "abi <abi/4.0>,",
+  "include <tunables/global>",
+  "profile bwrap /usr/bin/bwrap flags=(unconfined) {",
+  "  userns,",
+  "  include if exists <local/bwrap>",
+  "}",
+  "PROFILE",
+  "sudo apparmor_parser --replace --write-cache /etc/apparmor.d/bwrap",
+  "if bwrap --unshare-user --unshare-pid --disable-userns --die-with-parent \\",
+  "  --bind / / --dev /dev --proc /proc -- /usr/bin/true",
+  "then",
+  '  echo "sandbox: the product\'s boundary starts on this image"',
+  "else",
+  '  echo "sandbox: this image refuses it; the rows below prove the refusal"',
+  "fi",
+  "",
+].join("\n");
+
 /** The isolated native setup and offline executable proof step in every `standalone-bun` row. */
 const STANDALONE_BUN_SETUP_PROOF_NAME = "Separate Bun setup and offline executable proof";
 const WINDOWS_BUN_SETUP_PROOF = [
@@ -840,6 +873,7 @@ describe("the standalone Bun job", () => {
       STANDALONE_BUN_MARKDOWN,
       STANDALONE_BUN_TTY,
       STANDALONE_BUN_GHOSTTY,
+      STANDALONE_BUN_SANDBOX,
       ...STANDALONE_BUN_SUITES.map((path) => `bun test --timeout=300000 ./${path}`),
       ...setupProofs.map((step) => step.run),
     ]);
@@ -848,7 +882,11 @@ describe("the standalone Bun job", () => {
     const reached = "!cancelled() && steps.host.outcome == 'success'";
     expect(runs.map((step) => step.if)).toEqual([
       ...Array.from({ length: 4 }, () => undefined),
-      ...Array.from({ length: 6 }, () => `\${{ ${reached} }}`),
+      // The three module checks, then the sandbox only a Linux row provisions,
+      // then the suites that run everywhere.
+      ...Array.from({ length: 3 }, () => `\${{ ${reached} }}`),
+      `\${{ ${reached} && runner.os == 'Linux' }}`,
+      ...Array.from({ length: 3 }, () => `\${{ ${reached} }}`),
       `\${{ ${reached} && runner.os != 'Windows' }}`,
       `\${{ ${reached} && runner.os != 'Windows' }}`,
       `\${{ ${reached} && runner.os == 'Windows' }}`,
@@ -1579,7 +1617,10 @@ describe("the standalone Bun job", () => {
     });
     const { steps } = matrixJob(parsed, JOB);
     expect(steps[at - 1]?.run).toBe(STANDALONE_BUN_TTY);
-    expect(steps[at + 1]?.run).toContain(STANDALONE_BUN_SUITES[0]);
+    // What sits between this check and the first suite is the sandbox a
+    // diagnosis needs, and nothing else.
+    expect(steps[at + 1]?.run).toBe(STANDALONE_BUN_SANDBOX);
+    expect(steps[at + 2]?.run).toContain(STANDALONE_BUN_SUITES[0]);
   });
 
   it("is the only Bun job that runs these suites", function* () {
