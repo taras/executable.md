@@ -630,7 +630,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
         "--no-install",
         "build",
         "--compile",
-        join(ROOT, "packages/acp/tests/fixtures/fake-claude-cli.cjs"),
+        join(ROOT, "packages/acp/tests/fixtures/fake-claude-stream-cli.cjs"),
         "--outfile",
         claude,
       ],
@@ -642,9 +642,9 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const log = join(xmd.directory, "claude.jsonl");
     const provider = {
       CLAUDE_CODE_EXECUTABLE: claude,
-      FAKE_CLAUDE_LOG: log,
-      FAKE_CLAUDE_APPROVAL: "tool",
-      FAKE_CLAUDE_COMPACTION: "1",
+      FAKE_CLAUDE_STREAM_LOG: log,
+      FAKE_CLAUDE_STREAM_APPROVAL: "tool",
+      FAKE_CLAUDE_STREAM_COMPACTION: "1",
     };
 
     const asked = function* (name: string, policy: string): Operation<Record<string, unknown>> {

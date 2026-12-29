@@ -1,413 +1,479 @@
 #!/usr/bin/env node
 /**
- * A stand-in for the installed `claude` CLI in stream-json mode, for Tier CL.
+ * A stand-in for the Claude Code CLI, for Tier EA.
  *
- * It speaks the dialect XMD's own Claude worker speaks and nothing else: the
- * `SessionStart` hook response that confirms a session's identity, the
- * `initialize` control exchange that reports the catalog, the control requests
- * a turn asks in the other direction, and the frames one turn emits.
+ * It speaks the Agent SDK's stream-json protocol: answer the control handshake,
+ * then for each user message emit a replayed echo, one top-level assistant
+ * message, a result, and an idle.
  *
- * Everything a case needs to assert is written to `FAKE_CLAUDE_LOG`: the exact
- * argv it was started with, every control request it answered, and every
- * permission decision it was told. A case states what the CLI was told rather
- * than what it inferred.
+ * The assistant message's uuid is derived from the `--session-id` the adapter
+ * launched this process with, so a test can state the exact identity the CLI
+ * emitted. That is also what separates interleaved sessions: two sessions are
+ * two processes with two session ids, and an adapter reading a session-global
+ * "last assistant message" crosses them.
  */
 const fs = require("node:fs");
-const { randomUUID } = require("node:crypto");
+const crypto = require("node:crypto");
+const { spawn } = require("node:child_process");
 
 const LOG = process.env.FAKE_CLAUDE_LOG;
-const APPROVAL = process.env.FAKE_CLAUDE_APPROVAL;
-const COMPACTION = process.env.FAKE_CLAUDE_COMPACTION === "1";
-const HOLD = process.env.FAKE_CLAUDE_HOLD === "1";
-const LIVE_MODEL = process.env.FAKE_CLAUDE_LIVE_MODEL;
-const USAGE = process.env.FAKE_CLAUDE_USAGE;
-const HOOK_SESSION = process.env.FAKE_CLAUDE_HOOK_SESSION;
+/**
+ * Where a stateful case keeps each conversation's model and effort.
+ *
+ * Opt-in. Without it every control answers with the fixed `fake-model`
+ * catalog and nothing persists, which is what the existing cases assume. With
+ * it, a resumed process continues the model its conversation last ran — the way
+ * the CLI restores a transcript — and a cold reconnect can be observed against
+ * what the previous process actually ran.
+ */
+const STATE_DIR = process.env.FAKE_CLAUDE_STATE_DIR;
 
-const argv = process.argv.slice(2);
-const readings = USAGE ? JSON.parse(USAGE) : [];
+/** The session this CLI was launched for, as the adapter named it. */
+const SESSION =
+  process.argv
+    .find((argument) => argument.startsWith("--session-id="))
+    ?.slice("--session-id=".length) ??
+  process.argv.find((argument) => argument.startsWith("--resume="))?.slice("--resume=".length) ??
+  "fake-session";
 
-function record(entry) {
+/** What a test expects back, built from that session and nothing else. */
+const UUID = `uuid:${SESSION}`;
+
+const REPLY = process.env.FAKE_CLAUDE_REPLY ?? "answered";
+
+const RESUMED = process.argv.some((argument) => argument.startsWith("--resume="));
+
+/** The picker a stateful case offers: aliases resolve, exact ids name themselves. */
+const CATALOG = STATE_DIR
+  ? JSON.parse(
+      process.env.FAKE_CLAUDE_MODELS ??
+        JSON.stringify([
+          {
+            value: "default",
+            resolvedModel: "claude-fable-5-1",
+            displayName: "Default",
+            description: "the account default",
+            supportsEffort: true,
+            supportedEffortLevels: ["low", "medium", "high"],
+          },
+          {
+            value: "fable",
+            resolvedModel: "claude-fable-5-1",
+            displayName: "Fable",
+            description: "the latest Fable",
+            supportsEffort: true,
+            supportedEffortLevels: ["low", "medium", "high"],
+          },
+          {
+            value: "claude-fable-5",
+            resolvedModel: "claude-fable-5",
+            displayName: "Fable 5",
+            description: "an exact model",
+            supportsEffort: true,
+            supportedEffortLevels: ["low", "medium", "high"],
+          },
+          {
+            value: "claude-sonnet-5-5",
+            resolvedModel: "claude-sonnet-5-5",
+            displayName: "Sonnet 5.5",
+            description: "another exact model",
+            supportsEffort: true,
+            supportedEffortLevels: ["low", "medium", "high"],
+          },
+        ]),
+    )
+  : [
+      {
+        value: "fake-model",
+        resolvedModel: "fake-model",
+        displayName: "Fake",
+        description: "a stand-in",
+        isDefault: true,
+      },
+    ];
+
+function statePath() {
+  return require("node:path").join(STATE_DIR, `${encodeURIComponent(SESSION)}.json`);
+}
+
+function argumentAfter(flag) {
+  const index = process.argv.indexOf(flag);
+  return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
+/**
+ * The selection this process runs under.
+ *
+ * A resumed conversation continues what it last ran, whatever this launch was
+ * asked for; a new one starts from `--model`, or the account default.
+ */
+const state = (() => {
+  if (!STATE_DIR) {
+    return { model: "fake-model", effort: undefined };
+  }
+  if (RESUMED && fs.existsSync(statePath())) {
+    return JSON.parse(fs.readFileSync(statePath(), "utf8"));
+  }
+  return { model: argumentAfter("--model") ?? "default", effort: argumentAfter("--effort") };
+})();
+
+function persist() {
+  if (STATE_DIR) {
+    fs.writeFileSync(statePath(), JSON.stringify(state));
+  }
+}
+
+/** The model a request actually reaches: an alias's resolution, or the exact id. */
+function running() {
+  if (!STATE_DIR) {
+    return "fake-model";
+  }
+  const entry = CATALOG.find((model) => model.value === state.model);
+  return entry?.resolvedModel ?? state.model;
+}
+
+function log(entry) {
   if (LOG) {
     fs.appendFileSync(LOG, JSON.stringify(entry) + "\n");
   }
 }
 
-function flagValue(name) {
-  const prefixed = argv.find((argument) => argument.startsWith(`${name}=`));
-  if (prefixed !== undefined) {
-    return prefixed.slice(name.length + 1);
-  }
-  const index = argv.indexOf(name);
-  return index === -1 ? undefined : argv[index + 1];
+function emit(message) {
+  process.stdout.write(JSON.stringify(message) + "\n");
 }
 
-const resumed = flagValue("--resume");
-const sessionId = resumed ?? flagValue("--session-id") ?? randomUUID();
-
-function send(frame) {
-  process.stdout.write(JSON.stringify(frame) + "\n");
+if (process.env.FAKE_CLAUDE_EXIT_STDERR) {
+  process.stderr.write("native-close-tail", () => process.exit(7));
+  return;
 }
-
-function emit(frame) {
-  send({ uuid: randomUUID(), ...frame, session_id: sessionId });
-}
-
-// The host's own selection of this launcher asks it for a version and waits
-// for it to leave, so a stream-json session is not the only thing it answers.
-if (argv.includes("--version")) {
-  record({ direction: "version", argv });
-  process.stdout.write("2.1.358 (Claude Code)\n");
-  process.exit(0);
-}
-
-record({ direction: "spawn", argv, cwd: process.cwd(), sessionId, pid: process.pid });
-
-/** The hook response that confirms which session this process is. */
-function confirm() {
-  const hookId = randomUUID();
-  const named = HOOK_SESSION ?? sessionId;
-  emit({
-    type: "system",
-    subtype: "hook_started",
-    hook_id: hookId,
-    hook_name: `SessionStart:${resumed ? "resume" : "startup"}`,
-    hook_event: "SessionStart",
-  });
-  send({
-    type: "system",
-    subtype: "hook_response",
-    hook_id: hookId,
-    hook_name: `SessionStart:${resumed ? "resume" : "startup"}`,
-    hook_event: "SessionStart",
-    output: "",
-    stdout: "",
-    stderr: "",
-    exit_code: 0,
-    outcome: "success",
-    uuid: randomUUID(),
-    session_id: named,
-  });
-}
-
-const MODELS = [
-  {
-    value: "default",
-    resolvedModel: "claude-opus-5-6",
-    displayName: "Default (recommended)",
-    description: "Use the default model",
-    supportsEffort: true,
-    supportedEffortLevels: ["low", "medium", "high"],
-  },
-  {
-    value: "opus",
-    resolvedModel: "claude-opus-5-6",
-    displayName: "Opus",
-    description: "Opus 5.6",
-    supportsEffort: true,
-    supportedEffortLevels: ["low", "medium", "high"],
-  },
-  {
-    value: "sonnet",
-    resolvedModel: "claude-sonnet-5-6",
-    displayName: "Sonnet",
-    description: "Sonnet 5.6",
-    supportsEffort: false,
-    supportedEffortLevels: [],
-  },
-];
-
-let model = flagValue("--model") ?? "default";
-let effort = null;
-let turns = 0;
-
-function answer(requestId, response) {
-  send({
-    type: "control_response",
-    response: { subtype: "success", request_id: requestId, response },
-  });
-}
-
-function ask(request) {
-  const requestId = randomUUID();
-  send({ type: "control_request", request_id: requestId, request });
-  return requestId;
-}
-
-function control(requestId, request) {
-  const subtype = request.subtype;
-  record({ direction: "control", subtype, request });
-  if (subtype === "initialize") {
-    answer(requestId, {
-      commands: [],
-      agents: [],
-      models: MODELS,
-      account: {},
-      pid: process.pid,
-      claude_code_version: "2.1.358",
-      current_permission_mode: flagValue("--permission-mode") ?? "default",
-      hooks_applied: true,
-      session_state: "idle",
-    });
-    return;
-  }
-  if (subtype === "set_model") {
-    model = request.model;
-    answer(requestId, {});
-    return;
-  }
-  if (subtype === "apply_flag_settings") {
-    effort = request.effortLevel ?? null;
-    answer(requestId, {});
-    return;
-  }
-  if (subtype === "get_context_usage") {
-    answer(requestId, { model: LIVE_MODEL ?? model, rawMaxTokens: 1000, usedTokens: 120 });
-    return;
-  }
-  if (subtype === "interrupt") {
-    answer(requestId, { still_queued: [] });
-    if (pending !== undefined) {
-      const held = pending;
-      pending = undefined;
-      finish(held, "aborted_tools");
-    }
-    return;
-  }
-  send({
-    type: "control_response",
-    response: { subtype: "error", request_id: requestId, error: `unsupported: ${subtype}` },
-  });
-}
-
-/** The turn still waiting for its terminal result, when one is held open. */
-let pending;
-
-function reading(index) {
-  return (
-    readings[index] ?? {
-      usage: {
-        input_tokens: 10,
-        output_tokens: 5,
-        cache_read_input_tokens: 0,
-        cache_creation_input_tokens: 0,
-      },
-      modelUsage: {
-        "claude-opus-5-6": {
-          inputTokens: 10 * (index + 1),
-          outputTokens: 5 * (index + 1),
-          cacheReadInputTokens: 0,
-          cacheCreationInputTokens: 0,
-          contextWindow: 1000,
-        },
-      },
-    }
+log({ executable: process.argv[1], argv: process.argv.slice(2) });
+if (process.env.FAKE_CLAUDE_LAUNCH_LOG) {
+  fs.appendFileSync(
+    process.env.FAKE_CLAUDE_LAUNCH_LOG,
+    JSON.stringify({
+      execPath: process.execPath,
+      version: process.argv.includes("--version"),
+      resumed: RESUMED,
+      hasSessionId: process.argv.some((argument) => argument.startsWith("--session-id=")),
+      hasResume: process.argv.some((argument) => argument.startsWith("--resume=")),
+    }) + "\n",
   );
 }
+if (STATE_DIR && !process.argv.includes("--version")) {
+  persist();
+  log({ event: "started", session: SESSION, resumed: RESUMED, model: state.model });
+}
+if (process.argv.includes("--version")) {
+  console.log("Fake Claude Code 0.0.0");
+  return;
+}
+process.on("exit", () => log({ event: "exit", pid: process.pid }));
 
-function finish(turn, terminal) {
-  const measured = reading(turn.index);
-  send({
-    type: "result",
-    subtype: terminal === "aborted_tools" ? "error_during_execution" : "success",
-    is_error: false,
-    stop_reason: terminal === "aborted_tools" ? "tool_use" : "end_turn",
-    terminal_reason: terminal,
-    session_id: sessionId,
-    uuid: randomUUID(),
-    duration_api_ms: 1,
-    total_cost_usd: 0.25,
-    result: terminal === "aborted_tools" ? "" : "fixture answer",
-    usage: measured.usage,
-    modelUsage: measured.modelUsage,
-    permission_denials: [],
-  });
+emit({
+  type: "system",
+  subtype: "init",
+  session_id: SESSION,
+  tools: [],
+  mcp_servers: [],
+  model: running(),
+  permissionMode: "default",
+  slash_commands: [],
+  apiKeySource: "none",
+  cwd: process.cwd(),
+  output_style: "default",
+  uuid: crypto.randomUUID(),
+});
+
+const confirmation = process.env.FAKE_CLAUDE_CONFIRMATION ?? "success";
+if (process.env.FAKE_CLAUDE_CLOSE_GATE_PORT) {
+  spawn(process.execPath, [require("node:path").join(__dirname, "claude-stdout-holder.mjs")], {
+    env: process.env,
+    stdio: ["ignore", process.stdout, "ignore"],
+  }).unref();
+  process.stdin.on("end", () => process.exit(0));
+}
+if (confirmation === "held" && process.env.FAKE_CLAUDE_HELD_HELPER === "1") {
+  let helper;
+  const onEnd = () => helper.stdin.end();
+  const onHelperClose = (code, signal) => {
+    log({ event: "helper-close", code, signal });
+    helper.off("close", onHelperClose);
+    process.stdin.off("end", onEnd);
+    process.exit(0);
+  };
+  process.stdin.on("end", onEnd);
+  helper = spawn(process.execPath, ["-e", "process.stdin.resume()"], { stdio: "pipe" });
+  helper.on("close", onHelperClose);
+}
+function confirm() {
+  if (confirmation === "absent" || confirmation === "held") {
+    return;
+  }
+  if (confirmation === "stream-error" || confirmation === "missing-history") {
+    process.exit(2);
+  }
   emit({
-    type: "command_lifecycle",
-    command_uuid: turn.uuid,
-    state: terminal === "aborted_tools" ? "cancelled" : "completed",
+    type: "system",
+    subtype: "hook_response",
+    hook_id: "internal",
+    hook_name: "opaque lifecycle label",
+    hook_event: confirmation === "wrong-event" ? "Stop" : "SessionStart",
+    stdout: "",
+    stderr: "",
+    output: "",
+    exit_code: confirmation === "failed" ? 1 : 0,
+    outcome: confirmation === "failed" ? "error" : "success",
+    uuid: crypto.randomUUID(),
+    session_id: confirmation === "mismatch" ? "other-conversation" : SESSION,
   });
-  emit({ type: "system", subtype: "session_state_changed", state: "idle" });
+  if (confirmation === "conflicting" && process.env.FAKE_CLAUDE_CONFLICT_AT !== "context-request") {
+    emit({
+      type: "system",
+      subtype: "hook_response",
+      hook_id: "internal",
+      hook_name: "opaque",
+      hook_event: "SessionStart",
+      stdout: "",
+      stderr: "",
+      output: "",
+      exit_code: 0,
+      outcome: "success",
+      uuid: crypto.randomUUID(),
+      session_id: "other-conversation",
+    });
+  }
+}
+confirm();
+
+function usage() {
+  return {
+    input_tokens: 1,
+    output_tokens: 1,
+    cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 0,
+  };
 }
 
-function user(frame) {
-  const index = turns++;
-  const turn = { uuid: frame.uuid, index };
-  const messageId = `msg_fixture_${index + 1}`;
-  record({ direction: "prompt", uuid: frame.uuid, content: frame.message.content });
-  emit({ type: "system", subtype: "session_state_changed", state: "running" });
-  emit({ type: "command_lifecycle", command_uuid: frame.uuid, state: "queued" });
-  emit({ type: "command_lifecycle", command_uuid: frame.uuid, state: "started" });
-  emit({ type: "system", subtype: "init", cwd: process.cwd(), tools: ["Bash", "Read"] });
-  send({
-    type: "stream_event",
-    event: {
-      type: "message_start",
-      message: { id: messageId, role: "assistant", model: "claude-opus-5-6", content: [] },
-    },
-    session_id: sessionId,
-    parent_tool_use_id: null,
-    uuid: randomUUID(),
-    api_message_id: messageId,
-  });
-  if (COMPACTION) {
-    emit({ type: "system", subtype: "status", status: "compacting" });
-    emit({ type: "system", subtype: "compact_boundary", uuid: "compact-a" });
-    emit({ type: "system", subtype: "status", compact_result: "success" });
+/**
+ * Answer the controls a stateful case observes, or leave the request alone.
+ *
+ * Model and effort writes change this conversation's persisted selection and
+ * are logged by name, so a case can count exactly which ones a reconnect sent.
+ * `get_context_usage` reports what the conversation actually runs.
+ */
+function answerStateful(message) {
+  const request = message.request ?? {};
+  const succeed = (response) =>
+    emit({
+      type: "control_response",
+      response: { subtype: "success", request_id: message.request_id, response },
+    });
+  if (request.subtype === "set_model") {
+    state.model = request.model ?? "default";
+    persist();
+    log({ control: "set_model", session: SESSION, model: state.model });
+    succeed({});
+    return true;
   }
-  if (APPROVAL === "tool") {
-    const input = { command: "echo witness", description: "fixture command" };
-    send({
-      type: "assistant",
-      message: {
-        id: messageId,
-        role: "assistant",
-        model: "claude-opus-5-6",
-        content: [{ type: "tool_use", id: "fixture-tool", name: "Bash", input }],
-      },
-      session_id: sessionId,
-      parent_tool_use_id: null,
-      uuid: randomUUID(),
-    });
-    const asked = ask({
-      subtype: "can_use_tool",
-      tool_name: "Bash",
-      display_name: "Bash",
-      input,
-      description: "fixture command",
-      permission_suggestions: [],
-      decision_reason: "A variable in this command can't be checked before it runs",
-      tool_use_id: "fixture-tool",
-    });
-    decisions[asked] = turn;
-    if (HOLD) {
-      pending = turn;
+  if (request.subtype === "apply_flag_settings") {
+    if (request.settings && Object.hasOwn(request.settings, "effortLevel")) {
+      state.effort = request.settings.effortLevel ?? undefined;
+      persist();
+      log({ control: "effort", session: SESSION, effort: state.effort ?? null });
     }
-    return;
+    succeed({});
+    return true;
   }
-  deliver(turn, messageId);
-}
-
-/** The permission questions this process is waiting on an answer to. */
-const decisions = Object.create(null);
-
-function deliver(turn, messageId) {
-  send({
-    type: "stream_event",
-    event: {
-      type: "content_block_delta",
-      index: 0,
-      delta: { type: "text_delta", text: "fixture " },
-    },
-    session_id: sessionId,
-    parent_tool_use_id: null,
-    uuid: randomUUID(),
-    api_message_id: messageId,
-  });
-  send({
-    type: "assistant",
-    message: {
-      id: messageId,
-      role: "assistant",
-      model: "claude-opus-5-6",
-      content: [{ type: "text", text: "fixture answer" }],
-      usage: {
-        input_tokens: 10,
-        output_tokens: 5,
-        cache_read_input_tokens: 0,
-        cache_creation_input_tokens: 0,
-      },
-    },
-    session_id: sessionId,
-    parent_tool_use_id: null,
-    uuid: randomUUID(),
-  });
-  if (HOLD) {
-    pending = turn;
-    return;
-  }
-  finish(turn, "completed");
-}
-
-function decided(requestId, response) {
-  const turn = decisions[requestId];
-  delete decisions[requestId];
-  record({
-    direction: "decision",
-    toolUseId: response?.toolUseID,
-    behavior: response?.behavior ?? null,
-    response,
-  });
-  if (turn === undefined) {
-    return;
-  }
-  const allowed = response?.behavior === "allow";
-  send({
-    type: "user",
-    message: {
-      role: "user",
-      content: [
-        {
-          type: "tool_result",
-          tool_use_id: "fixture-tool",
-          is_error: !allowed,
-          content: allowed ? "witness" : "The user doesn't want to proceed with this tool use.",
+  if (request.subtype === "get_context_usage") {
+    log({ control: "get_context_usage", session: SESSION, model: running() });
+    if (process.env.FAKE_CLAUDE_CONTEXT_USAGE === "fail") {
+      emit({
+        type: "control_response",
+        response: {
+          subtype: "error",
+          request_id: message.request_id,
+          error: "context usage is unavailable",
         },
-      ],
-    },
-    session_id: sessionId,
-    parent_tool_use_id: null,
-    uuid: randomUUID(),
-  });
-  if (pending !== undefined) {
-    return;
+      });
+      return true;
+    }
+    succeed({
+      categories: [],
+      totalTokens: 0,
+      maxTokens: 200000,
+      rawMaxTokens: 200000,
+      percentage: 0,
+      gridRows: [],
+      model: process.env.FAKE_CLAUDE_CONTEXT_USAGE === "absent" ? undefined : running(),
+    });
+    return true;
   }
-  deliver(turn, `msg_fixture_${turn.index + 1}`);
-}
-
-function refused(requestId, error) {
-  const turn = decisions[requestId];
-  delete decisions[requestId];
-  record({ direction: "refusal", error });
-  if (turn === undefined || pending !== undefined) {
-    return;
-  }
-  deliver(turn, `msg_fixture_${turn.index + 1}`);
+  return false;
 }
 
 let buffer = "";
 process.stdin.on("data", (chunk) => {
-  buffer += chunk;
+  buffer += chunk.toString("utf8");
   let index = buffer.indexOf("\n");
   while (index >= 0) {
     const line = buffer.slice(0, index);
     buffer = buffer.slice(index + 1);
     index = buffer.indexOf("\n");
-    if (line.trim() === "") {
+    if (!line.trim()) {
       continue;
     }
-    const frame = JSON.parse(line);
-    if (frame.type === "control_request") {
-      control(frame.request_id, frame.request);
-    } else if (frame.type === "control_response") {
-      const response = frame.response ?? {};
-      if (response.subtype === "success") {
-        decided(response.request_id, response.response);
-      } else {
-        refused(response.request_id, response.error);
-      }
-    } else if (frame.type === "user") {
-      user(frame);
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      continue;
     }
-  }
-});
-process.stdin.on("end", () => {
-  record({ direction: "input_end", holding: pending !== undefined });
-  // The installed CLI does not leave while a tool it started is still running,
-  // and a worker that only closed its input would wait forever. Holding here is
-  // what makes a case's teardown assertion mean something.
-  if (pending === undefined) {
-    process.exit(0);
-  }
-});
+    log({ raw: message });
 
-confirm();
+    // The SDK opens with a control handshake and will not send a turn until it
+    // is answered.
+    if (message.type === "control_request") {
+      if (
+        confirmation === "conflicting" &&
+        process.env.FAKE_CLAUDE_CONFLICT_AT === "context-request" &&
+        message.request?.subtype === "get_context_usage"
+      ) {
+        log({ event: "conflict-at-context-request" });
+        emit({
+          type: "system",
+          subtype: "hook_response",
+          hook_id: "internal",
+          hook_name: "opaque",
+          hook_event: "SessionStart",
+          stdout: "",
+          stderr: "",
+          output: "",
+          exit_code: 0,
+          outcome: "success",
+          uuid: crypto.randomUUID(),
+          session_id: "other-conversation",
+        });
+        // Only Query failure releases this lookup, so setup cannot outrun the contradiction.
+        continue;
+      }
+      if (STATE_DIR && answerStateful(message)) {
+        continue;
+      }
+      emit({
+        type: "control_response",
+        response: {
+          subtype: "success",
+          request_id: message.request_id,
+          response: {
+            commands: [],
+            agents: [],
+            output_style: "default",
+            available_output_styles: ["default"],
+            models: CATALOG,
+            account: { email: "fake@example.test", organization: null, subscription: null },
+            hooks_applied: true,
+          },
+        },
+      });
+      if (["absent", "wrong-event"].includes(confirmation)) {
+        process.exit(0);
+      }
+      continue;
+    }
+    if (message.type !== "user") {
+      continue;
+    }
+
+    if (STATE_DIR) {
+      log({ event: "prompt", session: SESSION, model: running(), effort: state.effort ?? null });
+    }
+
+    // A turn that stays unanswered for as long as the case keeps this file.
+    if (process.env.FAKE_CLAUDE_HOLD && fs.existsSync(process.env.FAKE_CLAUDE_HOLD)) {
+      continue;
+    }
+
+    // Echo the user message back, the way the CLI replays a queued turn.
+    emit({ ...message, session_id: SESSION, isReplay: true, parent_tool_use_id: null });
+
+    if (process.env.FAKE_CLAUDE_COMPACTION_SEQUENCE) {
+      for (const value of JSON.parse(process.env.FAKE_CLAUDE_COMPACTION_SEQUENCE)) {
+        emit({ type: "system", session_id: SESSION, uuid: crypto.randomUUID(), ...value });
+      }
+    } else if (process.env.FAKE_CLAUDE_COMPACTION) {
+      const status = (value) =>
+        emit({
+          type: "system",
+          subtype: "status",
+          session_id: SESSION,
+          uuid: crypto.randomUUID(),
+          ...value,
+        });
+      const boundary = (uuid) =>
+        emit({
+          type: "system",
+          subtype: "compact_boundary",
+          uuid,
+          session_id: SESSION,
+          compact_metadata: { trigger: "auto", pre_tokens: 1000 },
+        });
+      status({ status: "compacting" });
+      boundary("boundary-a");
+      status({ status: null, compact_result: "success" });
+      boundary("boundary-a");
+      status({ status: "compacting" });
+      status({ status: null, compact_result: "failed" });
+      status({ status: "compacting" });
+      status({ status: null, compact_result: "success" });
+      boundary("boundary-b");
+    }
+
+    if (!process.env.FAKE_CLAUDE_COMPACTION_RESULT_ONLY) {
+      // The answer, carrying the uuid a client must be able to resume from.
+      emit({
+        type: "assistant",
+        parent_tool_use_id: null,
+        error: null,
+        uuid: UUID,
+        session_id: SESSION,
+        message: {
+          id: "msg_fake",
+          type: "message",
+          role: "assistant",
+          model: running(),
+          content: [{ type: "text", text: REPLY, citations: null }],
+          stop_reason: "end_turn",
+          stop_sequence: null,
+          container: null,
+          usage: usage(),
+        },
+      });
+    }
+
+    emit({
+      type: "result",
+      subtype: "success",
+      stop_reason: null,
+      is_error: false,
+      result: process.env.FAKE_CLAUDE_COMPACTION_RESULT_ONLY ? "Compacting completed." : REPLY,
+      errors: [],
+      duration_ms: 1,
+      duration_api_ms: 1,
+      num_turns: 1,
+      total_cost_usd: 0,
+      // A case may script the main loop's own result usage and the broader
+      // per-model tally the SDK reports beside it.
+      usage: process.env.FAKE_CLAUDE_RESULT_USAGE
+        ? JSON.parse(process.env.FAKE_CLAUDE_RESULT_USAGE)
+        : usage(),
+      modelUsage: process.env.FAKE_CLAUDE_MODEL_USAGE
+        ? JSON.parse(process.env.FAKE_CLAUDE_MODEL_USAGE)
+        : {},
+      permission_denials: [],
+      uuid: crypto.randomUUID(),
+      session_id: SESSION,
+    });
+
+    emit({ type: "system", subtype: "session_state_changed", state: "idle", session_id: SESSION });
+  }
+});

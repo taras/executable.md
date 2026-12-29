@@ -91,6 +91,20 @@ const LOCAL_ONLY_COMMANDS = new Set(["/context", "/heapdump", "/extra-usage"]);
 const QUESTION_TOOL = "AskUserQuestion";
 
 /**
+ * What a session that cannot confirm its identity refuses with.
+ *
+ * The carried adapter's own two messages, kept verbatim: one for a hook that
+ * answered wrongly, one for a CLI whose output ended having answered nothing.
+ * A CLI that stays up and simply never reports is neither — that case is the
+ * host's own session-creation timeout, which is retryable for this route.
+ */
+/** What the carried adapter answers a question nobody can decide any more. */
+const ABORTED = "Tool use aborted";
+
+const IDENTITY_FAILED = "Claude SessionStart identity confirmation failed";
+const IDENTITY_MISSING = "Claude SessionStart identity confirmation missing";
+
+/**
  * The carried Claude adapter whose configuration dialect this worker speaks.
  *
  * Read from the snapshot this build carries, which `deno task deps` writes from
@@ -326,6 +340,12 @@ interface Cli {
   answer(requestId: string, response: Json): void;
   /** Refuse one control request the CLI asked. */
   refuse(requestId: string, message: string): void;
+}
+
+/** A CLI this worker started, and what closes it again. */
+interface StartedCli {
+  readonly cli: Cli;
+  readonly close: () => Operation<void>;
 }
 
 interface CliHandlers {
@@ -2087,7 +2107,7 @@ export function* runClaudeBridge(build: string): Operation<void> {
     if (toolName === QUESTION_TOOL) {
       const answered = yield* askedQuestions(session, request, input);
       if (answered === undefined) {
-        cli.refuse(requestId, "Tool use aborted");
+        cli.refuse(requestId, ABORTED);
         return;
       }
       cli.answer(requestId, {
@@ -2113,7 +2133,7 @@ export function* runClaudeBridge(build: string): Operation<void> {
     const result =
       selected === undefined ? undefined : permissionResult(selected, context, toolUseId);
     if (result === undefined) {
-      cli.refuse(requestId, "Tool use aborted");
+      cli.refuse(requestId, ABORTED);
       return;
     }
     cli.answer(requestId, result);
@@ -2421,6 +2441,9 @@ export function* runClaudeBridge(build: string): Operation<void> {
    * the worker. A turn still in flight when the worker ends is interrupted
    * before the child's input closes, because the CLI does not leave on its own
    * while a tool is running.
+   *
+   * The caller is handed what closes it, because a session that refuses to open
+   * must not leave its CLI running for the rest of the worker's life.
    */
   function* startCli(
     cwd: string,
@@ -2428,10 +2451,10 @@ export function* runClaudeBridge(build: string): Operation<void> {
     environment: Readonly<Record<string, string>> | undefined,
     handlers: CliHandlers,
     quiesce: () => Operation<void>,
-  ): Operation<Cli> {
+  ): Operation<StartedCli> {
     const ready = withResolvers<Cli>();
     const executable = process.env["CLAUDE_CODE_EXECUTABLE"] ?? "claude";
-    void scope.run(function* () {
+    const running = scope.run(function* () {
       try {
         const child = yield* useHostAgent(claudeVector(executable, args, currentLaunchHost()), {
           cwd,
@@ -2451,7 +2474,13 @@ export function* runClaudeBridge(build: string): Operation<void> {
       }
       yield* suspend();
     });
-    return yield* ready.operation;
+    try {
+      return { cli: yield* ready.operation, close: () => running.halt() };
+    } catch (error) {
+      // A CLI that never answered is still a CLI that was started.
+      yield* running.halt();
+      throw error;
+    }
   }
 
   /** What the CLI reports the conversation occupies, or nothing it could read. */
@@ -2490,7 +2519,10 @@ export function* runClaudeBridge(build: string): Operation<void> {
     const live = withResolvers<Cli>();
     let session: Session | undefined;
     let opened = false;
-    const cli = yield* startCli(
+    let confirmedId: string | undefined;
+    /** Whether the CLI's own output ended before this session opened. */
+    let ended = false;
+    const started = yield* startCli(
       cwd,
       claudeCliArguments(sessionId, resuming, request, support, settings.permissionMode),
       request.environment,
@@ -2502,15 +2534,39 @@ export function* runClaudeBridge(build: string): Operation<void> {
             return;
           }
           if (
-            stringAt(frame, "type") === "system" &&
-            stringAt(frame, "subtype") === "hook_response" &&
-            stringAt(frame, "hook_event") === "SessionStart" &&
-            stringAt(frame, "outcome") === "success" &&
-            numberAt(frame, "exit_code") === 0 &&
-            stringAt(frame, "session_id") === sessionId
+            stringAt(frame, "type") !== "system" ||
+            stringAt(frame, "subtype") !== "hook_response" ||
+            stringAt(frame, "hook_event") !== "SessionStart"
           ) {
-            confirmed.resolve();
+            // A response about any other lifecycle event confirms nothing. It
+            // is not a failure either, exactly as the carried adapter reads it:
+            // what refuses such a session is the absence of a confirmation.
+            return;
           }
+          const named = stringAt(frame, "session_id");
+          if (
+            stringAt(frame, "outcome") !== "success" ||
+            numberAt(frame, "exit_code") !== 0 ||
+            named === undefined ||
+            named === "" ||
+            named !== sessionId ||
+            (confirmedId !== undefined && named !== confirmedId)
+          ) {
+            // The carried adapter's own test, in its own words: a hook that
+            // failed, named another conversation, or disagrees with the one
+            // already confirmed ends this session rather than opening it —
+            // including when the disagreement only arrives during setup, which
+            // is after the first answer has already been accepted.
+            const refusal = new Refusal(-32603, IDENTITY_FAILED);
+            if (confirmedId === undefined) {
+              confirmed.reject(refusal);
+            } else {
+              broken.reject(refusal);
+            }
+            return;
+          }
+          confirmedId = named;
+          confirmed.resolve();
         },
         request(requestId, body) {
           const current = session;
@@ -2518,7 +2574,7 @@ export function* runClaudeBridge(build: string): Operation<void> {
           if (current === undefined || turn === undefined || turn.cancelled) {
             // Nobody is waiting on this turn, so nobody can be asked about it.
             void scope.run(function* () {
-              (current?.cli ?? (yield* live.operation)).refuse(requestId, "Tool use aborted");
+              (current?.cli ?? (yield* live.operation)).refuse(requestId, ABORTED);
             });
             return;
           }
@@ -2550,7 +2606,10 @@ export function* runClaudeBridge(build: string): Operation<void> {
         },
         ended(failure) {
           if (!opened) {
-            broken.reject(failure);
+            ended = true;
+            broken.reject(
+              confirmedId === undefined ? new Refusal(-32603, IDENTITY_MISSING) : failure,
+            );
             return;
           }
           const current = session;
@@ -2580,126 +2639,149 @@ export function* runClaudeBridge(build: string): Operation<void> {
         yield* within(interrupt(current), TURN_DRAIN_MS);
       },
     );
+    const cli = started.cli;
     live.resolve(cli);
-    const initialized = yield* scoped(function* () {
-      yield* spawn(function* () {
-        yield* broken.operation;
-      });
-      const answer = yield* cli.control("initialize", {
-        hooks: {},
-        ...(request.systemPrompt === undefined ? {} : { systemPrompt: [request.systemPrompt] }),
-        ...(request.appendSystemPrompt === undefined
-          ? {}
-          : { appendSystemPrompt: request.appendSystemPrompt }),
-        forwardSubagentText: false,
-      });
-      yield* confirmed.operation;
-      return answer;
-    });
-    const reported = arrayAt(initialized, "models").flatMap((entry) => {
-      const model = parseModel(entry);
-      return model === undefined ? [] : [model];
-    });
-    const offered =
-      settings.availableModels === undefined
-        ? [...reported]
-        : applyAvailableModels(reported, settings.availableModels, settings.modelOverrides);
-    let model = offered[0]?.value ?? "default";
-    let contextWindow = 0;
-    let contextUsed = 0;
-    // The model priority the carried adapter resolves: the ambient pin, then a
-    // person's own settings, then — for a conversation the CLI restored — the
-    // model it is actually running, then the catalog's own first answer.
-    let pinned: string | undefined;
-    const ambient = process.env["ANTHROPIC_MODEL"];
-    if (ambient !== undefined && ambient.trim() !== "") {
-      const match = resolveModelPreference(offered, ambient);
-      if (match !== undefined) {
-        model = match.value;
-        pinned = ambient;
-      }
-    } else if (settings.model !== undefined) {
-      const match = resolveModelPreference(offered, settings.model);
-      if (match !== undefined) {
-        model = match.value;
-        pinned = settings.model;
-      }
+    try {
+      return yield* openConfirmed();
+    } catch (error) {
+      // Whatever refused this session, the CLI it started does not outlive it.
+      yield* started.close();
+      // A CLI that left having confirmed nothing refuses in the carried
+      // adapter's words, whichever wait noticed it leaving first: the request
+      // in flight at the time reports its own transport failure, which says
+      // nothing about identity.
+      throw ended && confirmedId === undefined ? new Refusal(-32603, IDENTITY_MISSING) : error;
     }
-    if (pinned === undefined && resuming) {
-      const report = yield* contextReport(cli);
-      const observed = report === undefined ? undefined : stringAt(report, "model");
-      if (observed !== undefined && observed !== "") {
-        model = matchResumedModel(offered, observed).value;
-      }
-      const size = report === undefined ? undefined : numberAt(report, "rawMaxTokens");
-      if (size !== undefined && size > 0) {
-        contextWindow = size;
-      }
-      const used = report === undefined ? undefined : numberAt(report, "usedTokens");
-      if (used !== undefined) {
-        contextUsed = used;
-      }
+
+    function* openConfirmed(): Operation<Json> {
+      return yield* scoped(function* () {
+        yield* spawn(function* () {
+          yield* broken.operation;
+        });
+        return yield* openWatched();
+      });
     }
-    // Nothing is reasserted when the CLI has already landed on the same model:
-    // it reads the same preference this worker just read. A reopened
-    // conversation runs the model its transcript names whatever the preference
-    // says, so there the pin is stated again.
-    const known = reported.some((one) => one.value === model);
-    if (pinned !== undefined && (resuming || model !== pinned || !known)) {
-      try {
-        yield* cli.control("set_model", { model });
-      } catch (error) {
-        if (!resuming) {
-          throw error;
+
+    function* openWatched(): Operation<Json> {
+      const initialized = yield* scoped(function* () {
+        const answer = yield* cli.control("initialize", {
+          hooks: {},
+          ...(request.systemPrompt === undefined ? {} : { systemPrompt: [request.systemPrompt] }),
+          ...(request.appendSystemPrompt === undefined
+            ? {}
+            : { appendSystemPrompt: request.appendSystemPrompt }),
+          forwardSubagentText: false,
+        });
+        yield* confirmed.operation;
+        return answer;
+      });
+      const reported = arrayAt(initialized, "models").flatMap((entry) => {
+        const model = parseModel(entry);
+        return model === undefined ? [] : [model];
+      });
+      const offered =
+        settings.availableModels === undefined
+          ? [...reported]
+          : applyAvailableModels(reported, settings.availableModels, settings.modelOverrides);
+      let model = offered[0]?.value ?? "default";
+      let contextWindow = 0;
+      let contextUsed = 0;
+      // The model priority the carried adapter resolves: the ambient pin, then a
+      // person's own settings, then — for a conversation the CLI restored — the
+      // model it is actually running, then the catalog's own first answer.
+      let pinned: string | undefined;
+      const ambient = process.env["ANTHROPIC_MODEL"];
+      if (ambient !== undefined && ambient.trim() !== "") {
+        const match = resolveModelPreference(offered, ambient);
+        if (match !== undefined) {
+          model = match.value;
+          pinned = ambient;
         }
-        // A reopened conversation already runs fine on its transcript's model,
-        // so it is reported as running that rather than refused outright.
+      } else if (settings.model !== undefined) {
+        const match = resolveModelPreference(offered, settings.model);
+        if (match !== undefined) {
+          model = match.value;
+          pinned = settings.model;
+        }
+      }
+      if (pinned === undefined && resuming) {
         const report = yield* contextReport(cli);
         const observed = report === undefined ? undefined : stringAt(report, "model");
         if (observed !== undefined && observed !== "") {
           model = matchResumedModel(offered, observed).value;
         }
+        const size = report === undefined ? undefined : numberAt(report, "rawMaxTokens");
+        if (size !== undefined && size > 0) {
+          contextWindow = size;
+        }
+        const used = report === undefined ? undefined : numberAt(report, "usedTokens");
+        if (used !== undefined) {
+          contextUsed = used;
+        }
       }
+      // Nothing is reasserted when the CLI has already landed on the same model:
+      // it reads the same preference this worker just read. A reopened
+      // conversation runs the model its transcript names whatever the preference
+      // says, so there the pin is stated again.
+      const known = reported.some((one) => one.value === model);
+      if (pinned !== undefined && (resuming || model !== pinned || !known)) {
+        try {
+          yield* cli.control("set_model", { model });
+        } catch (error) {
+          if (!resuming) {
+            throw error;
+          }
+          // A reopened conversation already runs fine on its transcript's model,
+          // so it is reported as running that rather than refused outright.
+          const report = yield* contextReport(cli);
+          const observed = report === undefined ? undefined : stringAt(report, "model");
+          if (observed !== undefined && observed !== "") {
+            model = matchResumedModel(offered, observed).value;
+          }
+        }
+      }
+      const opening: Session = {
+        sessionId,
+        cwd,
+        reported,
+        offered,
+        model,
+        effort: settings.effortLevel ?? EFFORT_DEFAULT,
+        lastModel: undefined,
+        emitted: new Set<string>(),
+        contextWindow,
+        contextUsed,
+        turn: undefined,
+        lastModelUsageReading: {},
+        cli,
+        streamed: [],
+        streamMessageId: undefined,
+        compacting: false,
+        compactionId: undefined,
+        compactionSequence: 0,
+        compactionHadBoundary: false,
+      };
+      const options = configOptions(opening);
+      // What the selector will report is what the CLI is told, so a session whose
+      // model offers no effort level states none.
+      const effort = stringAt(
+        options.find((option) => option["id"] === EFFORT_CONFIG_ID),
+        "currentValue",
+      );
+      opening.effort = effort ?? EFFORT_DEFAULT;
+      if (effort !== undefined && effort !== EFFORT_DEFAULT) {
+        yield* cli.control("apply_flag_settings", {
+          settings: { effortLevel: flagEffort(effort) },
+        });
+      }
+      session = opening;
+      opened = true;
+      sessions.set(sessionId, opening);
+      return {
+        configOptions: configOptions(opening),
+        _meta: { agentSessionId: sessionId },
+      };
     }
-    const opening: Session = {
-      sessionId,
-      cwd,
-      reported,
-      offered,
-      model,
-      effort: settings.effortLevel ?? EFFORT_DEFAULT,
-      lastModel: undefined,
-      emitted: new Set<string>(),
-      contextWindow,
-      contextUsed,
-      turn: undefined,
-      lastModelUsageReading: {},
-      cli,
-      streamed: [],
-      streamMessageId: undefined,
-      compacting: false,
-      compactionId: undefined,
-      compactionSequence: 0,
-      compactionHadBoundary: false,
-    };
-    const options = configOptions(opening);
-    // What the selector will report is what the CLI is told, so a session whose
-    // model offers no effort level states none.
-    const effort = stringAt(
-      options.find((option) => option["id"] === EFFORT_CONFIG_ID),
-      "currentValue",
-    );
-    opening.effort = effort ?? EFFORT_DEFAULT;
-    if (effort !== undefined && effort !== EFFORT_DEFAULT) {
-      yield* cli.control("apply_flag_settings", { effortLevel: flagEffort(effort) });
-    }
-    session = opening;
-    opened = true;
-    sessions.set(sessionId, opening);
-    return {
-      configOptions: configOptions(opening),
-      _meta: { agentSessionId: sessionId },
-    };
   }
 
   function* newSession(params: Json): Operation<Json> {
@@ -2739,7 +2821,7 @@ export function* runClaudeBridge(build: string): Operation<void> {
       if (session.effort !== EFFORT_DEFAULT && !levels.includes(session.effort)) {
         session.effort = EFFORT_DEFAULT;
         yield* session.cli.control("apply_flag_settings", {
-          effortLevel: flagEffort(session.effort),
+          settings: { effortLevel: flagEffort(session.effort) },
         });
       }
     } else if (configId === EFFORT_CONFIG_ID) {
@@ -2747,7 +2829,9 @@ export function* runClaudeBridge(build: string): Operation<void> {
         throw new Refusal(-32602, "Invalid params");
       }
       session.effort = value;
-      yield* session.cli.control("apply_flag_settings", { effortLevel: flagEffort(value) });
+      yield* session.cli.control("apply_flag_settings", {
+        settings: { effortLevel: flagEffort(value) },
+      });
     } else {
       throw new Refusal(-32602, "Invalid params");
     }
@@ -2938,9 +3022,12 @@ export function* runClaudeBridge(build: string): Operation<void> {
         }
         turn.cancelled = true;
         // Every question this turn asked is retired with it: a decision made
-        // about a cancelled turn authorizes nothing.
+        // about a cancelled turn authorizes nothing. The CLI is told so in the
+        // carried adapter's own words, before the interrupt — a question left
+        // unanswered is one the CLI is still waiting on.
         for (const pending of turn.questions.values()) {
           void pending.task.halt();
+          session.cli.refuse(pending.requestId, ABORTED);
         }
         turn.questions.clear();
         void scope.run(() => interrupt(session));

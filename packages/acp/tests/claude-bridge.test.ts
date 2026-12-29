@@ -14,9 +14,11 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { runtimeModuleBase } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { readTextFile, writeTextFile } from "@effectionx/fs";
-import { each, ensure, sleep, stream, until } from "effection";
+import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
+import { each, ensure, resource, sleep, spawn, stream, until, withResolvers } from "effection";
 import type { Operation } from "effection";
+import { spawn as spawnChild } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
@@ -310,7 +312,9 @@ describe("Tier CL — the models a conversation offers", () => {
 });
 
 /** The CLI stand-in every end-to-end row drives, and the worker entry. */
-const FAKE_CLAUDE = fileURLToPath(new URL("./fixtures/fake-claude-cli.cjs", import.meta.url));
+const FAKE_CLAUDE = fileURLToPath(
+  new URL("./fixtures/fake-claude-stream-cli.cjs", import.meta.url),
+);
 const WORKER_ENTRY = fileURLToPath(new URL("./fixtures/claude-bridge-worker.ts", import.meta.url));
 
 /**
@@ -367,6 +371,143 @@ function* recorded(log: string): Operation<Record<string, unknown>[]> {
     .map((line) => JSON.parse(line));
 }
 
+/** Whether a process this case started is gone, within five seconds. */
+function* departed(pid: number): Operation<boolean> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return true;
+    }
+    yield* sleep(100);
+  }
+  return false;
+}
+
+/** One worker process this case speaks ACP to directly. */
+interface Worker {
+  request(method: string, params: unknown): Operation<Record<string, unknown>>;
+  notify(method: string, params: unknown): void;
+  /** Every request the worker asked this client, in arrival order. */
+  readonly asked: Array<Record<string, unknown>>;
+}
+
+/**
+ * Speak ACP to the production worker with nothing in between.
+ *
+ * The ACPX runtime answers a question itself and retries a session that does not
+ * open, which is exactly what a row about refusals and outstanding questions must
+ * not have between it and the worker. The launch is the private one a compiled
+ * host writes, under the runtime this suite is running on.
+ */
+function useWorker(
+  environment: readonly string[],
+  answer: (method: string, params: unknown) => unknown = () => ({}),
+): Operation<Worker> {
+  return resource(function* (provide) {
+    let child: ChildProcess | undefined;
+    const closed = withResolvers<void>();
+    let gone = false;
+    const onClose = (): void => {
+      gone = true;
+      closed.resolve();
+    };
+    yield* ensure(function* () {
+      if (child === undefined) {
+        return;
+      }
+      try {
+        if (!gone) {
+          child.stdin?.end();
+          child.kill("SIGTERM");
+          yield* closed.operation;
+        }
+      } finally {
+        child.off("close", onClose);
+      }
+    });
+    const [command, ...prefix] = [
+      "/usr/bin/env",
+      ...environment,
+      ...WORKER_LAUNCH,
+      BUILD,
+      "__xmd-acp-bridge",
+      "claude",
+      `xmd-bridge@${BUILD}+${CLAUDE.sha256}`,
+    ];
+    child = spawnChild(command!, prefix, { stdio: ["pipe", "pipe", "inherit"] });
+    child.on("close", onClose);
+    const started = child;
+    const pending = new Map<number, ReturnType<typeof withResolvers<Record<string, unknown>>>>();
+    const asked: Array<Record<string, unknown>> = [];
+    let next = 0;
+    let buffer = "";
+    const write = (message: Record<string, unknown>): void => {
+      started.stdin?.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+    };
+    const onData = (chunk: Buffer): void => {
+      buffer += chunk.toString("utf8");
+      let index = buffer.indexOf("\n");
+      while (index >= 0) {
+        const line = buffer.slice(0, index);
+        buffer = buffer.slice(index + 1);
+        index = buffer.indexOf("\n");
+        if (line.trim() === "") {
+          continue;
+        }
+        const message = JSON.parse(line) as Record<string, unknown>;
+        const id = message["id"];
+        if (typeof message["method"] === "string") {
+          if (id === undefined) {
+            continue;
+          }
+          asked.push(message);
+          const reply = answer(message["method"], message["params"]);
+          if (reply !== undefined) {
+            write({ id, result: reply });
+          }
+          continue;
+        }
+        const waiting = typeof id === "number" ? pending.get(id) : undefined;
+        if (waiting === undefined) {
+          continue;
+        }
+        pending.delete(Number(id));
+        const failure = message["error"];
+        if (failure !== undefined) {
+          waiting.reject(new Error(JSON.stringify(failure)));
+          continue;
+        }
+        waiting.resolve((message["result"] ?? {}) as Record<string, unknown>);
+      }
+    };
+    try {
+      started.stdout?.on("data", onData);
+      yield* provide({
+        asked,
+        *request(method, params) {
+          const id = next++;
+          const answered = withResolvers<Record<string, unknown>>();
+          pending.set(id, answered);
+          write({ id, method, params });
+          return yield* answered.operation;
+        },
+        notify(method, params) {
+          write({ method, params });
+        },
+      });
+    } finally {
+      started.stdout?.off("data", onData);
+    }
+  });
+}
+
+/** What a client that can present everything this worker asks about says. */
+const CLIENT = {
+  protocolVersion: 1,
+  clientCapabilities: { fs: {}, terminal: false, elicitation: { form: true, url: false } },
+};
+
 describe(
   "Tier CL — the conversation the worker itself serves",
   { sanitizeOps: false, sanitizeResources: false },
@@ -380,9 +521,9 @@ describe(
         const log = join(dir, "claude.jsonl");
         const store = createAcpxSessionStore(dir);
         const registry = bridgedRegistry(dir, [
-          `FAKE_CLAUDE_LOG=${log}`,
-          "FAKE_CLAUDE_APPROVAL=tool",
-          "FAKE_CLAUDE_COMPACTION=1",
+          `FAKE_CLAUDE_STREAM_LOG=${log}`,
+          "FAKE_CLAUDE_STREAM_APPROVAL=tool",
+          "FAKE_CLAUDE_STREAM_COMPACTION=1",
         ]);
         const runtime = createAcpRuntime({
           cwd: dir,
@@ -492,7 +633,7 @@ describe(
       const dir = yield* useTempDirectory("xmd-claude-checkpoint-");
       const log = join(dir, "claude.jsonl");
       const store = createAcpxSessionStore(dir);
-      const registry = bridgedRegistry(dir, [`FAKE_CLAUDE_LOG=${log}`]);
+      const registry = bridgedRegistry(dir, [`FAKE_CLAUDE_STREAM_LOG=${log}`]);
       const runtime = createAcpRuntime({
         cwd: dir,
         sessionStore: carriedSessionStore(store, registry, "claude"),
@@ -534,11 +675,11 @@ describe(
       const log = join(dir, "claude.jsonl");
       const store = createAcpxSessionStore(dir);
       const registry = bridgedRegistry(dir, [
-        `FAKE_CLAUDE_LOG=${log}`,
-        "FAKE_CLAUDE_APPROVAL=tool",
+        `FAKE_CLAUDE_STREAM_LOG=${log}`,
+        "FAKE_CLAUDE_STREAM_APPROVAL=tool",
         // The CLI stays busy past its own input, which is what the installed one
         // does while a tool it started is running.
-        "FAKE_CLAUDE_HOLD=1",
+        "FAKE_CLAUDE_STREAM_HOLD=1",
       ]);
       const runtime = createAcpRuntime({
         cwd: dir,
@@ -586,7 +727,7 @@ describe(
       const dir = yield* useTempDirectory("xmd-claude-route-");
       const log = join(dir, "claude.jsonl");
       const store = createAcpxSessionStore(dir);
-      const registry = bridgedRegistry(dir, [`FAKE_CLAUDE_LOG=${log}`]);
+      const registry = bridgedRegistry(dir, [`FAKE_CLAUDE_STREAM_LOG=${log}`]);
       const previous = process.env["ACPX_CLAUDE_INCLUDE_USER_SETTINGS"];
       process.env["ACPX_CLAUDE_INCLUDE_USER_SETTINGS"] = "1";
       yield* ensure(() => {
@@ -819,7 +960,7 @@ describe(
       const dir = yield* useTempDirectory("xmd-claude-attach-");
       const log = join(dir, "claude.jsonl");
       const store = createAcpxSessionStore(dir);
-      const registry = bridgedRegistry(dir, [`FAKE_CLAUDE_LOG=${log}`]);
+      const registry = bridgedRegistry(dir, [`FAKE_CLAUDE_STREAM_LOG=${log}`]);
       const sessionKey = "bridged-claude-attach";
 
       function* leg(text: string): Operation<void> {
@@ -883,11 +1024,11 @@ describe(
       const log = join(dir, "claude.jsonl");
       const store = createAcpxSessionStore(dir);
       const registry = bridgedRegistry(dir, [
-        `FAKE_CLAUDE_LOG=${log}`,
-        "FAKE_CLAUDE_APPROVAL=tool",
+        `FAKE_CLAUDE_STREAM_LOG=${log}`,
+        "FAKE_CLAUDE_STREAM_APPROVAL=tool",
         // The CLI stays busy past its own input, which is what the installed one
         // does while a tool it started is still running.
-        "FAKE_CLAUDE_HOLD=1",
+        "FAKE_CLAUDE_STREAM_HOLD=1",
       ]);
       const runtime = createAcpRuntime({
         cwd: dir,
@@ -935,6 +1076,220 @@ describe(
         return false;
       };
       expect(yield* gone()).toBe(true);
+    });
+  },
+);
+
+describe(
+  "Tier CL — the flags one conversation is told to run under",
+  { sanitizeOps: false, sanitizeResources: false },
+  () => {
+    it("CL18: states an effort level the way the installed CLI takes one", function* () {
+      const dir = yield* useTempDirectory("xmd-claude-effort-");
+      const log = join(dir, "claude.jsonl");
+      // A workspace that states an effort level, which is what makes the worker
+      // tell the CLI anything about flags at all.
+      yield* ensureDir(join(dir, ".claude"));
+      yield* writeTextFile(
+        join(dir, ".claude", "settings.json"),
+        JSON.stringify({ effortLevel: "high" }),
+      );
+      const store = createAcpxSessionStore(dir);
+      const registry = bridgedRegistry(dir, [`FAKE_CLAUDE_STREAM_LOG=${log}`]);
+      const runtime = createAcpRuntime({
+        cwd: dir,
+        sessionStore: carriedSessionStore(store, registry, "claude"),
+        agentRegistry: registry,
+        permissionMode: "approve-all",
+        nonInteractivePermissions: "deny",
+      });
+      yield* ensure(() => until(runtime.shutdown()));
+      const handle = yield* until(
+        runtime.ensureSession({
+          sessionKey: "bridged-claude-effort",
+          agent: "claude",
+          mode: "persistent",
+        }),
+      );
+      // The CLI answered rather than refused: the double rejects a payload that
+      // is not wrapped in `settings`, in the installed CLI's own words, so a
+      // session opening at all is the assertion that the shape is the real one.
+      const applied = (yield* recorded(log)).filter((line) => line["direction"] === "settings");
+      expect(applied.map((line) => line["applied"])).toEqual([{ effortLevel: "high" }]);
+
+      // A later change reaches the same place, and the CLI reports what it is
+      // now running under rather than only what changed.
+      yield* until(runtime.setConfigOption?.({ handle, key: "effort", value: "low" }));
+      const after = (yield* recorded(log)).filter((line) => line["direction"] === "settings");
+      expect(after.map((line) => [line["applied"], line["effective"]])).toEqual([
+        [{ effortLevel: "high" }, { effortLevel: "high" }],
+        [{ effortLevel: "low" }, { effortLevel: "low" }],
+      ]);
+    });
+  },
+);
+
+describe(
+  "Tier CL — a conversation whose identity the CLI cannot confirm",
+  { sanitizeOps: false, sanitizeResources: false },
+  () => {
+    for (const confirmation of ["failed", "mismatch", "wrong-event", "conflicting"] as const) {
+      it(`CL19: refuses a ${confirmation} SessionStart answer and keeps no CLI`, function* () {
+        const dir = yield* useTempDirectory(`xmd-claude-${confirmation}-`);
+        const log = join(dir, "claude.jsonl");
+        const worker = yield* useWorker([
+          `CLAUDE_CODE_EXECUTABLE=${FAKE_CLAUDE}`,
+          `FAKE_CLAUDE_STREAM_LOG=${log}`,
+          `FAKE_CLAUDE_STREAM_CONFIRMATION=${confirmation}`,
+        ]);
+        yield* worker.request("initialize", CLIENT);
+        let refusal: string | undefined;
+        try {
+          yield* worker.request("session/new", { cwd: dir, mcpServers: [] });
+        } catch (error) {
+          refusal = String(error);
+        }
+        // The carried adapter's own words for the same answers it refuses: one
+        // for a hook that answered wrongly, one for a CLI that answered nothing.
+        expect(refusal).toContain(
+          confirmation === "wrong-event"
+            ? "Claude SessionStart identity confirmation missing"
+            : "Claude SessionStart identity confirmation failed",
+        );
+        // Nothing was put to a conversation that never opened.
+        const lines = yield* recorded(log);
+        expect(lines.filter((line) => line["direction"] === "prompt")).toEqual([]);
+        // The CLI the refusal started does not outlive it.
+        const pid = Number(lines.find((line) => line["direction"] === "spawn")?.["pid"]);
+        expect(Number.isInteger(pid)).toBe(true);
+        expect(yield* departed(pid)).toBe(true);
+      });
+    }
+
+    /**
+     * A CLI that stays up and simply never answers is the one case this worker
+     * cannot tell from a slow one, so it is the host's own session-creation
+     * timeout rather than a refusal — the retryable Claude timeout the vendored
+     * runtime applies to this route. The row states that contract by observing
+     * that the worker is still waiting, and that it answers the moment a real
+     * confirmation arrives on another conversation.
+     */
+    it("CL19: an answer that never comes is the host's timeout, not a refusal", function* () {
+      const dir = yield* useTempDirectory("xmd-claude-absent-");
+      const log = join(dir, "claude.jsonl");
+      const silent = yield* useWorker([
+        `CLAUDE_CODE_EXECUTABLE=${FAKE_CLAUDE}`,
+        `FAKE_CLAUDE_STREAM_LOG=${log}`,
+        "FAKE_CLAUDE_STREAM_CONFIRMATION=absent",
+      ]);
+      yield* silent.request("initialize", CLIENT);
+      const opening = yield* spawn(function* () {
+        return yield* silent.request("session/new", { cwd: dir, mcpServers: [] });
+      });
+      yield* sleep(1500);
+      // Still open rather than refused: the CLI was started and asked, and the
+      // worker is waiting for an answer it has no way to call wrong.
+      const lines = yield* recorded(log);
+      expect(lines.some((line) => line["direction"] === "spawn")).toBe(true);
+      expect(lines.filter((line) => line["direction"] === "prompt")).toEqual([]);
+      yield* opening.halt();
+
+      // The same worker, a confirming CLI: a session opens and answers, so the
+      // wait above is about the answer and not about this path.
+      const answering = yield* useWorker([
+        `CLAUDE_CODE_EXECUTABLE=${FAKE_CLAUDE}`,
+        `FAKE_CLAUDE_STREAM_LOG=${join(dir, "answered.jsonl")}`,
+      ]);
+      yield* answering.request("initialize", CLIENT);
+      const opened = yield* answering.request("session/new", { cwd: dir, mcpServers: [] });
+      expect(typeof opened["sessionId"]).toBe("string");
+    });
+  },
+);
+
+describe(
+  "Tier CL — what a cancelled turn leaves the CLI holding",
+  { sanitizeOps: false, sanitizeResources: false },
+  () => {
+    it("CL20: answers an outstanding question before interrupting, and takes the next turn", function* () {
+      const dir = yield* useTempDirectory("xmd-claude-aborted-");
+      const log = join(dir, "claude.jsonl");
+      const asked = withResolvers<void>();
+      const worker = yield* useWorker(
+        [
+          `CLAUDE_CODE_EXECUTABLE=${FAKE_CLAUDE}`,
+          `FAKE_CLAUDE_STREAM_LOG=${log}`,
+          "FAKE_CLAUDE_STREAM_APPROVAL=tool",
+          // The CLI holds the turn open around its question, which is what the
+          // installed one does while it waits for a decision.
+          "FAKE_CLAUDE_STREAM_HOLD=1",
+        ],
+        (method) => {
+          if (method !== "session/request_permission") {
+            return {};
+          }
+          // Nobody answers this one: it is outstanding when the turn is
+          // cancelled, which is the case this row exists for.
+          asked.resolve();
+          return undefined;
+        },
+      );
+      yield* worker.request("initialize", CLIENT);
+      const opened = yield* worker.request("session/new", { cwd: dir, mcpServers: [] });
+      const sessionId = String(opened["sessionId"]);
+      const turn = yield* spawn(function* () {
+        return yield* worker.request("session/prompt", {
+          sessionId,
+          prompt: [{ type: "text", text: "run the thing" }],
+        });
+      });
+      yield* asked.operation;
+      worker.notify("session/cancel", { sessionId });
+      const answer = yield* turn;
+      expect(answer["stopReason"]).toBe("cancelled");
+
+      const lines = yield* recorded(log);
+      // The CLI was told the question is dead, in the carried adapter's words,
+      // and was interrupted rather than only being told.
+      expect(
+        lines.filter((line) => line["direction"] === "refusal").map((one) => one["error"]),
+      ).toEqual(["Tool use aborted"]);
+      expect(
+        lines.some((line) => line["direction"] === "control" && line["subtype"] === "interrupt"),
+      ).toBe(true);
+      // Nothing was decided: a cancelled turn authorizes no tool use at all.
+      expect(lines.filter((line) => line["direction"] === "decision")).toEqual([]);
+
+      // The conversation is still usable, which is what draining the cancelled
+      // turn's own result is for: the next turn reaches the CLI and is asked
+      // about, and this CLI holds every turn it is given open, so the row
+      // cancels that one too rather than waiting for an answer it will not give.
+      const again = yield* spawn(function* () {
+        return yield* worker.request("session/prompt", {
+          sessionId,
+          prompt: [{ type: "text", text: "ask again" }],
+        });
+      });
+      const asking = function* (): Operation<number> {
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          if (worker.asked.length > 1) {
+            return worker.asked.length;
+          }
+          yield* sleep(100);
+        }
+        return worker.asked.length;
+      };
+      expect(yield* asking()).toBe(2);
+      expect((yield* recorded(log)).filter((line) => line["direction"] === "prompt").length).toBe(
+        2,
+      );
+      worker.notify("session/cancel", { sessionId });
+      expect((yield* again)["stopReason"]).toBe("cancelled");
+      expect(
+        (yield* recorded(log)).filter(
+          (line) => line["direction"] === "control" && line["subtype"] === "interrupt",
+        ).length,
+      ).toBe(2);
     });
   },
 );
