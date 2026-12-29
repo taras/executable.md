@@ -298,7 +298,7 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
   {
     path: "packages/cli/tests/run-composition-deno.test.ts",
     reason:
-      "the same provider reached through an ordinary run, asked the questions only a runtime that operates repositories can answer: managed-Worktree session resolution, an ordinary journal's diagnostic status, and diagnostic-trace non-authority",
+      "ORC7 managed-Worktree session resolution and ORC18 ordinary-journal diagnostics acquire the production advisory lock, which Bun and Node cannot provide",
     issue: DERIVED_SCOPE,
   },
   {
