@@ -1,7 +1,7 @@
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
-import { cliCommand } from "@executablemd/test-support/launch";
+import { cliCommand, cliRuntime } from "@executablemd/test-support/launch";
 import { ensure, race, sleep, withResolvers } from "effection";
 import type { Operation } from "effection";
 import { spawn as spawnChild } from "node:child_process";
@@ -19,18 +19,18 @@ import { SubmitRecord } from "../src/sidekick-acp/protocol.ts";
 
 const OWNER = "packages/cli/tests/repl-headless-submit-process.test.ts";
 
-function within<T>(operation: Operation<T>, evidence: () => unknown, milliseconds = 15000): Operation<T> {
+function within<T>(operation: Operation<T>, evidence: () => unknown): Operation<T> {
   return race([
     operation,
     (function* (): Operation<never> {
-      yield* sleep(milliseconds);
+      yield* sleep(15000);
       throw new Error(`The SIGINT subprocess wait timed out: ${JSON.stringify(evidence())}`);
     })(),
   ]);
 }
 function* subprocess(sessionId: string, home: string, observeInput = false) {
   const args = ["repl", "submit", "--attach", sessionId, "-"];
-  const prefix = cliCommand([]);
+  const prefix = cliCommand([], true);
   const entry = prefix.arguments.at(-1);
   if (entry === undefined) {
     throw new Error("The CLI launch supplied no runtime entrypoint.");
@@ -38,13 +38,25 @@ function* subprocess(sessionId: string, home: string, observeInput = false) {
   const launch = observeInput
     ? {
         command: prefix.command,
-        arguments: [
-          ...prefix.arguments.slice(0, -1),
-          fileURLToPath(new URL("./fixtures/submit-input-ready.ts", import.meta.url)),
-          ...args,
-        ],
+        arguments:
+          cliRuntime() === "node"
+            ? [
+                "--import",
+                "tsx",
+                "--import",
+                fileURLToPath(new URL("./fixtures/submit-input-ready.mjs", import.meta.url)),
+                entry,
+                ...args,
+              ]
+            : [
+                ...prefix.arguments.slice(0, -1),
+                "--preload",
+                fileURLToPath(new URL("./fixtures/submit-input-ready.mjs", import.meta.url)),
+                entry,
+                ...args,
+              ],
       }
-    : cliCommand(args);
+    : cliCommand(args, true);
   let child: ChildProcess | undefined;
   let closed = false;
   let stdout = "";
@@ -107,7 +119,13 @@ function* subprocess(sessionId: string, home: string, observeInput = false) {
       PATH: process.env.PATH ?? "",
       DENO_DIR: process.env.DENO_DIR ?? "",
       TMPDIR: process.env.TMPDIR ?? "/tmp",
-      XMD_TEST_SUBMIT_ENTRY: entry,
+      ...(observeInput && cliRuntime() === "node"
+        ? {
+            TSX_TSCONFIG_PATH: fileURLToPath(
+              new URL("../../../tsconfig.node.json", import.meta.url),
+            ),
+          }
+        : {}),
     },
     stdio: "pipe",
   });
@@ -154,7 +172,7 @@ describe("first SIGINT at the submit host boundary", () => {
     }
     const call = yield* subprocess(fixture.reference.sessionId, home, true);
     call.child.stdin?.write('<File path="must-never-run">partial');
-    yield* within(call.inputOwned, () => ({ waiting: "input ownership", ...call.output() }), 30000);
+    yield* within(call.inputOwned, () => ({ waiting: "input ownership", ...call.output() }));
     expect(call.child.stdin?.writableEnded).toBe(false);
     call.interrupt();
     expect(
