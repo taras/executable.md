@@ -51,13 +51,11 @@ release channel.
         <Terminal.Focus target="sidekick-composer" />
         <Terminal.Type text="Is anything else waiting?" />
         <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="[U] Is anything else waiting?" />
         <Terminal.WaitForText text="Stop Sidekick" />
         <If condition={size[0] === 72}>
-          <Repl.Focus.SurfaceBar />
-          <Terminal.WaitForText text="Sessions" row={0} focused={true} />
-          <Terminal.Key key="ArrowRight" />
-          <Terminal.WaitForText text="Rounds" row={0} focused={true} />
-          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="Rounds" row={0} as="rounds" />
+          <Terminal.Click at={rounds} />
           <Terminal.WaitForText text="Rounds" row={0} bold={true} />
         </If>
         <Terminal.WaitForText text=" 6 # Release checks" as="heading" />
