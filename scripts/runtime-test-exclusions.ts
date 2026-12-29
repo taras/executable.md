@@ -774,9 +774,9 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/1720",
   },
   {
-    path: "packages/cli/tests/repl-default-issue-tracker.test.ts",
+    path: "packages/cli/tests/repl-default-issue-tracker-lock.test.ts",
     reason:
-      "drives the production per-entry capability, which only Deno and the compiled binary select, to show which tracker a REPL entry's bare <Issue> is filed in. That a runtime selecting no entry capability reports no Issue provider is proven by packages/cli/tests/repl-issues-pty.test.ts, which runs everywhere",
+      "these lexical Repository cases take the production advisory lock through the Deno runtime",
     issue: "https://github.com/taras/executable.md/issues/1815",
   },
   {
