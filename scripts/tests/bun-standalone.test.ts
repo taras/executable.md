@@ -36,6 +36,7 @@ import { runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { cp, readdir, readFile, realpath, stat, symlink } from "node:fs/promises";
 import { delimiter, isAbsolute, join, relative } from "node:path";
+import { spawn as spawnChild } from "node:child_process";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { fetch } from "@effectionx/fetch";
@@ -43,7 +44,7 @@ import { copyFile, ensureDir, exists, readTextFile, rm, writeTextFile } from "@e
 import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
-import { scoped, until, withResolvers } from "effection";
+import { ensure, scoped, sleep, until, withResolvers } from "effection";
 import type { Operation } from "effection";
 
 import { replMountsJourney } from "../../packages/cli/tests/support/repl-mounts-journey.ts";
@@ -1128,6 +1129,191 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       expect(Reflect.get(provenance, "host")).toBe("compiled");
     }
   });
+
+  /**
+   * What is left running once a diagnosis is over.
+   *
+   * The chain is the product's own: the executable starts the sandbox, the
+   * sandbox runs this build's worker, the worker starts the host CLI, and the
+   * CLI starts a tool it does not wait for. The tool inherits the pipes the CLI
+   * was given, which is the case an exit status cannot answer — a teardown that
+   * finishes by observing its own child's exit has observed nothing about the
+   * process holding that child's output open.
+   *
+   * Each process is identified by its id *and* the start time `ps` reported for
+   * it while it was alive, so "that number is free again" and "that number
+   * belongs to something else now" are both read as gone, and a reused id
+   * cannot answer the check either way.
+   *
+   * Two endings, because they unwind differently: a turn that completes and a
+   * document that ends, and a turn still working when the Prompt's timeout
+   * cancels it.
+   */
+  itSandboxed(
+    "leaves no backend or tool behind when a diagnosis ends or is cancelled",
+    function* () {
+      const xmd = yield* useElsewhere(binary);
+      const doubles = yield* useTempDirectory("xmd-bun-quiescence-double-");
+      const codex = join(doubles, "codex");
+      const built = yield* exec(shellQuote(process.execPath), {
+        arguments: [
+          "--no-install",
+          "build",
+          "--compile",
+          join(ROOT, "packages/acp/tests/fixtures/fake-codex-app-server.cjs"),
+          "--outfile",
+          codex,
+        ],
+        cwd: ROOT,
+        env: { ...process.env, BUN_INSTALL_CACHE_DIR: doubles },
+      }).join();
+      expect([built.code, built.stderr]).toEqual([0, ""]);
+
+      const found = yield* exec(shellQuote("/bin/sh"), {
+        arguments: ["-c", "command -v git"],
+      }).join();
+      expect(found.code).toBe(0);
+      const tools = join(xmd.directory, "tools");
+      yield* ensureDir(tools);
+      yield* until(symlink(found.stdout.trim(), join(tools, "git")));
+      const checkout = join(xmd.directory, "checkout");
+      yield* ensureDir(checkout);
+      expect(
+        (yield* exec(shellQuote(found.stdout.trim()), {
+          arguments: ["init", "-q", checkout],
+        }).join()).code,
+      ).toBe(0);
+
+      // Killed here whatever the rows below conclude, so one failing check cannot
+      // leave a process of this suite's making behind it.
+      const started: number[] = [];
+      yield* ensure(() => {
+        for (const pid of started) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch {
+            // Already gone, which is what every row here expects.
+          }
+        }
+      });
+
+      /** What the backend named once its tool was running. */
+      interface Ready {
+        readonly tool: number;
+        readonly backend: number;
+        readonly worker: number;
+      }
+
+      /**
+       * A `sleep` under a name only this run uses.
+       *
+       * A link rather than a shell holding one: `sh -c "sleep 60" <name>` execs
+       * the sleep and loses the name with it, leaving one process whose command
+       * line says nothing about who started it. Through a link the tool is a
+       * single process and its own path is the name, so `ps` reports it.
+       */
+      const witness = yield* useTempDirectory("xmd-bun-quiescence-witness-");
+      const named = function* (name: string): Operation<string> {
+        const path = join(witness, `xmd-tool-witness-${name}`);
+        yield* until(symlink("/bin/sleep", path));
+        return path;
+      };
+
+      /**
+       * Which of these are still running, read from outside the sandbox.
+       *
+       * A diagnosis's sandbox refuses to execute `ps` — it is setuid — so the
+       * processes inside it cannot answer this about themselves, and the host that
+       * started them is where the question belongs anyway. An id alone would not
+       * answer it either: a match counts only when the command line is still the
+       * one that id was recorded for, so a number the host has since given to
+       * something else reads as gone. Each id is asked about on its own, so this
+       * machine's process table never reaches a log.
+       */
+      const running = function* (ready: Ready, token: string): Operation<string[]> {
+        const alive: string[] = [];
+        for (const [role, pid, command] of [
+          ["tool", ready.tool, token],
+          ["backend", ready.backend, codex],
+          ["worker", ready.worker, "__xmd-acp-bridge"],
+        ] as const) {
+          const read = yield* exec(shellQuote("/bin/ps"), {
+            arguments: ["-p", String(pid), "-o", "command="],
+          }).join();
+          if (read.code === 0 && read.stdout.includes(command)) {
+            alive.push(`${role}:${pid}`);
+          }
+        }
+        return alive;
+      };
+
+      /** Bounded: the run has already returned, so this is the host's remaining time. */
+      const quiescent = function* (ready: Ready, token: string): Operation<string[]> {
+        const deadline = Date.now() + 5_000;
+        let alive = yield* running(ready, token);
+        while (alive.length > 0 && Date.now() < deadline) {
+          yield* sleep(100);
+          alive = yield* running(ready, token);
+        }
+        return alive;
+      };
+
+      const ending = function* (name: string, hold: boolean): Operation<void> {
+        const ready = join(xmd.directory, `${name}-ready.json`);
+        yield* writeTextFile(
+          join(xmd.directory, `${name}.md`),
+          [
+            `<Dir path=${JSON.stringify(checkout)}>`,
+            '<AgentProvider name="diagnostic-acpx" defaultAgent="codex">',
+            `<Session name="quiescence-${name}"><Prompt text="${name} question" timeout="6s" /></Session>`,
+            "</AgentProvider>",
+            "</Dir>",
+            "",
+          ].join("\n"),
+        );
+        const token = yield* named(name);
+        const outcome = yield* xmd.run(
+          ["run", `${name}.md`, "--allow-absolute", "--deny-all", "--raw"],
+          {
+            PATH: tools,
+            CODEX_PATH: codex,
+            FAKE_CODEX_TOOL_CHILD: JSON.stringify({ ready, command: [token, "60"] }),
+            ...(hold ? { FAKE_CODEX_INTERRUPT: "1" } : {}),
+          },
+        );
+        // A completed turn ends the document, and a held one is cancelled by the
+        // Prompt's own timeout; either way the run returns rather than waiting on
+        // a pipe the tool is holding.
+        expect([name, outcome.code]).toEqual([name, hold ? 1 : 0]);
+
+        // Every process the backend named, recorded as it started its tool.
+        const marker = JSON.parse(yield* readTextFile(ready)) as Ready;
+        started.push(marker.tool, marker.backend, marker.worker);
+        expect([name, marker.tool > 0, marker.backend > 0, marker.worker > 0]).toEqual([
+          name,
+          true,
+          true,
+          true,
+        ]);
+        expect([name, yield* quiescent(marker, token)]).toEqual([name, []]);
+      };
+
+      yield* ending("ends", false);
+      yield* ending("cancelled", true);
+
+      // The control the two rows above need: the same tool shape, started by this
+      // suite instead of by a diagnosis, is seen by the very check that reported
+      // nothing left behind. Without it those rows would pass on a check that
+      // cannot see anything at all.
+      const control = yield* named("control");
+      const alive = spawnChild(control, ["60"], { stdio: "ignore" });
+      started.push(alive.pid ?? 0);
+      expect(yield* running({ tool: alive.pid ?? 0, backend: 0, worker: 0 }, control)).toEqual([
+        `tool:${alive.pid}`,
+      ]);
+      alive.kill("SIGKILL");
+    },
+  );
 
   const itInTerminal = WINDOWS ? it.skip : it;
 

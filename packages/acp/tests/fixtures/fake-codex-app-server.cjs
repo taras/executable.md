@@ -48,6 +48,47 @@ const WRITERS = process.env.FAKE_CODEX_WRITERS;
  */
 const WRITE_PROBE = process.env.FAKE_CODEX_WRITE_PROBE;
 
+/**
+ * A tool this backend starts and does not wait for, when
+ * `FAKE_CODEX_TOOL_CHILD` asks for one.
+ *
+ * It inherits the pipes this process was given on purpose. A backend's tool
+ * ordinarily does, and that is the case an exit status cannot answer: the tool
+ * holds the write end of the output its parent's parent is reading, so anything
+ * that finishes by observing its own child's exit has observed nothing about the
+ * process still holding that child's output open.
+ *
+ * The caller states the whole command, so it can give the tool a name only this
+ * run uses and recognize it later by what it is rather than only by its id.
+ * Nothing in here can make that observation: a diagnosis's sandbox refuses to
+ * execute `ps`, which is setuid.
+ *
+ * The readiness marker is published by rename, so a reader never sees half of
+ * it. `process.ppid` is the worker that started this App Server; on macOS the
+ * sandbox wrapper execs that worker in place, so the one id is both.
+ */
+const TOOL_CHILD = process.env.FAKE_CODEX_TOOL_CHILD;
+let toolChildStarted = false;
+
+function toolChild() {
+  if (!TOOL_CHILD || toolChildStarted) {
+    return;
+  }
+  toolChildStarted = true;
+  const { ready, command } = JSON.parse(TOOL_CHILD);
+  const child = require("node:child_process").spawn(
+    String(command[0]),
+    command.slice(1).map(String),
+    { stdio: ["ignore", "inherit", "inherit"] },
+  );
+  child.unref();
+  fs.writeFileSync(
+    `${ready}.partial`,
+    JSON.stringify({ tool: child.pid, backend: process.pid, worker: process.ppid }) + "\n",
+  );
+  fs.renameSync(`${ready}.partial`, ready);
+}
+
 function writeProbe() {
   if (!WRITE_PROBE) {
     return;
@@ -563,6 +604,7 @@ function handle(message) {
         params: { threadId, turn: { id: turnId, status: "inProgress" } },
       });
       reply(message.id, { turn: { id: turnId, items: [], status: "inProgress", error: null } });
+      toolChild();
       compactions(threadId, turnId);
       if (ACTIVITY) {
         const notify = (method, item) =>
@@ -821,6 +863,7 @@ function writerTable(message) {
       const turnId = `turn:${threadId}:${ordinal}`;
       retaining ||= fs.existsSync(join(WRITERS, "retain", String(ordinal)));
       event({ event: "turn/accepted", thread: threadId, turn: turnId });
+      toolChild();
       writeProbe();
       send({
         jsonrpc: "2.0",
