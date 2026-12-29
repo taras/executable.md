@@ -7,10 +7,10 @@ Approved through issue [#891](https://github.com/taras/executable.md/issues/891)
 ## Context
 
 A Codex desktop update replaced `codex-cli 0.167.1` with `0.169.1`, and XMD
-refused the next prompt of an ordinary workflow role Session: the conversation
-had been created by the old version and could not be confirmed under the new
-one. Native launch, client-native attachment and incomplete replay imposed the
-same exact-build binding, and advertisement rested on the specific releases an
+refused the next prompt of an ordinary Session: the conversation had been
+created by the old version and could not be confirmed under the new one. Native
+launch, client-native attachment and incomplete replay imposed the same
+exact-build binding, and advertisement rested on the specific releases an
 integration proof had run against. Only a held Codex conversation could
 continue after an upgrade, through a narrower exception.
 

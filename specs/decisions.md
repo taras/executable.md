@@ -37,7 +37,6 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Browser client bundling with Bun | [DEC-037](#dec-037-bun-builds-the-browser-client-with-a-build-local-tree-shaking-annotation) (superseded by [DEC-040](#dec-040-remove-webform-and-json-form-generation-retain-caller-supplied-browser-pages-in-executablemdweb), which removes the browser client bundle). |
 | Separate Bun checkout preparation and offline builds | [DEC-039](#dec-039-separate-bun-checkouts-prepare-fresh-verify-transfers-and-build-xmd-offline); [the release process specification](release-process-spec.md#preparing-a-separate-bun-checkout-and-building-offline) owns current behavior. |
 | Narrowing `@executablemd/web` to caller-supplied browser pages | [DEC-040](#dec-040-remove-webform-and-json-form-generation-retain-caller-supplied-browser-pages-in-executablemdweb); [the web page specification](web-form-spec.md) owns current behavior. |
-| Retiring the Workflow Plugin and the adversarial example | [DEC-042](#dec-042-retire-the-workflow-plugin-and-the-adversarial-implementation-example) supersedes [DEC-041](#dec-041-workflow-tests-run-only-when-named-during-the-freeze); [the testing specification](testing-spec.md#one-corpus) owns the corpus that remains. |
 | Directories a `<Glob>` search reads | [Decision record 007](decisions/007-glob-prefix-pruning.md); [the language specification](executable-mdx-spec.md#which-directories-are-read) owns current behavior. |
 
 ---
@@ -1165,12 +1164,7 @@ Plugin installs through the contract every other Plugin uses.
 ### Consequences
 
 The compiled binary loads such a directory from a checkout without carrying any
-of its dependencies. An experimental command and its environment switch left XMD
-for a Plugin selected this way, with no compatibility promise for what they
-wrote. That Plugin and its own decision log were retired by
-[DEC-042](#dec-042-retire-the-workflow-plugin-and-the-adversarial-implementation-example);
-the `v0.16.0` tag and the published `@executablemd/workflow@0.16.0` still carry
-both.
+of its dependencies.
 
 ## DEC-027: Git names that operators and records hold do not change
 
@@ -1847,104 +1841,3 @@ wait package exporting `usePageServer()`, `livePage()`, `FormOpener`,
 - Callers that want a browser interaction supply their own HTML, declared
   same-origin assets, and optional synchronous `validate(value)` hook to
   `usePageServer()` or `livePage()`.
-
-## DEC-041: Workflow tests run only when named during the freeze
-
-**Status:** Superseded by
-[DEC-042](#dec-042-retire-the-workflow-plugin-and-the-adversarial-implementation-example)
-
-**Date:** 2026-12-28
-
-### Context
-
-The Workflow test package is under a temporary freeze while its suites are
-reviewed. Runtime shard selection already uses `applicableTestFiles()`, but the
-local Deno command also invokes native discovery directly and forwards Deno's
-affected selectors. Those paths could still start frozen Workflow suites.
-
-### Decision
-
-Automatic corpus selection omits `packages/workflow/tests/` for every runtime,
-except `xmd-artifact.test.ts`, which remains an automatic portable suite. The
-local Deno command applies the manual-only rule to default and affected runs
-while preserving its existing native coverage outside the CI corpus. It keeps
-Deno's selector and options intact while constraining `--changed` and
-`--related` to discovered native files other than manual-only Workflow tests.
-Every native invocation ignores the Workflow test directory except the
-portable artifact test and any individually named manual-only test paths. Only
-pre-separator positional paths select those exceptions; names passed as test
-arguments do not.
-
-### Consequences
-
-- Default and affected test runs do not start frozen Workflow suite bodies.
-- The sealed XMD artifact test remains in each runtime's automatic corpus.
-- Operators can still request a frozen Workflow test by naming its path.
-- The selection boundary is tested through captured Deno launches, so the
-  regression evidence does not execute frozen suite bodies.
-
-## DEC-042: Retire the Workflow Plugin and the adversarial implementation example
-
-**Status:** Decided
-
-**Date:** 2026-12-29
-
-### Context
-
-[DEC-041](#dec-041-workflow-tests-run-only-when-named-during-the-freeze) froze
-`packages/workflow`'s suites while they were reviewed. Nothing in the tree read
-its run database or its sealed artifact format, and the one example that drove
-the Plugin's surrounding roles — `examples/adversarial-implementation` — carried
-the only callers of the `diagnostic-acpx` and `claude-workflow-role` providers.
-Keeping both meant carrying a vendored filesystem, a SQLite run store, a
-transactional workspace, a separate release member and a Markdown-suite corpus
-nobody ran automatically.
-
-### Decision
-
-Remove `packages/workflow` and `examples/adversarial-implementation`, with the
-machinery that existed only for them: the vendored Cloudflare DOFS tree and its
-verifier, the `diagnostic-acpx` and `claude-workflow-role` providers and the
-diagnostic process sandbox behind the first, the freeze-only test selection, and
-the directory-based Markdown-suite corpus. A Markdown suite is now a regular
-file at one of the registered paths alone ([testing
-specification](testing-spec.md#one-corpus)).
-
-What operators and saved records hold is unaffected.
-[DEC-027](#dec-027-git-names-that-operators-and-records-hold-do-not-change)
-still governs the `@executablemd/workflow/composition` component origin, the
-`executablemd.workflow.composition.*` Api names, `XMD_WORKFLOW_GITHUB_ISSUES`,
-`XMD_WORKFLOW_GITHUB_PULL_REQUESTS`, the `Executable.md workflow` Git identity
-and the `executablemd-workflow` User-Agent. The retaining-host Git seams of
-[DEC-028](#dec-028-a-retaining-host-can-create-a-linked-checkout-at-its-own-path)
-through [DEC-031](#dec-031-one-installer-gives-a-retaining-host-its-github-reads)
-stay published even though the only in-tree caller of
-`useRetainedGitHubReads()` was the Plugin.
-
-Existing tags and published versions are kept. Nothing is unpublished, and no
-Git ref is rewritten.
-
-### Alternatives
-
-- Unfreezing and reviewing the suites would have paid the review cost for a
-  surface with no consumer and no reader of its storage.
-- Keeping the example without the Plugin would have kept a Markdown corpus, two
-  providers and a process sandbox alive for documents nothing else runs.
-
-### Consequences
-
-- `@executablemd/workflow` leaves the workspace, the three lockfiles and the
-  generated `publish-packages.yml`. The npm job and the tag-time version loop
-  lose one member; `v0.16.0` and the published `0.16.0` remain the recovery
-  point.
-- `deno task vendor:verify` and `scripts/verify-cloudflare-dofs.ts` are gone,
-  and the npm builder copies no vendored-filesystem licence.
-- `local/no-sync-filesystem` keeps the `Deno` global and `node:fs`. Its branch
-  for the vendored filesystem's exports goes with the tree it named: no
-  specifier can match that path again.
-- Automatic corpus selection has no exceptions: the applicable corpus is
-  discovery minus each runtime's own manifest.
-- The smallest fixtures that proved surviving behavior were rehomed rather than
-  deleted — `<Ticket.Checkout>` to `packages/cli/tests/fixtures/checkout-components`,
-  the failure-capture component to `packages/acp/tests/fixtures`, and the passive
-  supervision documents to `packages/cli/tests/fixtures/supervision`.
