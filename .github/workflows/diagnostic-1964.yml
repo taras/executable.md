@@ -18,6 +18,7 @@ jobs:
           name: standalone-bun-inputs
           path: packages/*/generated
           if-no-files-found: error
+          overwrite: "true"
       - shell: bash
         run: bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu deno-2.9.5 markdown+tty "$RUNNER_TEMP/bun-markdown-tty"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -25,6 +26,7 @@ jobs:
           name: bun-markdown-tty
           path: ${{ runner.temp }}/bun-markdown-tty
           if-no-files-found: error
+          overwrite: "true"
 
   windows-proof:
     needs: [inputs]

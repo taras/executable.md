@@ -10,6 +10,12 @@ public static class XmdRestartManager {
     public System.Runtime.InteropServices.ComTypes.FILETIME StartTime;
   }
 
+  public static long StartEpochMs(UniqueProcess process) {
+    long ticks = ((long)(uint)process.StartTime.dwHighDateTime << 32) |
+      (uint)process.StartTime.dwLowDateTime;
+    return (ticks - 116444736000000000L) / 10000L;
+  }
+
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
   public struct ProcessInfo {
     public UniqueProcess Process;
@@ -52,7 +58,7 @@ try {
     $reboot = [uint32]0
     $code = [XmdRestartManager]::RmGetList($session, [ref]$needed, [ref]$count, $null, [ref]$reboot)
     if ($code -eq 0) {
-      Write-Output '{"outcome":"no-holder"}'
+      Write-Output '{"outcome":"no-holder-at-query-time"}'
     } elseif ($code -eq 234) {
       $processes = [XmdRestartManager+ProcessInfo[]]::new($needed)
       $count = $needed
@@ -60,10 +66,20 @@ try {
         $processes, [ref]$reboot)
       if ($code -ne 0) { throw "RmGetList=$code" }
       $owners = @($processes | Select-Object -First $count | ForEach-Object {
-        @{ pid = $_.Process.ProcessId; name = $_.AppName }
+        $startedMs = [XmdRestartManager]::StartEpochMs($_.Process)
+        $executable = $null
+        try {
+          $live = Get-Process -Id $_.Process.ProcessId -ErrorAction Stop
+          $liveStartedMs = [DateTimeOffset]::new($live.StartTime.ToUniversalTime()).ToUnixTimeMilliseconds()
+          if ($liveStartedMs -eq $startedMs) { $executable = $live.Path }
+        } catch {
+          # The holder may exit or deny process inspection before this observation.
+        }
+        @{ pid = $_.Process.ProcessId; startEpochMs = $startedMs; name = $_.AppName;
+          service = $_.ServiceName; executable = $executable }
       })
       if ($owners.Count -eq 0) {
-        Write-Output '{"outcome":"no-holder"}'
+        Write-Output '{"outcome":"no-holder-at-query-time"}'
       } else {
         @{ outcome = 'holders'; owners = $owners } | ConvertTo-Json -Compress -Depth 3
       }

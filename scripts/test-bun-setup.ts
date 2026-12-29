@@ -1750,10 +1750,14 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
               await rm(path, { force: true });
             } catch (error) {
               if (WINDOWS) {
-                console.error(`[f7:lock] removal failed for ${path}: ${why(error)}`);
+                const failedMs = Date.now();
+                console.error(
+                  `[f7:lock] removal failed epochMs=${failedMs} for ${path}: ${why(error)}`,
+                );
                 for (const child of phaseFiveChildren) {
                   console.error(`[f7:lock] ${child}`);
                 }
+                const queryStartMs = Date.now();
                 try {
                   const query = await runSubprocess({
                     command: "pwsh",
@@ -1772,13 +1776,29 @@ export async function runExportedProof(options: ExportedProofOptions): Promise<v
                       ),
                       XMD_LOCK_QUERY_PATH: path,
                     },
-                    timeoutMs: 10_000,
+                    timeoutMs: 30_000,
                   });
                   console.error(
-                    `[f7:lock] Restart Manager ${query.timedOut ? "timed out" : query.status === 0 ? query.stdout.trim() : `query failed (exit=${String(query.status)}): ${query.stderr.trim() || query.stdout.trim()}`}`,
+                    `[f7:lock] Restart Manager queryStartEpochMs=${queryStartMs} queryEndEpochMs=${Date.now()} ${query.timedOut ? "timed out" : query.status === 0 ? query.stdout.trim() : `query failed (exit=${String(query.status)}): ${query.stderr.trim() || query.stdout.trim()}`}`,
                   );
                 } catch (queryError) {
-                  console.error(`[f7:lock] Restart Manager query failed: ${why(queryError)}`);
+                  console.error(
+                    `[f7:lock] Restart Manager queryStartEpochMs=${queryStartMs} queryEndEpochMs=${Date.now()} query failed: ${why(queryError)}`,
+                  );
+                }
+                try {
+                  await rm(path, { force: true });
+                  console.error(
+                    `[f7:lock] diagnostic second removal succeeded epochMs=${Date.now()}`,
+                  );
+                } catch (retryError) {
+                  const code =
+                    retryError instanceof Error && "code" in retryError
+                      ? String(retryError.code)
+                      : "unknown";
+                  console.error(
+                    `[f7:lock] diagnostic second removal failed epochMs=${Date.now()} code=${code}`,
+                  );
                 }
               }
               throw error;
