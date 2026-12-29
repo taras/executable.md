@@ -633,7 +633,6 @@ export function inspectInstalledBunLayout(
     "packages/cli/src/bun.ts",
     "packages/agent/api.ts",
     "packages/agent/host.ts",
-    "packages/workflow/plugin.ts",
     "packages/web/mod.ts",
   ]) {
     readRegularBytes(join(root, requiredFile), requiredFile);

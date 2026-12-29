@@ -23,8 +23,3 @@ Recorded problem-solver phases and the Sidekick coordinating them.
   Architect owns the implementation contract.
 - The Sidekick checks the receipt and decides the next action. Use the original
   conversation when a saved result calls for more evidence.
-
-## Read next
-
-Use the standalone phase to [diagnose a failure](../examples/adversarial-implementation/README.md#diagnose-a-failure)
-or [assess a design question](../examples/adversarial-implementation/README.md#assess-a-design-question).

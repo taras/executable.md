@@ -22,7 +22,7 @@
 import { parseRuntime, RUNTIMES } from "../runtime-test-exclusions.ts";
 import type { Runtime } from "../runtime-test-exclusions.ts";
 import { DOCUMENT_SUITES } from "./markdown-suites.ts";
-import { BENCH_JOURNEYS, isMarkdownSuite, MARKDOWN_SUITES } from "./test-files.ts";
+import { BENCH_JOURNEYS, isMarkdownSuite } from "./test-files.ts";
 
 /** Where the measurement came from, so a stale weight is visible rather than plausible. */
 export interface WeightSource {
@@ -74,20 +74,11 @@ const RUN_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+$/;
 
 /**
  * The shapes discovery produces: a repository-relative POSIX path under some
- * member's `tests/`, or an immediate Markdown suite of the adversarial example.
- * Anything else in a weights file is a path this repository
- * never measured, and treating it as one would silently widen what a partition
- * can name.
+ * member's `tests/`, or one of the registered Markdown documents. Anything else
+ * in a weights file is a path this repository never measured, and treating it
+ * as one would silently widen what a partition can name.
  */
 const TYPESCRIPT_PATH = /^[\w.-]+(?:\/[\w.-]+)*\/tests\/(?:[\w.-]+\/)*[\w.-]+\.test\.ts$/;
-
-function isDiscoveredMarkdownPath(path: string): boolean {
-  if (!path.startsWith(MARKDOWN_SUITES)) {
-    return false;
-  }
-  const name = path.slice(MARKDOWN_SUITES.length);
-  return !name.includes("/") && !name.includes("\0") && isMarkdownSuite(name);
-}
 
 function record(value: unknown, label: string): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -121,14 +112,7 @@ function hasDotSegment(path: string): boolean {
 }
 
 function discoveredPath(value: string, label: string): string {
-  if (
-    !(
-      TYPESCRIPT_PATH.test(value) ||
-      isDiscoveredMarkdownPath(value) ||
-      DOCUMENT_SUITES.has(value)
-    ) ||
-    hasDotSegment(value)
-  ) {
+  if (!(TYPESCRIPT_PATH.test(value) || DOCUMENT_SUITES.has(value)) || hasDotSegment(value)) {
     throw new TestWeightsError(`${label} is not a repository-relative test path`);
   }
   return value;

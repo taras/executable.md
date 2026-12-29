@@ -49,7 +49,6 @@
     "packages/test-support/**/*.ts",
     "packages/testing/**/*.ts",
     "packages/web/**/*.ts",
-    "packages/workflow/**/*.ts",
     "scripts/runtime-tests.ts",
     "scripts/runtime-test-exclusions.ts",
     "scripts/tests/claude-snapshot-module.test.ts",
@@ -73,10 +72,6 @@
   ],
   "exclude": [
     "packages/durable-streams/demo/**",
-    // This proof creates and imports a physical package copy through Deno's
-    // temporary-directory and module-loader APIs; the runtime exclusions keep
-    // the same file out of the Node and Bun execution suites.
-    "packages/workflow/tests/workspace-effect-loaded-copy.test.ts",
     // The Deno agent-session coordinator's proof and the child it spawns reach
     // for `Deno` directly — the advisory lock and the killed owner are Deno's.
     // The runtime exclusions keep the same test out of the Node and Bun

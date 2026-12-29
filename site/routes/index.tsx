@@ -274,25 +274,13 @@ function Descent() {
 
 /** A numbered durability step. */
 function Step(
-  { n, title, experimental, children }: {
-    n: string;
-    title: string;
-    experimental?: boolean;
-    children: ComponentChildren;
-  },
+  { n, title, children }: { n: string; title: string; children: ComponentChildren },
 ) {
   return (
     <div style={STACK}>
       <div style="display:flex;align-items:baseline;gap:0.75rem;">
         <span style={STEP_NUMBER}>{n}</span>
         <h3 style={H3}>{title}</h3>
-        {experimental
-          ? (
-            <span class="pill" style="color:var(--code-expr);">
-              Experimental
-            </span>
-          )
-          : null}
       </div>
       {children}
     </div>
@@ -665,12 +653,12 @@ export default define.page(function Home({ url }) {
         <section id="durability" class="section" style="gap:1.5rem;">
           <div style="width:100%;max-width:720px;display:flex;flex-direction:column;gap:1.5rem;">
             <div class="section-head" style="width:100%;">
-              <h2>The run can outlive the process.</h2>
+              <h2>A run leaves a record of what it did.</h2>
             </div>
             <p style={P_MD}>
               A retry must not repeat an external side effect, and a process can
-              stop while work remains. So the run keeps a record of what already
-              happened.
+              stop while work remains. So a run writes down every effect it
+              reached and how each one settled.
             </p>
 
             <div style="display:flex;flex-direction:column;gap:1rem;">
@@ -687,49 +675,14 @@ export default define.page(function Home({ url }) {
 
               <Descent />
 
-              <Step n="02" title="Keep a run's history." experimental>
-                <Terminal
-                  lines={[[
-                    " xmd --plugin=@executablemd/workflow run review.md",
-                  ]]}
-                />
-                <p style={P_MEASURED}>
-                  The <Term>@executablemd/workflow</Term>{" "}
-                  package is a Plugin that supplies a run store. A stored run
-                  keeps its own journal and effect records, separate from{" "}
-                  <Term>--journal</Term>.
-                </p>
-              </Step>
-
-              <Descent />
-
-              <Step n="03" title="Replay starts at the first gap." experimental>
+              <Step n="02" title="Read where it stopped.">
                 <div style="display:flex;flex-direction:column;gap:0.6875rem;min-width:0;">
-                  <Chain
-                    boxed
-                    steps={[
-                      "journal",
-                      "durable effect",
-                      "replay",
-                      "recover",
-                      "repair",
-                    ]}
-                  />
+                  <Chain boxed steps={["journal", "durable effect", "failure"]} />
                 </div>
                 <p style={P_MEASURED}>
-                  Resume reuses the effects the history records as completed and
-                  stops at the first unresolved boundary, instead of repeating
-                  an external effect.
-                </p>
-              </Step>
-
-              <Descent />
-
-              <Step n="04" title="Repair a failed run.">
-                <p style={P_MEASURED}>
-                  If CI fails after some effects finish, those completions stay
-                  recorded. Fix the cause and resume; only the unresolved part
-                  needs attention.
+                  The trace names the effect that failed and the ones that
+                  finished before it, so a repair starts from what the run
+                  actually did rather than from the whole document.
                 </p>
               </Step>
             </div>

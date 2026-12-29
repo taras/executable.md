@@ -123,7 +123,7 @@ const IDENTITY: RunIdentity = {
 const ALPHA = "packages/alpha/tests/one.test.ts";
 const BETA = "packages/beta/tests/two.test.ts";
 const GAMMA = "packages/gamma/tests/three.test.ts";
-const SUITE = "examples/adversarial-implementation/tests/Two Words.test.md";
+const SUITE = "packages/cli/tests/document-suites/props/Props.test.md";
 
 /**
  * A two-member workspace with two Bench journeys, so measurement walks a real
@@ -240,7 +240,7 @@ describe("the weights file", () => {
     expect(parseTestWeights(JSON.stringify(VALID)).source).toEqual(SOURCE);
   });
 
-  it("accepts an adversarial Markdown suite's weight beside the TypeScript files", function* () {
+  it("accepts a registered Markdown suite's weight beside the TypeScript files", function* () {
     const mixed = weighed({ "packages/core/tests/a.test.ts": 1, [SUITE]: 2 });
     expect(parseTestWeights(JSON.stringify(mixed)).runtimes.deno).toEqual({
       "packages/core/tests/a.test.ts": 1,
@@ -294,7 +294,7 @@ describe("the weights file", () => {
       ["a Windows path", weighed({ "C:\\packages\\tests\\a.test.ts": 1 })],
       [
         "a nested Markdown document",
-        weighed({ "examples/adversarial-implementation/tests/fixtures/a.test.md": 1 }),
+        weighed({ "packages/cli/tests/document-suites/props/nested/Props.test.md": 1 }),
       ],
       ["a Markdown suite elsewhere", weighed({ "packages/core/tests/a.test.md": 1 })],
       [
@@ -303,7 +303,7 @@ describe("the weights file", () => {
       ],
       [
         "a Markdown helper document",
-        weighed({ "examples/adversarial-implementation/tests/preparation-cases.md": 1 }),
+        weighed({ "packages/cli/tests/document-suites/props/hello.md": 1 }),
       ],
       ["a zero weight", weighed({ "packages/core/tests/a.test.ts": 0 })],
       ["a negative weight", weighed({ "packages/core/tests/a.test.ts": -1 })],
@@ -474,7 +474,7 @@ describe("measuring one runtime", () => {
 
       expect(runs.launches).toEqual(
         [ALPHA, BETA].map((file) => {
-          const launch = oneFileCommand(runtime, file, root, { compactReport: true });
+          const launch = oneFileCommand(runtime, file, { compactReport: true });
           return `${launch.command} ${launch.arguments.join(" ")}`;
         }),
       );
@@ -505,18 +505,18 @@ describe("measuring one runtime", () => {
         () => measureRuntime(runtime, root, SOURCE, measurementFile(root, runtime)),
       );
 
-      const alpha = oneFileCommand(runtime, ALPHA, root, { compactReport: true });
-      const suite = oneFileCommand(runtime, SUITE, root, { compactReport: true });
+      const alpha = oneFileCommand(runtime, ALPHA, { compactReport: true });
+      const suite = oneFileCommand(runtime, SUITE, { compactReport: true });
       expect(suite.arguments).toContain("--reporter=failures");
       expect(seen).toEqual([
+        { line: `${alpha.command} ${alpha.arguments.join(" ")}`, cwd: fileURLToPath(root) },
         {
           line: `${suite.command} ${suite.arguments.join(" ")}`,
           cwd: fileURLToPath(root),
           env: suite.env,
         },
-        { line: `${alpha.command} ${alpha.arguments.join(" ")}`, cwd: fileURLToPath(root) },
       ]);
-      expect(measurement.applicable).toEqual([SUITE, ALPHA]);
+      expect(measurement.applicable).toEqual([ALPHA, SUITE]);
       expect(measurement.status).toEqual("complete");
       expect(yield* recorded(root, runtime)).toEqual(measurement);
     }
@@ -525,7 +525,7 @@ describe("measuring one runtime", () => {
     const weights = yield* assembleMeasurements(root, root, IDENTITY);
     const parsed = parseTestWeights(formatTestWeights(weights));
     for (const runtime of RUNTIMES) {
-      expect(Object.keys(parsed.runtimes[runtime])).toEqual([SUITE, ALPHA]);
+      expect(Object.keys(parsed.runtimes[runtime])).toEqual([ALPHA, SUITE]);
     }
   });
 
@@ -726,7 +726,7 @@ describe("the runtime measurement record", () => {
       ["a path outside tests/", { ...valid, applicable: ["packages/core/src/a.test.ts"] }],
       [
         "a nested Markdown document",
-        { ...valid, applicable: ["examples/adversarial-implementation/tests/x/a.test.md"] },
+        { ...valid, applicable: ["packages/cli/tests/document-suites/props/x/Props.test.md"] },
       ],
       ["a zero millisecond", { ...valid, measured: [{ file: ALPHA, ms: 0 }] }],
       ["an extra measured field", { ...valid, measured: [{ file: ALPHA, ms: 1, runs: 2 }] }],

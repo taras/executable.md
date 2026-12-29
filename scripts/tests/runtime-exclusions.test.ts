@@ -7,23 +7,11 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { exists } from "@effectionx/fs";
-import { shellQuote } from "@executablemd/test-support/launch";
-import process from "node:process";
 import { fileURLToPath } from "node:url";
-import {
-  applicableTestFiles,
-  isManualOnlyTestFile,
-  listTestFiles,
-  relativeWithin,
-} from "../lib/test-files.ts";
+import { applicableTestFiles, listTestFiles, relativeWithin } from "../lib/test-files.ts";
 import { exclusions, parseRuntime, RUNTIMES } from "../runtime-test-exclusions.ts";
 import type { Runtime } from "../runtime-test-exclusions.ts";
-import {
-  exitCode,
-  MARKDOWN_DEADLINES,
-  namedTestFiles,
-  oneFileCommand,
-} from "../lib/runtime-tests.ts";
+import { exitCode, namedTestFiles, oneFileCommand } from "../lib/runtime-tests.ts";
 
 const ROOT = new URL("../../", import.meta.url);
 
@@ -142,120 +130,39 @@ describe("runtime exclusions", () => {
 });
 
 describe("the applicable corpus", () => {
-  for (const runtime of RUNTIMES) {
-    it(`includes the sealed XMD artifact suite exactly once under ${runtime}`, function* () {
-      const artifact = "packages/workflow/tests/xmd-artifact.test.ts";
-      const files = yield* applicableTestFiles(runtime, ROOT);
-      expect(files.filter((file) => file === artifact)).toEqual([artifact]);
-    });
-  }
-
-  it("omits manual-only Workflow suites from automatic runs and keeps unrelated suites", function* () {
+  it("is discovery minus each runtime's own manifest, and nothing else", function* () {
     const discovered = yield* listTestFiles(ROOT);
-    const manualOnly = discovered.filter(isManualOnlyTestFile);
-    expect(manualOnly.length).toBeGreaterThan(0);
-    expect(manualOnly).not.toContain("packages/workflow/tests/xmd-artifact.test.ts");
+    expect(discovered.length).toBeGreaterThan(0);
 
     for (const runtime of RUNTIMES) {
       const excluded = new Set(exclusions[runtime].map((entry) => entry.path));
       const applicable = yield* applicableTestFiles(runtime, ROOT);
 
-      expect(applicable).toEqual(
-        discovered.filter((file) => !excluded.has(file) && !isManualOnlyTestFile(file)),
-      );
-      expect(manualOnly.filter((file) => applicable.includes(file))).toEqual([]);
+      expect(applicable).toEqual(discovered.filter((file) => !excluded.has(file)));
       expect(applicable).toContain("packages/core/tests/all.test.ts");
       expect(applicable).toEqual([...applicable].sort());
       expect(applicable.filter((file) => excluded.has(file))).toEqual([]);
     }
   });
 
-  it("keeps named Workflow selection available when the runtime permits it", function* () {
-    const workflow = "packages/workflow/tests/workflow-definition.test.ts";
-    expect(yield* namedTestFiles("deno", [workflow], ROOT)).toEqual([workflow]);
-  });
-
-  it("derives Deno's CI corpus from discovery and its own manifest", function* () {
-    const excluded = new Set(exclusions.deno.map((entry) => entry.path));
-    expect(yield* applicableTestFiles("deno", ROOT)).toEqual(
-      (yield* listTestFiles(ROOT)).filter(
-        (file) => !excluded.has(file) && !isManualOnlyTestFile(file),
-      ),
-    );
-  });
-
   /**
-   * Every runtime derives from one discovered set, so a file can only be missing
-   * from a runtime by being named in that runtime's manifest.
+   * Every runtime derives from one discovered set, so a file can only be
+   * missing from a runtime by being named in that runtime's manifest.
    */
-  it("runs each adversarial TypeScript-only test under every runtime", function* () {
-    const wrappers = [
-      "adversarial-diagnosis",
-      "adversarial-production-role",
-      "adversarial-session-continuity",
-    ].map((name) => `packages/cli/tests/${name}.test.ts`);
-    expect(
-      (yield* listTestFiles(ROOT)).filter((file) =>
-        file.startsWith("packages/cli/tests/adversarial-"),
-      ),
-    ).toEqual(wrappers);
-    for (const runtime of RUNTIMES) {
-      const applicable = yield* applicableTestFiles(runtime, ROOT);
-      expect(wrappers.filter((file) => !applicable.includes(file))).toEqual([]);
-    }
-  });
-
-  it("runs each adversarial Markdown suite under every runtime", function* () {
-    const suites = [
-      "ArtifactReturn",
-      "ArtifactReturnRecovery",
-      "DecisionResolution",
-      "Delivery",
-      "DeliveryProgressCompletion",
-      "DeliveryPublication",
-      "DeliverySummaryRepair",
-      "Friction",
-      "Implementation",
-      "LaunchPolicy",
-      "LaunchPolicyHold",
-      "Preparation",
-      "ProductionRole",
-      "ProductionRoleInstructions",
-      "ProductionRoleResponse",
-      "ProductionRoleSonnet",
-      "Submission",
-      "Workflow",
-      "WorkflowFoundation",
-      "WorkflowRepair",
-      "WorkflowResponse",
-    ].map((name) => `examples/adversarial-implementation/tests/${name}.test.md`);
-    expect(
-      (yield* listTestFiles(ROOT)).filter(
-        (file) => file.startsWith("examples/") && file.endsWith(".md"),
-      ),
-    ).toEqual(suites);
-    for (const runtime of RUNTIMES) {
-      const applicable = yield* applicableTestFiles(runtime, ROOT);
-      expect(suites.filter((file) => !applicable.includes(file))).toEqual([]);
-    }
-  });
-
-  it("drops runtime exclusions and manual-only Workflow suites", function* () {
+  it("drops exactly the runtime exclusions", function* () {
     const discovered = yield* listTestFiles(ROOT);
 
     for (const runtime of RUNTIMES) {
       const applicable = new Set(yield* applicableTestFiles(runtime, ROOT));
       const dropped = discovered.filter((file) => !applicable.has(file));
 
-      expect(dropped).toEqual(
-        [
-          ...new Set([
-            ...exclusions[runtime].map((entry) => entry.path),
-            ...discovered.filter(isManualOnlyTestFile),
-          ]),
-        ].sort(),
-      );
+      expect(dropped).toEqual([...new Set(exclusions[runtime].map((entry) => entry.path))].sort());
     }
+  });
+
+  it("resolves a named test file this runtime runs", function* () {
+    const named = "packages/core/tests/all.test.ts";
+    expect(yield* namedTestFiles("deno", [named], ROOT)).toEqual([named]);
   });
 });
 
@@ -279,21 +186,11 @@ describe("the one-file runner commands", () => {
       command: "bun",
       arguments: ["test", "--timeout=300000", "packages/core/tests/a.test.ts"],
     });
-    expect(
-      oneFileCommand("bun", "packages/cli/tests/adversarial-session-continuity.test.ts"),
-    ).toEqual({
-      command: "bun",
-      arguments: [
-        "test",
-        "--timeout=300000",
-        "packages/cli/tests/adversarial-session-continuity.test.ts",
-      ],
-    });
   });
 });
 
 describe("the one-file Markdown commands", () => {
-  const SUITE = "examples/adversarial-implementation/tests/Implementation.test.md";
+  const SUITE = "packages/cli/tests/document-suites/inline/Inline.test.md";
   const at = (path: string) => fileURLToPath(new URL(path, ROOT));
   const deno = [
     "run",
@@ -304,22 +201,13 @@ describe("the one-file Markdown commands", () => {
     "--frozen",
     at("packages/cli/src/deno.ts"),
   ];
-  const profile = [
-    "test",
-    SUITE,
-    "--plugin",
-    at("packages/cli/tests/fixtures/workflow-test-permissions.mjs"),
-    "--include",
-    at("examples/adversarial-implementation/tests/components"),
-    "--include",
-    at("examples/adversarial-implementation/components"),
-  ];
 
   it("runs a suite under the same runtime's xmd test entrypoint", function* () {
     const vector = (runtime: Runtime) => {
-      const { command, arguments: args } = oneFileCommand(runtime, SUITE, ROOT);
+      const { command, arguments: args } = oneFileCommand(runtime, SUITE);
       return { command, arguments: args };
     };
+    const profile = ["test", SUITE];
     expect(vector("deno")).toEqual({ command: "deno", arguments: [...deno, ...profile] });
     expect(vector("node")).toEqual({
       command: "tsx",
@@ -339,12 +227,11 @@ describe("the one-file Markdown commands", () => {
   it("uses CLI defaults and the neutral Deno worker plugin for registered documents", function* () {
     const plan = "packages/cli/tests/document-suites/plan/Plan.test.md";
     const native = "packages/test-agent/src/NativeSessionLaunch.test.md";
-    const inline = "packages/cli/tests/document-suites/inline/Inline.test.md";
     for (const runtime of RUNTIMES) {
-      const base = oneFileCommand(runtime, SUITE, ROOT);
+      const base = oneFileCommand(runtime, SUITE);
       const cli = base.arguments.slice(0, base.arguments.indexOf("test"));
       for (const worker of [plan, native]) {
-        const launched = oneFileCommand(runtime, worker, ROOT);
+        const launched = oneFileCommand(runtime, worker);
         expect(launched.arguments).toEqual([
           ...cli,
           "test",
@@ -353,17 +240,12 @@ describe("the one-file Markdown commands", () => {
             ? ["--plugin", at("packages/cli/tests/fixtures/prepared-test-worker.mjs")]
             : []),
         ]);
-        expect(
-          Object.keys(launched.env ?? {}).some((name) => name.startsWith("XMD_EXAMPLE_")),
-        ).toBe(false);
       }
-      expect(oneFileCommand(runtime, inline, ROOT).arguments).toEqual([...cli, "test", inline]);
+      expect(oneFileCommand(runtime, SUITE).arguments).toEqual([...cli, "test", SUITE]);
     }
   });
 
-  it("gives every runtime's suite the prepared Deno fixture commands and nothing else of this environment", function* () {
-    const fixture = (subcommand: string[]) =>
-      ["deno", ...deno, ...subcommand].map(shellQuote).join(" ");
+  it("gives every runtime's suite the prepared launch environment and nothing else", function* () {
     const allowed = new Set([
       "PATH",
       "DENO_DIR",
@@ -371,86 +253,17 @@ describe("the one-file Markdown commands", () => {
       "XDG_CACHE_HOME",
       "TMPDIR",
       "XMD_TEST_ARTIFACTS",
-      "XMD_EXAMPLE_COMMAND",
-      "XMD_EXAMPLE_TEST_COMMAND",
     ]);
     for (const runtime of RUNTIMES) {
-      const env = oneFileCommand(runtime, SUITE, ROOT).env ?? {};
-      expect(env.XMD_EXAMPLE_COMMAND).toEqual(fixture(["run", "--allow-absolute"]));
-      expect(env.XMD_EXAMPLE_TEST_COMMAND).toEqual(fixture(["test"]));
+      const env = oneFileCommand(runtime, SUITE).env ?? {};
       expect(Object.keys(env).filter((name) => !allowed.has(name))).toEqual([]);
     }
   });
 
-  it("gives the production-role suites their production components", function* () {
-    for (const name of [
-      "Preparation",
-      "ProductionRole",
-      "ProductionRoleInstructions",
-      "ProductionRoleResponse",
-      "ProductionRoleSonnet",
-      "Submission",
-    ]) {
-      const file = `examples/adversarial-implementation/tests/${name}.test.md`;
-      expect(oneFileCommand("bun", file, ROOT).arguments.slice(-4)).toEqual([
-        "--include",
-        at("examples/adversarial-implementation/tests/production-components"),
-        "--include",
-        at("examples/adversarial-implementation/components"),
-      ]);
-    }
-    const general = oneFileCommand("deno", SUITE, ROOT).env;
-    for (const name of ["Delivery", "DeliveryProgressCompletion", "DeliverySummaryRepair"]) {
-      const file = `examples/adversarial-implementation/tests/${name}.test.md`;
-      for (const runtime of RUNTIMES) {
-        const launched = oneFileCommand(runtime, file, ROOT);
-        expect(launched.arguments.slice(-6)).toEqual(profile.slice(-6));
-        expect(launched.env?.XMD_EXAMPLE_TEST_COMMAND).toEqual(general?.XMD_EXAMPLE_TEST_COMMAND);
-      }
-    }
-  });
-
-  it("passes the retained artifact evidence location to the artifact-return suites alone", function* () {
-    const previous = process.env.XMD_ARTIFACT_RETURN_EVIDENCE;
-    process.env.XMD_ARTIFACT_RETURN_EVIDENCE = "/retained/evidence";
-    try {
-      for (const name of ["ArtifactReturn", "ArtifactReturnRecovery"]) {
-        const file = `examples/adversarial-implementation/tests/${name}.test.md`;
-        expect(oneFileCommand("deno", file, ROOT).env?.XMD_ARTIFACT_RETURN_EVIDENCE).toEqual(
-          "/retained/evidence",
-        );
-      }
-      expect(oneFileCommand("deno", SUITE, ROOT).env?.XMD_ARTIFACT_RETURN_EVIDENCE).toBeUndefined();
-    } finally {
-      if (previous === undefined) {
-        delete process.env.XMD_ARTIFACT_RETURN_EVIDENCE;
-      } else {
-        process.env.XMD_ARTIFACT_RETURN_EVIDENCE = previous;
-      }
-    }
-    expect(
-      oneFileCommand(
-        "deno",
-        "examples/adversarial-implementation/tests/ArtifactReturn.test.md",
-        ROOT,
-      ).env?.XMD_ARTIFACT_RETURN_EVIDENCE,
-    ).toEqual(previous);
-  });
-
-  it("keeps unrelated whole-launch deadlines and leaves grouped families uncapped", function* () {
-    expect(MARKDOWN_DEADLINES).toEqual({
-      ArtifactReturn: 120_000,
-      ArtifactReturnRecovery: 120_000,
-      DecisionResolution: 300_000,
-      Delivery: 300_000,
-      DeliveryProgressCompletion: 120_000,
-      DeliverySummaryRepair: 120_000,
-      Friction: 180_000,
-      LaunchPolicy: 120_000,
-      LaunchPolicyHold: 120_000,
-      Preparation: 420_000,
-      Submission: 120_000,
-    });
+  it("refuses a Markdown path no document registration names", function* () {
+    expect(() =>
+      oneFileCommand("deno", "packages/cli/tests/document-suites/Absent.test.md"),
+    ).toThrow("is not a registered Markdown suite");
   });
 
   it("leaves a TypeScript file's environment to the runner", function* () {

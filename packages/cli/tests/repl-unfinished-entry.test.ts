@@ -188,11 +188,7 @@ function* fixture() {
   const view = yield* useReplLiveScreen();
   const task = yield* spawn(function* () {
     const profile = yield* assembleReplProfile(stack, plugins, {
-      includes: [
-        fileURLToPath(
-          new URL("../../../examples/adversarial-implementation/components", import.meta.url),
-        ),
-      ],
+      includes: [fileURLToPath(new URL("fixtures/checkout-components", import.meta.url))],
       sidekickAgent: MOUNTED_AGENT,
       observeChildRoot: (root) => children.push(root),
       acp: {

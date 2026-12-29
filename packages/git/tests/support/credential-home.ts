@@ -184,22 +184,3 @@ const WITHOUT_MACHINE_CONFIGURATION = {
   GIT_CONFIG_SYSTEM: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
 };
-
-/** An invoking environment that has no authentication of any kind. */
-export function* useHomeWithoutAuthentication(): Operation<InvokingHome> {
-  const home = yield* useTempDirectory("xmd-bare-home-");
-  yield* until(writeFile(join(home, ".gitconfig"), "[user]\n\tname = Nobody\n"));
-  return {
-    home,
-    ambient: {
-      ...(process.env.PATH === undefined ? {} : { PATH: process.env.PATH }),
-      HOME: home,
-      ...WITHOUT_MACHINE_CONFIGURATION,
-    },
-    // A home with no helper is a home nothing was ever asked.
-    // deno-lint-ignore require-yield
-    *operations(): Operation<string[]> {
-      return [];
-    },
-  };
-}

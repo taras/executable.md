@@ -110,7 +110,6 @@ const NOTICES = [
   "generated/tty/NOTICE.txt",
   "markdown-boundary-NOTICE.txt",
   "ghostty-vt-NOTICE.txt",
-  "vendor/cloudflare-computer-dofs/LICENSE",
 ];
 
 const ExportsSchema = z.union([z.string(), z.record(z.string(), z.string())]);

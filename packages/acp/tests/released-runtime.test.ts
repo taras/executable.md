@@ -61,9 +61,7 @@ import {
   SYNTHETIC_CREDENTIAL,
   world,
 } from "./released-peer.ts";
-import Capture, {
-  props as captureProps,
-} from "../../../examples/adversarial-implementation/components/Ticket/Capture.ts";
+import Capture, { props as captureProps } from "./fixtures/capture-component.ts";
 
 const OWNER = "packages/acp/tests/released-runtime.test.ts";
 
