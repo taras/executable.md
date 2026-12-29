@@ -534,13 +534,6 @@ module graphs, and the prepared generated modules (§11–§14). Every job that
 builds, packages, publishes, or releases the workspace runs it first; a release
 job adds target preparation on top, for the target it is compiling:
 
-CI and release preparation run `scripts/ci-prefetch.sh` in the same preparation
-step before invoking `deno task deps` or `deno task setup`. The script runs
-`deno task --frozen --eval true` and repeats it once if it fails. This is where
-Deno can first fetch npm packages, before a task's script starts. Both attempts
-print their output; a second failure stops the step. Subsequent preparation
-and checks run once. Contributor setup commands do not run the prefetch.
-
 - **`ci.yml`'s `test-deno` job**, before typechecking, workflow-generation
   checks, and running the Deno shards.
 - **`ci.yml`'s `test-node` job**, before `pnpm install` rather than after:
@@ -560,6 +553,14 @@ and checks run once. Contributor setup commands do not run the prefetch.
   `scripts/tests/publish-workflow-generator.test.ts` to run `deno task deps`
   before `deno publish`.
 - **`release.yml`**, before target preparation and `scripts/compile.ts`.
+
+CI and release preparation run `scripts/ci-prefetch.sh` in the same preparation
+step before invoking `deno task deps` or `deno task setup`. The script runs
+`deno task --frozen --eval true` and repeats it once after an ordinary failure.
+It does not repeat after signal termination. This is where Deno can first fetch
+npm packages, before a task's script starts. Both attempts print their output;
+a second failure stops the step. Subsequent preparation and checks run once.
+Contributor setup commands do not run the prefetch.
 
 `ci.yml`'s `smoke` job is where every compiled-binary property is proved,
 because each one depends on `deno compile` having kept something:

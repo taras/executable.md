@@ -2679,6 +2679,65 @@ describe("Main Health install-step coverage", () => {
 });
 
 describe("Deno CI preparation prefetch", () => {
+  it("keeps retry markers with failure output and stops on repeated or signal failure", function* () {
+    const script = yield* readTextFile(new URL("../ci-prefetch.sh", import.meta.url));
+    const step = "bash scripts/ci-prefetch.sh\ndeno task deps";
+    for (const [name, first, second, expected] of [
+      [
+        "recovered",
+        1,
+        0,
+        [
+          "task",
+          "--frozen",
+          "--eval",
+          "true",
+          "task",
+          "--frozen",
+          "--eval",
+          "true",
+          "task",
+          "deps",
+        ],
+      ],
+      [
+        "repeated",
+        1,
+        1,
+        ["task", "--frozen", "--eval", "true", "task", "--frozen", "--eval", "true"],
+      ],
+      ["signal", 130, 0, ["task", "--frozen", "--eval", "true"]],
+    ] as const) {
+      const directory = yield* useTempDirectory("ci-prefetch-");
+      yield* ensureDir(join(directory, "scripts"));
+      yield* writeTextFile(join(directory, "scripts", "ci-prefetch.sh"), script);
+      const count = join(directory, "count");
+      const deno = [
+        'printf \'%s\\0\' "$@" >> "$DENO_ARGS"',
+        'printf x >> "$COUNT_FILE"',
+        'case $(wc -c < "$COUNT_FILE" | tr -d "[:space:]") in',
+        `  1) echo 'first failure' >&2; exit ${first} ;;`,
+        `  2) exit ${second} ;;`,
+        "esac",
+      ].join("\n");
+      const { result, args } = yield* runStep(step, directory, { COUNT_FILE: count }, { deno });
+      expect({ name, args }).toEqual({ name, args: [...expected] });
+      expect(result.code === 0).toBe(name === "recovered");
+      expect(result.stderr).toContain("first failure\n");
+      expect(result.stderr.includes("Deno npm prefetch retry")).toBe(name !== "signal");
+      expect(result.stderr.includes("Deno npm prefetch complete")).toBe(name === "recovered");
+      if (name === "recovered") {
+        expect(result.stderr.indexOf("first failure")).toBeLessThan(
+          result.stderr.indexOf("Deno npm prefetch retry"),
+        );
+        expect(result.stderr.indexOf("Deno npm prefetch retry")).toBeLessThan(
+          result.stderr.indexOf("Deno npm prefetch complete"),
+        );
+      }
+      expect(result.stdout).not.toContain("Deno npm prefetch");
+    }
+  });
+
   it("runs in the owning preparation step before every setup or dependency task", function* () {
     for (const path of [
       ".github/workflows/ci.yml",
