@@ -366,15 +366,24 @@ describe("Tier CB — the launch a bridged provider answers to", () => {
       ...rest,
     ];
 
-    // Both forms a resolved launch arrives as, with and without the preset, and
-    // a quoted spelling of the same first argument.
-    for (const resolved of [
-      named(),
-      named("diagnostic"),
+    // Every string ACPX's own tokenizer turns into this launch: the plain one,
+    // the quoted and part-quoted spellings of the mode argument, an escaped
+    // hyphen inside it, and a program path carrying a space either way it can
+    // be written. A refusal reading a grammar of its own would miss all but the
+    // first two, and the launcher would start the worker anyway.
+    const spellings = [
       named().join(" "),
       named("diagnostic").join(" "),
       `/opt/xmd "__xmd-acp-bridge" codex ${identity} diagnostic`,
-    ]) {
+      `/opt/xmd '__xmd-acp-bridge' codex ${identity} diagnostic`,
+      `/opt/xmd __xmd-acp"-bridge" codex ${identity} diagnostic`,
+      `/opt/xmd __xmd-acp\\-bridge codex ${identity} diagnostic`,
+      `"/my dir/xmd" __xmd-acp-bridge codex ${identity} diagnostic`,
+      `/my\\ dir/xmd __xmd-acp-bridge codex ${identity} diagnostic`,
+    ];
+
+    // Both forms a resolved launch arrives as, with and without the preset.
+    for (const resolved of [named(), named("diagnostic"), ...spellings]) {
       const registry = overlaidAdapterRegistry(adapters, {
         resolve: () => resolved,
         list: () => ["authored"],
@@ -392,12 +401,18 @@ describe("Tier CB — the launch a bridged provider answers to", () => {
     }
 
     // An ordinary custom command is untouched, including one that merely
-    // mentions this program, and so is every agent this build carries.
+    // mentions this program, ones whose own quoting and escaping this now reads,
+    // and a wrapper that could start anything at all — this reads the launch it
+    // was handed and never a program that launch names. Every agent this build
+    // carries is untouched too.
     for (const resolved of [
       "my-agent --acp",
       ["my-agent", "--acp"],
       ["/opt/xmd", "run", "wrapper.md"],
       "__xmd-acp-bridge",
+      '"/my dir/agent" --acp',
+      "/my\\ dir/agent --acp",
+      `sh -c "/opt/xmd __xmd-acp-bridge codex ${identity} diagnostic"`,
     ]) {
       const registry = overlaidAdapterRegistry(adapters, {
         resolve: () => resolved,
@@ -411,10 +426,13 @@ describe("Tier CB — the launch a bridged provider answers to", () => {
     // saves still loads: the sandboxed archive coordinate names no such launch.
     const store = createAcpxSessionStore(join(root, "state"));
     const sandboxed = [...SANDBOX, "node", adapters.executablePath("codex")];
-    for (const [key, command, argv] of [
-      ["authored-command", named("diagnostic").join(" "), undefined],
+    const retained: readonly (readonly [string, string, readonly string[] | undefined])[] = [
+      ...spellings.map(
+        (command, index) => [`authored-command-${index}`, command, undefined] as const,
+      ),
       ["authored-argv", 'node "index.js"', named("diagnostic")],
-    ] as const) {
+    ];
+    for (const [key, command, argv] of retained) {
       yield* until(store.save({ ...diagnosticRecord(command, argv), acpxRecordId: key }));
       let refusal: string | undefined;
       try {

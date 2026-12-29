@@ -3383,3 +3383,9 @@ function createRuntimeStore(options) {
 	return createFileSessionStore(options);
 }
 export { ACPX_BACKEND_ID, AcpRuntimeError, AcpxRuntime, DEFAULT_AGENT_NAME, REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE, REQUESTED_MODEL_UNSUPPORTED_REASONS, RequestedModelUnsupportedError, SharedAcpRuntime, createAcpRuntime, createAgentRegistry, createFileSessionStore, createRuntimeStore, createSharedAcpRuntime, decodeAcpxRuntimeHandleState, encodeAcpxRuntimeHandleState, forkAgentSession, inspectAgentModels, isAcpRuntimeError, isRequestedModelUnsupportedError, listAgentSessions };
+// XMD launch tokenizer: the grammar this runtime splits a raw agent command
+// into argv with, re-exported so a host that must refuse one launch reads the
+// tokens the launcher will act on rather than a second grammar of its own.
+// Nothing upstream changes: the function is `agent-registry`'s own, and
+// `resolveAgentCommandParts` is still its only caller here.
+export { splitCommandLine } from "./agent-registry-a37d3da6.js";

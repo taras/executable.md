@@ -44,8 +44,9 @@ closure. The ordinary published dependency supports independent client probes.
 
 ## Retained changes
 
-Eight behavioral changes remain. #1709 tracks each with its counterpart and the
-condition for removing it; the sections below state the behavior.
+Nine changes to the generated closure remain. #1709 tracks each with its
+counterpart and the condition for removing it; the sections below state the
+behavior.
 
 | Seam | Counterpart or owner | Remove when |
 | --- | --- | --- |
@@ -57,6 +58,7 @@ condition for removing it; the sections below state the behavior.
 | `XMD bridged codex speed:` | #1834, downstream only | A release reads a worker's stated backend and adapter dialect instead of its reported name. |
 | `XMD bridged codex permissions:` | #1834, downstream only | A release presents and explains a Codex refusal from the stated dialect instead of the reported name. |
 | `XMD bridged claude recognition:` | #1834, downstream only | A release recognizes a worker answering for Claude as the Claude ACP route. |
+| `XMD launch tokenizer:` | #1834, downstream only | A release publishes the tokenizer its launcher splits a raw agent command with. |
 
 ## Materialization patch (#648)
 
@@ -312,6 +314,34 @@ the archive nor that shape is unaffected.
 Remove this seam when a published runtime recognizes a worker answering for
 Claude as the Claude ACP route, and passes the same bridged session regressions
 and offline vendor verification.
+
+## Launch tokenizer (#1834)
+
+`resolveAgentCommandParts` splits a raw agent command string with
+`splitCommandLine` — the shell grammar, with quotes anywhere in a token and
+backslash escapes — and spawns what that produces. The runtime entry publishes
+the registry, the runtime and the store, but not that function, so a host that
+has to decide something about a launch *before* the runtime acts on it has no
+way to read the launch as the launcher will.
+
+XMD has exactly one such decision: a resolved agent command or a retained record
+naming this executable's private worker mode is refused rather than started
+(`specs/acp-client-spec.md`, §Diagnostic profile). Deciding it from a second,
+hand-written split is deciding it from a grammar that can disagree with the one
+that spawns: a quoted or escaped character inside the mode argument, or a
+program path carrying a space, moves where that split finds the first argument
+and moves nothing about the process that would start.
+
+The `XMD launch tokenizer:` seam re-exports upstream's own `splitCommandLine`
+from the runtime entry and declares it. It is a re-export and nothing else: the
+function is unchanged, `resolveAgentCommandParts` is still its only caller in
+this closure, and no runtime behavior, record or wire message differs. The
+widened surface is the vendored entry's alone — `@executablemd/acp` names its
+exports one by one, so the package's public API is unchanged.
+
+Remove this seam when a published runtime entry exposes the tokenizer its
+launcher splits a raw agent command with, and passes offline vendor
+verification.
 
 ## Exact-model replay (#1177)
 

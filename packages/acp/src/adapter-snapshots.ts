@@ -33,7 +33,12 @@ import {
   hostCodexExecutable,
   useQuietProcessOutput,
 } from "@executablemd/runtime";
-import { agentCommandIdentity, createAgentRegistry, tagCarriedAgentArgv } from "./acpx-runtime.ts";
+import {
+  agentCommandIdentity,
+  createAgentRegistry,
+  splitCommandLine,
+  tagCarriedAgentArgv,
+} from "./acpx-runtime.ts";
 import type { AcpAgentRegistry, CarriedAgentLaunch } from "./acpx-runtime.ts";
 import type { AcpxProviderDependencies } from "./provider.ts";
 import { ensure, type Operation, scoped, sleep } from "effection";
@@ -391,20 +396,19 @@ export function isAdapterBridgeMode(argv: readonly string[]): boolean {
   return argv[0] === ADAPTER_BRIDGE_MODE;
 }
 
-/** One member of a command line as the program it starts would receive it. */
-function unquoted(member: string): string {
-  const quote = member.charAt(0);
-  return (quote === '"' || quote === "'") && member.endsWith(quote) && member.length > 1
-    ? member.slice(1, -1)
-    : member;
-}
-
 /**
  * Whether a resolved agent launch asks this program to be one of its workers.
  *
  * The same first argument {@link isAdapterBridgeMode} reads, found where a
  * resolved launch carries it: after the program, in an argument vector or in the
- * one string ACPX splits into one.
+ * one string the runtime splits into one. Both forms are read the way the
+ * runtime launches them — a vector's own members, and a string through
+ * {@link splitCommandLine}, the tokenizer `resolveAgentCommandParts` hands the
+ * spawn. A second grammar here would be a grammar that can drift from the one
+ * that acts: quoting a character of the mode argument, escaping one, or a
+ * program path carrying a space all change where a hand-rolled split finds the
+ * first argument, and change nothing about the worker that would start. A
+ * string the runtime cannot tokenize launches nothing, so it names nothing.
  *
  * XMD's own routing never *resolves* an agent this way. The registries here
  * build that launch themselves and hand it over as a pairing, so a launch
@@ -416,8 +420,14 @@ function unquoted(member: string): string {
  * does not look inside a program named by one.
  */
 export function namesAdapterBridgeMode(command: string | readonly string[]): boolean {
-  const argv = typeof command === "string" ? command.trim().split(/\s+/u).map(unquoted) : command;
-  return isAdapterBridgeMode(argv.slice(1));
+  if (typeof command !== "string") {
+    return isAdapterBridgeMode(command.slice(1));
+  }
+  try {
+    return isAdapterBridgeMode(splitCommandLine(command).args);
+  } catch {
+    return false;
+  }
 }
 
 /**

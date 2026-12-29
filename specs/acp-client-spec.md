@@ -844,8 +844,11 @@ host built has one. So the two seams where a launch could arrive already written
 refuse one that names this program's own worker: an agent whose resolved command
 names it is refused instead of started, in an argument vector or in the one
 string a command line splits into, and a retained session record naming it is
-refused when it is read, before a runtime can resume it. Neither refusal reaches
-an ordinary custom command, which keeps its own arguments and environment
+refused when it is read, before a runtime can resume it. Each form is read the
+way the runtime launches it: a vector's own members, and a string through the
+runtime's own tokenizer, so what the refusal sees is what the spawn would get
+however the launch was quoted or escaped. Neither refusal reaches an ordinary
+custom command, which keeps its own arguments and environment
 (§Adapter snapshots), and neither inspects a program such a command starts. A
 person who runs this executable's private worker mode themselves is running a
 program of their own choosing, outside anything this host routes, and that run
