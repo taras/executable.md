@@ -80,6 +80,19 @@ const EFFORT_CONFIG_ID = "effort";
 const EFFORT_DEFAULT = "default";
 
 /**
+ * The window a conversation is reported to occupy until the backend names one.
+ *
+ * The carried adapter's own `DEFAULT_CONTEXT_WINDOW`, and for the same reason:
+ * `used` without `size` is not a reading ACP has — the client refuses the whole
+ * notification as invalid params and the turn's report is lost with it. A CLI
+ * that never reports a window (no `modelUsage` on its result, and no context
+ * report to ask for on a conversation that was not reopened) still gets a
+ * truthful occupancy against the window the backend serves by default, and any
+ * window it does report replaces this one at once.
+ */
+const DEFAULT_CONTEXT_WINDOW = 200_000;
+
+/**
  * Commands the CLI answers locally, without dispatching a turn.
  *
  * The carried adapter's own set. A local-only command publishes no acceptance,
@@ -1895,7 +1908,7 @@ export function* runClaudeBridge(build: string): Operation<void> {
     update(session, {
       sessionUpdate: "usage_update",
       used: session.contextUsed,
-      ...(session.contextWindow > 0 ? { size: session.contextWindow } : {}),
+      size: session.contextWindow,
     });
   }
 
@@ -2371,7 +2384,7 @@ export function* runClaudeBridge(build: string): Operation<void> {
     update(session, {
       sessionUpdate: "usage_update",
       used: session.contextUsed,
-      ...(session.contextWindow > 0 ? { size: session.contextWindow } : {}),
+      size: session.contextWindow,
       ...(cost === undefined ? {} : { cost: { amount: cost, currency: "USD" } }),
     });
     turn.completed.resolve(frame);
@@ -2684,7 +2697,7 @@ export function* runClaudeBridge(build: string): Operation<void> {
           ? [...reported]
           : applyAvailableModels(reported, settings.availableModels, settings.modelOverrides);
       let model = offered[0]?.value ?? "default";
-      let contextWindow = 0;
+      let contextWindow = DEFAULT_CONTEXT_WINDOW;
       let contextUsed = 0;
       // The model priority the carried adapter resolves: the ambient pin, then a
       // person's own settings, then — for a conversation the CLI restored — the

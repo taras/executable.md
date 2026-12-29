@@ -315,6 +315,25 @@ describe("Tier CL — the models a conversation offers", () => {
 const FAKE_CLAUDE = fileURLToPath(
   new URL("./fixtures/fake-claude-stream-cli.cjs", import.meta.url),
 );
+
+/**
+ * The shared stand-in the carried adapter's own tiers drive, unchanged.
+ *
+ * The Windows ownership journey launches this one against the worker, so it is
+ * the only place a conversation runs where the CLI reports no context window at
+ * all — which is exactly where an update the client cannot read was produced.
+ */
+const SHARED_CLAUDE = fileURLToPath(new URL("./fixtures/fake-claude-cli.cjs", import.meta.url));
+
+/**
+ * The published ACP schema the client validates every notification against.
+ *
+ * Read from the installed SDK rather than restated here: what a `usage_update`
+ * must carry is the protocol's answer, not this suite's.
+ */
+const ACP_SCHEMA = fileURLToPath(
+  new URL("../node_modules/@agentclientprotocol/sdk/schema/v1/schema.json", import.meta.url),
+);
 const WORKER_ENTRY = fileURLToPath(new URL("./fixtures/claude-bridge-worker.ts", import.meta.url));
 
 /**
@@ -390,6 +409,8 @@ interface Worker {
   notify(method: string, params: unknown): void;
   /** Every request the worker asked this client, in arrival order. */
   readonly asked: Array<Record<string, unknown>>;
+  /** Every notification the worker sent this client, in arrival order. */
+  readonly notified: Array<Record<string, unknown>>;
 }
 
 /**
@@ -440,6 +461,7 @@ function useWorker(
     const started = child;
     const pending = new Map<number, ReturnType<typeof withResolvers<Record<string, unknown>>>>();
     const asked: Array<Record<string, unknown>> = [];
+    const notified: Array<Record<string, unknown>> = [];
     let next = 0;
     let buffer = "";
     const write = (message: Record<string, unknown>): void => {
@@ -459,6 +481,7 @@ function useWorker(
         const id = message["id"];
         if (typeof message["method"] === "string") {
           if (id === undefined) {
+            notified.push(message);
             continue;
           }
           asked.push(message);
@@ -485,6 +508,7 @@ function useWorker(
       started.stdout?.on("data", onData);
       yield* provide({
         asked,
+        notified,
         *request(method, params) {
           const id = next++;
           const answered = withResolvers<Record<string, unknown>>();
@@ -1290,6 +1314,66 @@ describe(
           (line) => line["direction"] === "control" && line["subtype"] === "interrupt",
         ).length,
       ).toBe(2);
+    });
+  },
+);
+
+describe(
+  "Tier CL — updates a client can actually read",
+  { sanitizeOps: false, sanitizeResources: false },
+  () => {
+    /**
+     * A turn whose CLI never says how large the context window is.
+     *
+     * The shared stand-in answers a fresh conversation with usage and no window
+     * — no `modelUsage` on the result, and no context report asked for on a
+     * conversation that was not reopened. The carried adapter reports a window
+     * regardless, because `used` without `size` is not a reading the protocol
+     * has: a client validating the notification refuses it as invalid params
+     * and the turn's own report is lost.
+     */
+    it("CL21: reports context usage the protocol can read when the CLI names no window", function* () {
+      const dir = yield* useTempDirectory("xmd-claude-window-");
+      const state = join(dir, "State Claude");
+      yield* ensureDir(state);
+      const worker = yield* useWorker([
+        `CLAUDE_CODE_EXECUTABLE=${SHARED_CLAUDE}`,
+        `FAKE_CLAUDE_LOG=${join(dir, "events.jsonl")}`,
+        // The stateful stand-in the Windows journey runs, which is what makes
+        // this a conversation with a model catalog and no window report.
+        `FAKE_CLAUDE_STATE_DIR=${state}`,
+        "FAKE_CLAUDE_REPLY=win-claude-answer",
+      ]);
+      yield* worker.request("initialize", CLIENT);
+      const opened = yield* worker.request("session/new", { cwd: dir, mcpServers: [] });
+      const answered = yield* worker.request("session/prompt", {
+        sessionId: String(opened["sessionId"]),
+        prompt: [{ type: "text", text: "turn one" }],
+      });
+      expect(answered["stopReason"]).toBe("end_turn");
+
+      const usage = worker.notified
+        .filter((one) => one["method"] === "session/update")
+        .map((one) => Object(Object(one["params"])["update"]) as Record<string, unknown>)
+        .filter((one) => one["sessionUpdate"] === "usage_update");
+      expect(usage.length).toBeGreaterThan(0);
+
+      // Every member the protocol requires of this update, as the installed
+      // schema states them — the client refuses the whole notification when one
+      // is missing, which is the stderr the Windows journey reported.
+      const schema = JSON.parse(yield* readTextFile(ACP_SCHEMA)) as Record<string, unknown>;
+      const required = Object(
+        Object(Object(schema["$defs"])["UsageUpdate"])["required"],
+      ) as string[];
+      expect(required).toEqual(expect.arrayContaining(["used", "size"]));
+      for (const one of usage) {
+        expect([one["sessionUpdate"], required.filter((name) => !(name in one))]).toEqual([
+          "usage_update",
+          [],
+        ]);
+        expect([typeof one["used"], typeof one["size"]]).toEqual(["number", "number"]);
+        expect(Number.isInteger(one["size"]) && Number(one["size"]) > 0).toBe(true);
+      }
     });
   },
 );
