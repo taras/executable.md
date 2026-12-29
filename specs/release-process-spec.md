@@ -562,10 +562,6 @@ npm packages, before a task's script starts. Both attempts print their output;
 a second failure stops the step. Subsequent preparation and checks run once.
 Contributor setup commands do not run the prefetch.
 
-The `filesystem-contract` CI matrix uses the same prefetch before its focused
-frozen Deno install. That install and its separate probe graph cache are not
-repeated.
-
 `ci.yml`'s `smoke` job is where every compiled-binary property is proved,
 because each one depends on `deno compile` having kept something:
 `scripts/smoke-foreground.ts` for a foreground command's live output and exit
