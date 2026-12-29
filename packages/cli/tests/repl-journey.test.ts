@@ -1677,6 +1677,36 @@ describe("REPL Round editor within one input burst", () => {
     expect(holding(opened, "abc")).toBe(true);
   });
 
+  it("offers Submit before the next keys in a paste and Tab burst", function* () {
+    const page = yield* useReplPage({ size });
+    yield* onNewRound(page);
+    yield* page.key("Enter");
+    yield* page.until("the Round editor focused", (one) => one.focuses("New round draft"));
+    yield* page.type(`${paste}\t\t\r`);
+    yield* entrySettles(page, 1, "ok");
+    expect(draftOpen(page.screen())).toBe(false);
+  });
+
+  it("removes Submit before the next keys when the draft becomes empty", function* () {
+    const page = yield* useReplPage({ size });
+    yield* onNewRound(page);
+    yield* page.key("Enter");
+    yield* page.until("the Round editor focused", (one) => one.focuses("New round draft"));
+    yield* page.type("ZQ");
+    yield* page.until("Submit offered", (one) => draftShows(one, "ZQ"));
+    yield* page.key("Backspace");
+    yield* page.until(
+      "the nonempty edit keeps editor focus",
+      (one) => draftShows(one, "Z") && !draftShows(one, "ZQ") && one.focuses("New round draft"),
+    );
+    yield* page.type("\x7f\t\t\r");
+    const after = yield* page.until("the emptied draft", (one) => !draftShows(one, "Z"));
+    expect(draftOpen(after)).toBe(true);
+    expect(draftShows(after, "Z")).toBe(false);
+    expect(after.focuses("Submit")).toBe(false);
+    expect(after.shows("(none retained)")).toBe(true);
+  });
+
   it("closes the editor, reopens it and takes the paste, all in one burst", function* () {
     const page = yield* useReplPage({ size });
     yield* onNewRound(page);
