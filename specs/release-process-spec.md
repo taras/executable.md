@@ -882,13 +882,17 @@ a worker relaunch, a reopened REPL session, and two Codex documents in one named
 session that the executable answers for itself against a compiled script of the
 host CLI, with nothing materialized under `~/.xmd/adapters`. Two further rows
 ask whether an invocation that owns subprocesses returns. An ordinary run comes
-back only once the child it owns and that child's own child have both ended,
-and what the grandchild wrote to the standard output it inherited is in what
-the command is reported to have produced. An interrupted run returns through
-its own interrupt status, with the whole process group it owned gone and its
-command stopped where it stood. Both read process groups and process state, so
-they run on POSIX; Windows owns a child through the addon below, which the row
-that gives up on a command covers there. No runtime is
+back once the command it owns has exited and the standard output that command
+handed on has ended with it. The boundary is those streams rather than the
+descendants holding them, so a descendant that closes them and keeps running
+leaves the run free to return. The row holds one open: the command's own child
+inherits that output, outlives the command and writes to it, and the line is
+inside the capture the document delimits around what the command settled with —
+not the copy the run forwards as each chunk arrives. An interrupted run returns
+through its own interrupt status, with the whole process group it owned gone and
+its command stopped where it stood. Both read process groups and process state,
+so they run on POSIX; Windows owns a child through the addon below, which the
+row that gives up on a command covers there. No runtime is
 on the executable's `PATH`, its package cache is empty and its registry is
 unreachable. Reading any document runs the WebAssembly boundary module (§13), and
 the REPL draws through the WebAssembly terminal engine (§12); neither has a
