@@ -144,7 +144,6 @@ import {
   documentControlled,
   DRAFT_WINDOW,
   DRAWER_WINDOW,
-  ASKING_WINDOW,
   wheelDestination,
   createChatPreparationStore,
   ROUND_EDITOR_BODY,
@@ -4614,21 +4613,6 @@ function* drive(
             state = Object.freeze({
               ...state,
               form: Object.freeze({ ...state.form, offset: drawer }),
-            });
-          }
-          const asking = admitted.windows.get(ASKING_WINDOW)?.from;
-          if (
-            asking !== undefined &&
-            state.asking !== undefined &&
-            state.restore?.kind === "reveal" &&
-            state.restore.key.startsWith("asking:")
-          ) {
-            state = Object.freeze({
-              ...state,
-              asking: Object.freeze({
-                ...state.asking,
-                form: Object.freeze({ ...state.asking.form, offset: asking }),
-              }),
             });
           }
         }
