@@ -3317,6 +3317,16 @@ function* drive(
       return ready.value.admission;
     }
 
+    function settleRoundFormOffset(admitted: ReplAdmission): void {
+      const drawer = admitted.windows.get(DRAWER_WINDOW)?.from;
+      if (drawer !== undefined && state.route.drawers.at(-1)?.kind === "live-elicit") {
+        state = Object.freeze({
+          ...state,
+          form: Object.freeze({ ...state.form, offset: drawer }),
+        });
+      }
+    }
+
     function* shortcutDestination(view: ReplView, region: string) {
       const from = view.state;
       const narrow = profileFor(view.size) === "narrow";
@@ -4596,7 +4606,7 @@ function* drive(
         (state.draftOpen === true) !== (before.draftOpen === true) ||
         (state.draftOpen === true && (state.draft.length === 0) !== (before.draft.length === 0)) ||
         state.documentLeft !== before.documentLeft ||
-        movesWithinQuestion(before, state)
+        (movesWithinQuestion(before, state) && event.kind !== "pointer")
       ) {
         // Before this call returns, so the next event of the burst is dispatched
         // against the controls that are now offered rather than the ones that
@@ -4608,13 +4618,7 @@ function* drive(
         // behind it must not land in the field it left.
         const admitted = yield* remount();
         if (movesWithinQuestion(before, state)) {
-          const drawer = admitted.windows.get(DRAWER_WINDOW)?.from;
-          if (drawer !== undefined && state.route.drawers.at(-1)?.kind === "live-elicit") {
-            state = Object.freeze({
-              ...state,
-              form: Object.freeze({ ...state.form, offset: drawer }),
-            });
-          }
+          settleRoundFormOffset(admitted);
         }
         claimed = false;
         if (tabs.length > 0 || movesWithinQuestion(before, state) || claimsFocus(before, state)) {
@@ -5481,7 +5485,7 @@ function* drive(
             // keys behind it in the same burst, and every check below of what
             // holds focus, are the control the click entered.
             claimed = false;
-            yield* remount();
+            settleRoundFormOffset(yield* remount());
             focused = keyOfFocus(tree);
           }
           if (
