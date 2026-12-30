@@ -15,6 +15,7 @@ import {
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { when } from "@effectionx/converge";
+import { timebox } from "@effectionx/timebox";
 import { Stdio } from "@effectionx/process";
 import { exists, readTextFile } from "@effectionx/fs";
 import { describe, it } from "@executablemd/test-support/bdd";
@@ -25,7 +26,7 @@ import type { Operation, Result } from "effection";
 import { API } from "@executablemd/runtime";
 import { useTodoDirectory } from "../src/node-todo-watch.ts";
 import { readPackagedDocument, SIDEKICK_LOOP_DOCUMENT } from "../src/packaged-document.ts";
-import { ReplHost } from "../src/repl/host.ts";
+import { RecordWrite, ReplHost } from "../src/repl/host.ts";
 import {
   createSidekickAdmission,
   SidekickOrigin,
@@ -85,6 +86,36 @@ function slowWrites(text: string, failure?: Error) {
       });
     },
   };
+}
+
+/**
+ * Suspend the next append of a record holding `text`, on one side of the host's own write.
+ *
+ * Nothing resumes it, so whoever waits for the append rather than for its bytes waits for ever.
+ */
+function* useSuspendedAppend(text: string, side: "before" | "after") {
+  const reached = withResolvers<void>();
+  let waited = false;
+  yield* ReplHost.around({
+    *appendRecord([path, record], next) {
+      const mine = !waited && record.includes(text);
+      waited ||= mine;
+      if (side === "after" || !mine) {
+        yield* next(path, record);
+      }
+      if (mine) {
+        reached.resolve();
+        yield* suspend();
+      }
+    },
+  });
+  return reached.operation;
+}
+
+/** Whether it ends, for work that would otherwise hang the whole file. */
+function* ends(work: () => Operation<void>): Operation<void> {
+  const ended = yield* timebox(5000, work);
+  expect(ended.timeout).toBe(false);
 }
 
 /** What the writer remembers is what its file holds. */
@@ -705,6 +736,90 @@ printf "setup\\n" >> ${join(dirname(loop.path), "log")}
     expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one", "two"]);
   });
 
+  it("does not wait for a message's record the host has not begun to write", function* () {
+    const reached = yield* useSuspendedAppend('"kind":"message"', "before");
+    const held = yield* useHarness();
+    const dispatch = yield* dispatchFor(held);
+    const one = valueOf(yield* dispatch.send("one", composer));
+    yield* reached;
+    yield* ends(() => one.cancel("human"));
+    expect(dispatch.queue.pending.map((each) => each.text)).toEqual(["one"]);
+    expect(dispatch.queue.held?.kind).toBe("stopped");
+    expect(yield* kept(held, "message")).toEqual([]);
+    yield* inStep(held);
+
+    held.fake.script({ reply: DONE });
+    valueOf(yield* dispatch.resume());
+    valueOf(yield* one.completion);
+    expect(held.fake.prompts.map(said)).toEqual(["one"]);
+    expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one"]);
+    yield* inStep(held);
+  });
+
+  it("waits for a message's record that middleware writes in the host's place", function* () {
+    const slow = slowWrites('"kind":"message"');
+    yield* ReplHost.around({
+      *appendRecord([path, record]) {
+        const started = yield* RecordWrite.get();
+        const write = slow.append(path, record);
+        started?.(write);
+        yield* until(write);
+      },
+    });
+    const held = yield* useHarness();
+    const dispatch = yield* dispatchFor(held);
+    const one = valueOf(yield* dispatch.send("one", composer));
+    yield* slow.reached.operation;
+    const stopping = yield* spawn(() => one.cancel("human"));
+    yield* sleep(50);
+    slow.release.resolve();
+    yield* stopping;
+    expect(dispatch.queue.pending).toEqual([]);
+    expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one"]);
+    yield* inStep(held);
+  });
+
+  it("does not wait for what follows a message's write, and keeps the record", function* () {
+    const reached = yield* useSuspendedAppend('"kind":"message"', "after");
+    const held = yield* useHarness();
+    const dispatch = yield* dispatchFor(held);
+    const one = valueOf(yield* dispatch.send("one", composer));
+    yield* reached;
+    yield* ends(() => one.cancel("human"));
+    expect((yield* one.completion).ok).toBe(false);
+    expect(dispatch.queue.pending).toEqual([]);
+    expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one"]);
+    yield* inStep(held);
+  });
+
+  it("saves a message for a clean Exit where the host has not begun to write it", function* () {
+    const reached = yield* useSuspendedAppend('"kind":"message"', "before");
+    const held = yield* useHarness();
+    const dispatch = yield* dispatchFor(held);
+    valueOf(yield* dispatch.send("one", composer));
+    yield* reached;
+    valueOf(yield* dispatch.send("two", composer));
+    yield* ends(() => dispatch.keepUnsent());
+    expect(dispatch.closeQueue()?.messages).toEqual(["one", "two"]);
+    expect(yield* kept(held, "message")).toEqual([]);
+    yield* inStep(held);
+  });
+
+  it("does not queue a message for a clean Exit where the host is writing it", function* () {
+    const slow = slowWrites('"kind":"message"');
+    const held = yield* useHarness(undefined, { appendRecord: slow.append });
+    const dispatch = yield* dispatchFor(held);
+    valueOf(yield* dispatch.send("one", composer));
+    yield* slow.reached.operation;
+    const leaving = yield* spawn(() => dispatch.keepUnsent());
+    yield* sleep(50);
+    slow.release.resolve();
+    yield* leaving;
+    expect(dispatch.closeQueue()).toBeUndefined();
+    expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one"]);
+    yield* inStep(held);
+  });
+
   it("remembers any record it was writing, and returns the message that record was not", function* () {
     const slow = slowWrites('"kind":"loop-event"');
     const held = yield* useHarness(undefined, { appendRecord: slow.append });
@@ -852,6 +967,47 @@ printf "setup\\n" >> ${join(dirname(loop.path), "log")}
     yield* one.cancel("human");
     expect((yield* one.completion).ok).toBe(false);
     expect(dispatch.queue.pending).toEqual([]);
+    expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one"]);
+  });
+
+  for (const side of ["before", "after"] as const) {
+    it(`saves once a message another session was given, stopped ${side} its write`, function* () {
+      const loop = yield* useLoop();
+      yield* loop.write(`<Loop>
+  <Sidekick.NextMessage as="input" />
+  <Session><Prompt as="code">{input}</Prompt></Session>
+  <Sidekick.Evaluate code={code} as="result" />
+</Loop>
+`);
+      const reached = yield* useSuspendedAppend('"kind":"message"', side);
+      const held = yield* useHarness(undefined, { loopPath: loop.path });
+      const dispatch = yield* dispatchFor(held);
+      held.fake.script({ reply: DONE });
+      const one = valueOf(yield* dispatch.send("one"));
+      yield* reached;
+      yield* ends(() => one.cancel("human"));
+      expect(dispatch.queue.pending).toEqual([]);
+      expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one"]);
+      yield* inStep(held);
+    });
+  }
+
+  it("does not save a message again that both sessions were given", function* () {
+    const loop = yield* useLoop();
+    yield* loop.write(`<Loop>
+  <Sidekick.NextMessage as="input" />
+  <Session><Prompt as="other">{input}</Prompt></Session>
+  <Prompt as="code">{input}</Prompt>
+  <Sidekick.Evaluate code={code} as="result" />
+</Loop>
+`);
+    const held = yield* useHarness(undefined, { loopPath: loop.path });
+    const dispatch = yield* dispatchFor(held);
+    held.fake.script({ reply: DONE });
+    held.fake.script({ reply: "", manual: true });
+    const one = valueOf(yield* dispatch.send("one"));
+    yield* held.fake.startedTurns(2);
+    yield* one.cancel("human");
     expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one"]);
   });
 

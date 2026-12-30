@@ -385,6 +385,8 @@ interface Exchange extends Held {
   prompted: boolean;
   /** Whether another session may have been given the message. */
   passedOn: boolean;
+  /** Whether the history holds the message. */
+  saved: boolean;
   working: boolean;
   /** What the next turn is to deliver, until one does. */
   owed: Sending | undefined;
@@ -1042,8 +1044,6 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       | undefined;
     /** The message in hand, until it is saved or another session may have it. */
     let unsent: Pick<SendingMessage, "options" | "finished"> | undefined;
-    /** Ends with the write of a message's record, while there is one. */
-    let recording: Operation<void> | undefined;
     let joined:
       | { readonly work: NonNullable<typeof working>; readonly frontier: string }
       | undefined;
@@ -2237,11 +2237,6 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       }
       const conversation = reading.ok ? reading.value.active : undefined;
       const exchange = exchanging;
-      if (recording !== undefined && storage?.writer.appending === "message") {
-        // The host has this message's record already. One still waiting for its turn
-        // at the file has written nothing, and is cancelled with the rest.
-        yield* recording;
-      }
       // Halting cancels the generation, the controls and the wait wherever the
       // cycle is, and returns only once all of it has come down — so a person
       // who pressed Stop is not left with work still running behind a screen
@@ -2258,13 +2253,16 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       // The entry is not among what comes down. An admitted entry belongs to
       // the session's own task, and this was only ever waiting for it; what
       // stops here is the waiting.
+      //
+      // Nor is a record the host has begun to write: its writer sees that write
+      // end and remembers it, so whether the message was saved is known below.
       yield* held.task.halt();
       // Re-read, because the cycle was writing to this history when it stopped
       // and its own refresh never ran. What the root shows after Stop has to be
       // what is on disk — including the intent of a submission that began and
       // whose result nobody knows, which is exactly the state Stop leaves.
       yield* refresh();
-      if (exchange?.passedOn === true && exchange.owed === exchange.message) {
+      if (exchange?.passedOn === true && !exchange.saved) {
         // Another session may have acted on it, so it is saved rather than kept to send.
         yield* saveMessage(exchange, exchange.message);
       }
@@ -3277,6 +3275,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         taken: false,
         prompted: false,
         passedOn: false,
+        saved: false,
         working: false,
         owed: undefined,
         replied: undefined,
@@ -3339,7 +3338,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           );
           return { unsent: message, error: stoppedLoop(last) };
         }
-        if (end !== undefined && exchange.owed === message && exchange.passedOn) {
+        if (end !== undefined && exchange.passedOn && !exchange.saved) {
           // Another session may have acted on it, so it is not sent again.
           yield* saveMessage(exchange, message);
         }
@@ -3410,21 +3409,18 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         ...(sending.options.display === undefined ? {} : { display: sending.options.display }),
         ...(sending.options.answerOnly === true ? { answerOnly: true } : {}),
       };
-      const ended = withResolvers<void>();
-      recording = ended.operation;
-      try {
-        yield* paired.writer.append(record, () => {
-          if (unsent?.options === sending.options) {
-            unsent = undefined;
-          }
-          if (undelivered !== undefined && undelivered.finished === sending.finished) {
-            undelivered = undefined;
-          }
-        });
-      } finally {
-        recording = undefined;
-        ended.resolve();
-      }
+      const exchange = exchanging;
+      yield* paired.writer.append(record, () => {
+        if (exchange?.message === sending) {
+          exchange.saved = true;
+        }
+        if (unsent?.options === sending.options) {
+          unsent = undefined;
+        }
+        if (undelivered !== undefined && undelivered.finished === sending.finished) {
+          undelivered = undefined;
+        }
+      });
       const began = (yield* paired.writer.readAll()).length - 1;
       // Now the message is in the file, and only now. The box it was typed
       // into is cleared because the history holds it — so this waits for the

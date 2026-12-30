@@ -265,7 +265,6 @@ import { rootReads } from "./sidekick/requests.ts";
 import type { RootReading } from "./sidekick/requests.ts";
 import type { SubmitReceipt } from "./sidekick/controls.ts";
 import { pairedReplRepository, type SavedSidekickQueue } from "./sidekick/repository.ts";
-import type { SidekickWriter } from "./sidekick/history.ts";
 import { pairedLocation, bindRetainedPrefix } from "./sidekick/history.ts";
 import type { RetainedPrefix } from "./sidekick/history.ts";
 import { cwd, captureHostFilesAccess } from "@executablemd/runtime";
@@ -2483,22 +2482,15 @@ function* drive(
 
     const admissions = createSidekickAdmission();
 
-    /** The chat writer as it stands, for a departure that has to join a write. */
-    function chatWriter(): SidekickWriter | undefined {
-      return execution.chat.form === "paired" ? execution.chat.writer : undefined;
-    }
-
     /**
      * Let go of the configuration job this screen admitted, truthfully.
      *
      * Established before the loop returns and before anything is cancelled,
      * because this scope is what owns the writer and the provider: once it
-     * unwinds they are gone. A save whose record has reached the file is
-     * *joined* — its bytes are on their way and this writer's memory of them is
-     * not there yet, so letting go between the two would leave the file holding
-     * a record nothing acknowledged and the next append free to overtake it. A
-     * job still waiting its turn has written nothing, so it is cancelled and
-     * publishes nothing.
+     * unwinds they are gone. A save whose record the host has begun to write is
+     * *joined* by the writer as the job is halted, so the file and the writer's
+     * memory of it agree. One the host has not begun has written nothing, so it
+     * is cancelled and publishes nothing.
      */
     function* releasing(): Operation<void> {
       const held = admissions.configuration;
@@ -2508,10 +2500,6 @@ function* drive(
       admissions.releaseConfiguration(held);
       const task = held.task;
       if (task === undefined) {
-        return;
-      }
-      if (held.kind === "save" && chatWriter()?.appending === "preferences") {
-        yield* task;
         return;
       }
       yield* task.halt();
