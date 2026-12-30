@@ -192,6 +192,16 @@ function isEdited({ caret, saved }: OpenDocument): boolean {
   return saved === undefined || caret.value !== saved;
 }
 
+function patchResult(document: OpenDocument, lines?: string): EditorPatchResult {
+  const saved = !isEdited(document);
+  return {
+    path: document.path,
+    saved,
+    ...(lines === undefined ? {} : { lines }),
+    ...(saved ? {} : { notice: "In the editor, not saved." }),
+  };
+}
+
 function desiredRecovery(document: OpenDocument | undefined): EditorRecoverySnapshot | undefined {
   if (document === undefined || !isEdited(document)) {
     return undefined;
@@ -618,7 +628,6 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
   let count = 0;
   let textVersion = 0;
   let watchSession = 0;
-  let reconcileDisk = false;
   let saving = false;
   const saveQueue: Array<{ owning: boolean; ready: ReturnType<typeof withResolvers<void>> }> = [];
   let targetChanged = withResolvers<void>();
@@ -784,7 +793,6 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     }
     put(next);
     if (moved) {
-      reconcileDisk = false;
       watchSession += 1;
       targetChanged.resolve();
     }
@@ -940,40 +948,16 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     };
   }
 
-  function writeFailure(
-    failure: ReturnType<typeof parseFileWriteFailure>,
-    auto: boolean,
-  ): {
+  function writeFailure(failure: ReturnType<typeof parseFileWriteFailure>): {
     readonly failed: { readonly asking?: Asking; readonly notice?: ReplDocumentNotice };
     readonly why: string;
   } {
     const reason = failure?.reason;
     if (reason === "changed-content") {
-      return {
-        failed: auto
-          ? {
-              notice: {
-                text: "Not saved: the file changed on disk",
-                short: "Not saved: file changed on disk",
-                about: "unsaved",
-              },
-            }
-          : { asking: "changed" },
-        why: "it changed on disk",
-      };
+      return { failed: { asking: "changed" }, why: "it changed on disk" };
     }
     if (reason === "missing") {
-      return {
-        failed: auto
-          ? {
-              notice: {
-                text: "Not saved: the file was deleted",
-                about: "unsaved",
-              },
-            }
-          : { asking: "deleted" },
-        why: "it was deleted on disk",
-      };
+      return { failed: { asking: "deleted" }, why: "it was deleted on disk" };
     }
     if (reason === "permission-denied" || reason === "read-only") {
       return {
@@ -1045,12 +1029,9 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
             // An earlier write of this same text finished without saying so.
             failed = undefined;
           } else {
-            ({ failed, why } = writeFailure(failure, false));
+            ({ failed, why } = writeFailure(failure));
           }
         }
-      }
-      if (failed === undefined) {
-        reconcileDisk = false;
       }
       // Typing continues while a reply's save runs, and what it added is unsaved.
       if (held?.loaded === loaded) {
@@ -1063,65 +1044,6 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
       if (failed === undefined) {
         yield* flushRecovery();
       }
-      return failed === undefined ? undefined : why;
-    });
-  }
-
-  /** Save one clean-buffer patch against the editor's saved base without replacing editor controls. */
-  function autoSave(
-    loaded: number,
-    targetText: string,
-    expectedSaved: string,
-  ): Operation<string | undefined> {
-    return orderedSave(function* () {
-      if (held === undefined || held.loaded !== loaded) {
-        return "the document was closed or reloaded";
-      }
-      const { path, crlf } = held;
-      const content = onDisk(targetText, { crlf });
-      const written = yield* within((cwd) =>
-        API.Files.operations.writeTextFile({
-          cwd,
-          path,
-          content,
-          expectedContent: onDisk(expectedSaved, { crlf }),
-        }),
-      );
-      let failed: { readonly asking?: Asking; readonly notice?: ReplDocumentNotice } | undefined;
-      let why = "it could not be saved";
-      if (!written.ok) {
-        const failure = parseFileWriteFailure(written.error);
-        const disk = yield* readText(path);
-        if (disk.ok && disk.value === content) {
-          failed = undefined;
-        } else {
-          if (failure?.reason === "changed-content") {
-            reconcileDisk = true;
-          }
-          ({ failed, why } = writeFailure(failure, true));
-        }
-      }
-      if (failed === undefined) {
-        reconcileDisk = false;
-      }
-      // Typing or Undo may have run while the auto-save was in flight.
-      if (held?.loaded === loaded) {
-        if (failed === undefined) {
-          hold({
-            ...settled(held),
-            history: { ...held.history, open: false },
-            saved: targetText,
-            baseSha256: sha256Text(content),
-          });
-        } else if (isEdited(held)) {
-          hold({
-            ...settled(held),
-            history: { ...held.history, open: false },
-            ...failed,
-          });
-        }
-      }
-      yield* flushRecovery();
       return failed === undefined ? undefined : why;
     });
   }
@@ -1256,9 +1178,6 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     const { path, loaded } = held;
     const disk = yield* readText(path);
     if (held?.loaded === loaded) {
-      if (disk.ok) {
-        reconcileDisk = false;
-      }
       hold(
         disk.ok
           ? load(path, disk.value, held.caret)
@@ -1284,10 +1203,6 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
       let checkNow = true;
       let pollsUntilReconcile = DOCUMENT_RECONCILE_POLLS;
       while (session === watchSession && held?.path === path) {
-        if (reconcileDisk && !isEdited(held)) {
-          checkNow = true;
-          reconcileDisk = false;
-        }
         if (checkNow && !isEdited(held)) {
           yield* sleep(DOCUMENT_SETTLE_MS);
           if (session !== watchSession || held?.path !== path) {
@@ -1338,11 +1253,6 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           return;
         }
         if (isEdited(held)) {
-          continue;
-        }
-        if (reconcileDisk) {
-          checkNow = true;
-          reconcileDisk = false;
           continue;
         }
         const next = yield* fileStamp(file);
@@ -2115,7 +2025,6 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         throw new EditorError(`${path} is not open in the editor (${held.path} is open).`);
       }
       const before = held;
-      const wasClean = !isEdited(before);
       let applied: AppliedDocumentPatch;
       try {
         applied = applyDocumentPatch(before.caret.value, diff, before.path);
@@ -2125,17 +2034,12 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         }
         throw error;
       }
-      const lines = formatChangedLines(applied.ranges);
       if (applied.text === before.caret.value) {
-        return {
-          path: before.path,
-          saved: wasClean,
-          ...(wasClean ? {} : { notice: "In the editor, not saved." }),
-        };
+        return patchResult(before);
       }
       const nextCaret = mapCaretThroughSpans(before.caret, applied.text, applied.spans);
       const edited = applyPatchEdit(before.caret, before.history, nextCaret, applied.spans);
-      hold({
+      const patched: OpenDocument = {
         ...settled(before),
         caret: edited.caret,
         line: sourceLineAfterSpans(
@@ -2148,30 +2052,10 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         history: edited.history,
         passage: shiftDocumentPassage(before.passage, edited.applied, edited.caret.value),
         sidekick: sidekickChanged(before.sidekick, edited.applied, edited.caret.value),
-      });
-      if (!wasClean || before.saved === undefined) {
-        yield* flushRecovery();
-        return {
-          path: before.path,
-          saved: false,
-          ...(lines === undefined ? {} : { lines }),
-          notice: "In the editor, not saved.",
-        };
-      }
-      const why = yield* autoSave(before.loaded, applied.text, before.saved);
-      if (why === undefined) {
-        return {
-          path: before.path,
-          saved: true,
-          ...(lines === undefined ? {} : { lines }),
-        };
-      }
-      return {
-        path: before.path,
-        saved: false,
-        ...(lines === undefined ? {} : { lines }),
-        notice: `In the editor, not saved because ${why}.`,
       };
+      hold(patched);
+      yield* flushRecovery();
+      return patchResult(patched, formatChangedLines(applied.ranges));
     },
     *installPrompt() {
       yield* Agent.around({

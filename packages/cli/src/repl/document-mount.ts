@@ -73,10 +73,8 @@ export interface ReplDocumentMark {
 /** Why the document's last action did not do what it says. */
 export interface ReplDocumentNotice {
   readonly text: string;
-  /** The same in fewer words, for the smallest layout. */
-  readonly short?: string;
-  /** What it is about: something refused, text that cannot be formatted, or an unsaved change. */
-  readonly about: "refusal" | "format" | "unsaved";
+  /** What it is about: something refused, or text that cannot be formatted. */
+  readonly about: "refusal" | "format";
 }
 
 /** The open document as its owner last left it. */

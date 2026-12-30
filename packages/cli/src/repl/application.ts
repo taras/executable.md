@@ -20886,33 +20886,25 @@ function documentPassageItems(
 export const DOCUMENT_QUESTION_INSET = 1;
 
 /** What the open document asks in its action row: its question, or the disk conflict Save met. */
-export function documentAsked(
-  document: ReplDocumentReading | undefined,
-  narrow: boolean,
-): string | undefined {
+export function documentAsked(document: ReplDocumentReading | undefined): string | undefined {
   if (document?.question !== undefined) {
     return document.question;
   }
   const notice = document?.notice;
-  return document?.prompting === true && notice !== undefined
-    ? `× ${narrow ? (notice.short ?? notice.text) : notice.text}`
-    : undefined;
+  return document?.prompting === true && notice !== undefined ? `× ${notice.text}` : undefined;
 }
 
 /** Why the document's last action did not do what it says. */
 function documentNotice(
-  { text: full, short, about }: ReplDocumentNotice,
+  { text, about }: ReplDocumentNotice,
   fitted: readonly string[] | undefined,
   room: number | undefined,
-  narrow: boolean,
 ): readonly Described[] {
-  const text = narrow ? (short ?? full) : full;
-  const style = styleOf(about === "unsaved" ? "waiting" : "failed-outcome");
   // One cell further out than the text, where every choice's reason fits whole.
   const rows = fitted ?? [
     fitLine([{ text: about === "refusal" ? `× ${text}` : text, elide: true }], room),
   ];
-  return rows.map((own, at) => line(`document:notice:${at}`, ` ${own}`, style));
+  return rows.map((own, at) => line(`document:notice:${at}`, ` ${own}`, styleOf("failed-outcome")));
 }
 /** The document's own controls, and what they are about to do or did not do. */
 function documentAnswers(
@@ -20922,7 +20914,6 @@ function documentAnswers(
   room: number | undefined,
   /** Digits in the document's last line number. */
   lineDigits: number,
-  narrow: boolean,
 ): readonly Described[] {
   const { notice, loaded, changed } = document;
   const inset = " ".repeat(BODY_GUTTER);
@@ -20959,7 +20950,7 @@ function documentAnswers(
     ...(notice !== undefined
       ? conflict && question.length > 0
         ? []
-        : documentNotice(notice, noticeRows, room, narrow)
+        : documentNotice(notice, noticeRows, room)
       : changed === undefined || question.length > 0
         ? []
         : [
@@ -21011,7 +21002,6 @@ function workspaceDraft(
         context.documentNotice,
         room,
         lineDigits,
-        profileFor(view.size) === "narrow",
       ),
     );
     const documentEditor = context.editors?.get(DOCUMENT_INPUT);
