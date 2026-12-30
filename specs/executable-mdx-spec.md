@@ -11466,8 +11466,8 @@ differ in lifetime and permission rather than in what an author writes. A Plugin
 may install its own, whose operations are durable effects of the history it
 retains.
 
-The **ordinary provider** is what the Deno source entrypoint and the compiled
-binary install for `xmd run`. Constructing it acquires nothing at all: no
+The **ordinary provider** is what the Deno and Bun source entrypoints and both
+compiled binaries install for `xmd run`. Constructing it acquires nothing at all: no
 managed root, no lease, no Git session, no invocation identity, no commit
 identity and no ambient discovery. Each of those is obtained by the first
 invoked operation that needs it, once — a second ask, including one arriving
@@ -11606,8 +11606,8 @@ that one invocation, so a handler that answers without delegating opens no
 session and retains nothing, and nested or concurrent reads cannot consume one
 another's.
 
-Node and Bun install none of this, so all six refuse there as they do under any
-host with no provider. Constructing the capability acquires nothing, including
+Node and Bun's retained REPL hosts install none of this, so all six refuse
+there as they do under any host with no provider. Constructing the capability acquires nothing, including
 no managed root, no commit identity, no credential and no configuration read,
 and a passive reading of a settled history initializes nothing at all.
 
@@ -11623,8 +11623,10 @@ ordinary precedence and obtains no identity of the entry's — and a direct
 `Git.operations.push(...)` outside that invocation reaches the ordinary
 missing-provider refusal.
 
-Node and Bun install none of them. They register the same declarations (§5.3), and
-every repository operation there reports an absent provider before a lock, a
+Node installs no ordinary repository provider. Bun source and standalone hosts
+install one for `xmd run`, while the retained REPL keeps its existing host
+selection. They register the same declarations (§5.3), and the runtime that has
+no provider for a given execution reports an absent provider before a lock, a
 credential, a subprocess or a request exists.
 
 A nested `<Execution host="run">` child constructs a provider of its own, so its
@@ -12545,11 +12547,11 @@ is [`xmd upgrade`](./upgrade-command-spec.md).
 The bundled Plugin is a selection rather than a parameter, and it states a
 different fact: what this runtime can *operate*, rather than what it is. One
 CLI-private Context holds it and its default is the provider-neutral Git
-Plugin; Deno and the compiled binary bind a configured native variant —
-`denoRunRepositories(HELPER)`, built from the entrypoint's credential-helper
-assembly — before any command is dispatched, and Node and Bun
-leave the default in place. The shared command path reads the value and imports
-no adapter. What the Context holds is inert code and configuration, with no
+Plugin; Deno and Bun bind a configured native variant for ordinary runs, built
+from the entrypoint's credential-helper assembly, before any command is
+dispatched, and Node leaves the default in place. Bun's REPL entry host keeps
+its existing selection. The shared command path reads the value and imports no
+adapter. What the Context holds is inert code and configuration, with no
 provider, lease, session or identity in it: the native variant delegates the
 neutral Plugin's whole install and adds ordinary initialization middleware for a
 run, so every runtime registers the same twenty-one declarations either way, `xmd

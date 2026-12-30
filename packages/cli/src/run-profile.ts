@@ -73,8 +73,9 @@ export const RunTerminal: Context<(output: TerminalOutput) => Operation<void>> =
  *
  * One selection, made by the runtime entrypoint before any command is
  * dispatched, because only a runtime-named module may name a native adapter:
- * Deno and the compiled binary bind a configured variant of the bundled Git
- * Plugin, and Node and Bun leave the provider-neutral default in place. The
+ * Deno and Bun bind a configured variant of the bundled Git Plugin for
+ * ordinary runs, and Node leaves the provider-neutral default in place. Bun's
+ * retained REPL entry host keeps its own selection. The
  * shared command path reads the value and imports no adapter.
  *
  * What it selects is inert code and configuration — a Plugin value, whose

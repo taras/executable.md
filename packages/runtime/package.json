@@ -8,6 +8,7 @@
     "./api": "./api.ts",
     "./files": "./files.ts",
     "./files-host": "./files-host.ts",
+    "./bun-managed-git-lock": "./bun-managed-git-lock.ts",
     "./test": "./test/mod.ts"
   },
   "dependencies": {

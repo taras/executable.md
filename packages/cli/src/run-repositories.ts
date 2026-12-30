@@ -13,15 +13,15 @@
  * no environment variable naming a different root, because the only caller that
  * needs one is a test, and a test is handed the root directly.
  *
- * Node and Bun configure none of this. They select the provider-neutral
- * bundled Plugin, so `xmd syntax` describes one language and a document
- * resolves the same names everywhere, and every operation then reaches a clear
+ * Node configures none of this and selects the provider-neutral bundled Plugin.
+ * Bun selects the configured provider for ordinary `xmd run`; its retained
+ * REPL host keeps its existing selection. Every runtime describes the same
+ * language, and an execution without a provider reaches a clear
  * provider-absence error before anything local or remote is touched.
  *
- * Nothing here imports the Deno adapter. This module is on the shared command
- * path, and the adapter's checkout locks need the `Deno` global, which Node and
- * Bun do not have. The configured Plugin that holds this root lives beside the
- * entrypoints that can use it, in `deno-repositories.ts`.
+ * Nothing here imports the native adapter. This module is on the shared command
+ * path; configured providers live beside runtime entrypoints in
+ * `deno-repositories.ts`.
  */
 
 import { homedir } from "node:os";

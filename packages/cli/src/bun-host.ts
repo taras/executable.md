@@ -26,6 +26,11 @@ import type { UpgradeAssembly } from "./upgrade.ts";
 import { useBunMachineSessions } from "./session-coordinator.ts";
 import { installBunEvalModules } from "./bun-eval-modules.ts";
 import { useBunService } from "./bun-service.ts";
+import { isCredentialHelperMode, runCredentialHelper } from "@executablemd/git/credential-helper";
+import type { HelperAssembly } from "@executablemd/git/credential-helper";
+import { nativeRunRepositories } from "./deno-repositories.ts";
+import { BUNDLED_PLUGIN, BundledRunPlugin } from "./run-profile.ts";
+import { bunManagedGitLockOpener } from "@executablemd/runtime/bun-managed-git-lock";
 
 /**
  * The ACP workers a copy serves itself, in place of a carried adapter archive.
@@ -61,6 +66,8 @@ export interface BunHost {
    * running under Bun does.
    */
   readonly usage?: PromptUsageHost;
+  /** The credential-helper launcher this copy can answer for itself. */
+  readonly helper: HelperAssembly;
   readonly upgrade: UpgradeAssembly;
 }
 
@@ -105,7 +112,9 @@ async function runBridge(host: BunHost, bridges: AdapterBridges): Promise<void> 
 
 export async function runBunHost(host: BunHost): Promise<void> {
   const bridges = bridgesIn(host);
-  if (bridges !== undefined && isAdapterBridgeMode(process.argv.slice(2))) {
+  if (isCredentialHelperMode(process.argv.slice(2))) {
+    await main(() => runCredentialHelper(process.argv.slice(2)));
+  } else if (bridges !== undefined && isAdapterBridgeMode(process.argv.slice(2))) {
     await runBridge(host, bridges);
   } else if (isReplSubmit(process.argv.slice(2))) {
     try {
@@ -171,6 +180,12 @@ export async function runBunHost(host: BunHost): Promise<void> {
       // no host default: a run with no provider must fail rather than reach the
       // host by accident.
       yield* useHostFiles();
+      // Ordinary `run` gets the same repository provider as Deno and the
+      // compiled Deno host. The managed slot opener is Bun's descriptor lock,
+      // which contends with Deno over the existing sidecar.
+      yield* BundledRunPlugin.set(
+        nativeRunRepositories(BUNDLED_PLUGIN, host.helper, { lockOpener: bunManagedGitLockOpener }),
+      );
       // Machine-wide agent sessions, owned through the kernel's own lock in the
       // namespace the Deno hosts use. Where this Bun has no such lock the same
       // names stay advertised with none of the answers, so every advertised

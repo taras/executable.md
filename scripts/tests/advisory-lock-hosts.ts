@@ -7,9 +7,8 @@
  */
 import { ensure, resource } from "effection";
 import type { Operation } from "effection";
-import { closeSync, constants, openSync } from "node:fs";
 import process from "node:process";
-import { createBunDescriptorLock } from "../../packages/runtime/bun-descriptor-lock.ts";
+import { bunManagedGitLockOpener } from "../../packages/runtime/bun-managed-git-lock.ts";
 import type { AdvisoryLockOpener } from "../../packages/git/src/deno/run-composition/advisory-lock.ts";
 import {
   createAgentSessionHostFromIO,
@@ -25,34 +24,8 @@ export const SESSION: AgentSessionKey = {
   sessionKey: "xmd:v1:advisory-lock",
 };
 
-function descriptorLock() {
-  const lock = createBunDescriptorLock();
-  if (!lock) {
-    throw new Error("this host has no descriptor lock");
-  }
-  return lock;
-}
-
 /** Open, lock and close a managed Git sidecar through Bun's native descriptor lock. */
-export const bunGitLockOpener: AdvisoryLockOpener = (path) => {
-  const lock = descriptorLock();
-  // The lock interface requires a descriptor before its immediate try-lock call.
-  // oxlint-disable-next-line local/no-sync-filesystem
-  const descriptor = openSync(path, constants.O_RDWR | constants.O_CREAT, 0o666);
-  let closed = false;
-  return {
-    tryLockSync: (exclusive) => lock.tryLock(descriptor, exclusive),
-    unlockSync: () => lock.unlock(descriptor),
-    close: () => {
-      if (!closed) {
-        closed = true;
-        // The owner closes synchronously before its scope settles.
-        // oxlint-disable-next-line local/no-sync-filesystem
-        closeSync(descriptor);
-      }
-    },
-  };
-};
+export const bunGitLockOpener: AdvisoryLockOpener = bunManagedGitLockOpener;
 
 /** Let the owners that open through the `Deno` global open here, for this scope. */
 export function useLockFiles(): Operation<void> {
