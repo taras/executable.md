@@ -52,7 +52,6 @@ import {
   advisorySessionIO,
   SESSION,
   suspendWindowsProcess,
-  useLockFiles,
   bunGitLockOpener,
 } from "./advisory-lock-hosts.ts";
 
