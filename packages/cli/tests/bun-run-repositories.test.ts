@@ -2,7 +2,7 @@
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { cliRuntime, runCli } from "@executablemd/test-support/launch";
+import { cliRuntime, runCli, shellQuote } from "@executablemd/test-support/launch";
 import { exists, readdir, writeTextFile } from "@effectionx/fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -10,6 +10,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { git, useAmbient, useRemote } from "./support/run-composition-fixtures.ts";
 import { verifyBunCredentialLauncher } from "./support/bun-credential-launcher.ts";
 import { checkoutOf, repositorySlot } from "@executablemd/git/deno";
+
+import { replManagedReplayJourney } from "./support/repl-managed-replay-journey.ts";
 
 const itOnBun = cliRuntime() === "bun" ? it : it.skip;
 
@@ -60,6 +62,17 @@ describe("Bun source ordinary repository host", () => {
       },
       fixture.checkout,
       { PATH: process.env.PATH ?? "" },
+    );
+  });
+});
+
+const itOnBunWithPty = process.platform === "win32" ? it.skip : itOnBun;
+
+describe("Bun source retained repository host", () => {
+  itOnBunWithPty("continues a managed Git entry without replaying completed work", function* () {
+    const entry = fileURLToPath(new URL("../src/bun.ts", import.meta.url));
+    yield* replManagedReplayJourney((args) =>
+      [process.execPath, "--no-install", "--no-env-file", entry, ...args].map(shellQuote).join(" "),
     );
   });
 });

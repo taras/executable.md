@@ -3,8 +3,7 @@
  *
  * Kept apart from `run-repositories.ts` because this module names the native
  * Git adapter. Deno uses its default lock opener; Bun supplies its descriptor
- * opener for ordinary runs. Only the Deno source and compiled entrypoints
- * select the retained REPL host from this module.
+ * opener. Both use the same retained REPL factory.
  *
  * Ordinary managed checkouts live beneath `~/.xmd/repositories`; workspace-marked
  * REPL entries use their session workspace. Checkouts survive every
@@ -43,8 +42,7 @@ import type { ReplEntryInstallation } from "./repl-entry-installation.ts";
  * The same Plugin by name and vocabulary as the provider-neutral one — it
  * delegates the whole of that install, declarations and admissions included —
  * with GitHub issue configuration for REPL and native Git initialization for
- * ordinary runs. Node selects the neutral value; Bun selects this for ordinary
- * runs while retaining its existing REPL host selection.
+ * ordinary runs. Node selects the neutral value.
  *
  * GitHub endpoint and credential environment reads belong to the
  * adapter inside `@executablemd/git`, which reads them when an invoked
@@ -137,6 +135,15 @@ export function nativeRunRepositories(
  * repository state once; two registrations of it would be two providers.
  */
 export function denoReplEntry(helper: HelperAssembly, root: string): ReplEntryInstallation {
+  return nativeReplEntry(helper, root);
+}
+
+/** The retained entry factory for a host's trusted helper and lock assembly. */
+export function nativeReplEntry(
+  helper: HelperAssembly,
+  root: string,
+  lockOpener?: AdvisoryLockOpener,
+): ReplEntryInstallation {
   // Copied here, at selection, rather than held as the caller's object. What an
   // entry initializes with has to be what this host selected: a caller that
   // kept a reference and changed a field afterwards would be configuring every
@@ -145,6 +152,7 @@ export function denoReplEntry(helper: HelperAssembly, root: string): ReplEntryIn
   return (owner, placement) =>
     replRepositoryInstallation(owner, {
       helper: configured,
+      ...(lockOpener === undefined ? {} : { lockOpener }),
       root: placement?.workspace === undefined ? root : join(placement.workspace, "repositories"),
       ...placement,
     });

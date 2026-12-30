@@ -4923,7 +4923,7 @@ base URL comes from a nonempty `XMD_REPL_GITHUB_BASE_URL`, then
 API base can serve issue URLs written with `github.com`. The ordinary provider
 rules for URL matching, authentication and operation permissions apply.
 
-On Deno and in the compiled binary, the same Git Plugin API base and
+On Deno, Bun and in the compiled binary, the same Git Plugin API base and
 authentication apply to self-closing `<PullRequest />`, `<PullRequest.Reviews>`,
 `<PullRequest.Comments>` and `<PullRequest.Checks>`. These reads accept any
 repository the credential can read through that API. They work without a
@@ -5463,11 +5463,9 @@ text. No second name for the entry appears in a record: which history an entry
 may continue is the range it was given. Reading is not owning: a settled
 history, a frozen position and a refused location prepare nothing, look for no
 checkout and hold nothing. A host that registers no recording runs the same
-file work with nothing retained, which is what Node and Bun do even in a marked
-workspace. Deno and compiled hosts retain workspace file work through their
-existing recorder; `<Issue>` and
-`<Git.Push />` there report that no provider is installed, exactly as they do
-under any other host that installs none.
+file work with nothing retained, which is what Node does even in a marked
+workspace. Deno, Bun and compiled hosts retain workspace file work through their
+entry recorder and retain the repository operations that host provides.
 
 An entry's publication and issue work are named by the execution and the
 entry's own position in it, and by nothing else. Two entries holding identical
@@ -6943,7 +6941,7 @@ resolved against the frame that published its coordinates.
   ref>` read answered with,
   the branch `<Git.Push />` published, the pull request it opened and the feedback
   it read, and the issues it filed and read. A
-  runtime that installs no repository provider — Node and Bun — refuses the Git
+  runtime that installs no repository provider — Node — refuses the Git
   components, the five reads and publication included, before any native
   operation or remote contact, while ordinary `<File>` and `<Dir>` work keeps
   working there.

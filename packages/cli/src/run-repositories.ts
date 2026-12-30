@@ -14,8 +14,8 @@
  * needs one is a test, and a test is handed the root directly.
  *
  * Node configures none of this and selects the provider-neutral bundled Plugin.
- * Bun selects the configured provider for ordinary `xmd run`; its retained
- * REPL host keeps its existing selection. Every runtime describes the same
+ * Bun and Deno select the configured provider for ordinary runs and retain
+ * repository work in REPL entries. Every runtime describes the same
  * language, and an execution without a provider reaches a clear
  * provider-absence error before anything local or remote is touched.
  *

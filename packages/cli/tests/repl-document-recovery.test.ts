@@ -30,6 +30,7 @@ import {
 import { useEditor } from "../src/repl/editor/service.ts";
 import { ReplHost, ReplHostError } from "../src/repl/host.ts";
 import { useBunRepl } from "../src/bun-repl.ts";
+import { SUITE_HELPER } from "./support/repl-repository-fixture.ts";
 import { useCompiledRepl } from "../src/compiled-repl.ts";
 import { useDenoRepl } from "../src/deno-repl.ts";
 import {
@@ -1230,12 +1231,17 @@ describe("Unsaved document recovery", () => {
           : [
               {
                 name: "bun-repl",
-                install: () => useBunRepl(["bun", "xmd"], { interactive: false }),
+                install: () =>
+                  useBunRepl(["bun", "xmd"], { interactive: false, helper: SUITE_HELPER }),
               },
               {
                 name: "bun-compiled-repl",
                 install: () =>
-                  useBunRepl(["xmd"], { interactive: false, binary: "/usr/local/bin/xmd" }),
+                  useBunRepl(["xmd"], {
+                    interactive: false,
+                    binary: "/usr/local/bin/xmd",
+                    helper: SUITE_HELPER,
+                  }),
               },
             ];
 
