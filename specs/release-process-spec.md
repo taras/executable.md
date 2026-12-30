@@ -1469,3 +1469,24 @@ the delivered generated module against the recipe without evaluating it;
 separate Bun checkouts prepare it locally during `scripts/setup-bun.ts` (§10)
 and re-verify it offline before loading third-party modules. Builds, checks and
 Round Output need no download or Ghostty installation.
+
+## 15. Bun executable release rehearsal
+
+Run the **Bun release rehearsal** Actions workflow on the revision to qualify
+and supply its workspace version. The first job checks both manifests of every
+publishable member against that version. It prepares the Markdown and terminal
+transfer packets on the native Linux x64 Bun producer.
+
+Each release target prepares in its own native runner and builds through
+`scripts/build-bun.ts`. Receiving targets admit their packet through
+`scripts/setup-bun.ts --from`. The job stages the artifact under the name used
+by `xmd upgrade`, checks packaged documentation, and runs a document and the
+version command with an empty executable search directory. Each runner records
+a SHA-256 checksum of its binary.
+
+The final job checks the exact asset set against the shipped release-target
+table and verifies every downloaded binary against its runner checksum. It
+corrupts a scratch copy to check that verification refuses changed bytes. The
+`bun-release-rehearsal` Actions artifact carries the five executables and
+`checksums.txt`. The job logs record the revision, target, host and Bun version.
+Use those executables for the installation and upgrade rehearsal.
