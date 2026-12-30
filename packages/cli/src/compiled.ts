@@ -159,8 +159,7 @@ if (isReplSubmit(process.argv.slice(2))) {
       { ...useMachineSessions(), usage: USAGE },
       // What this host selects for a REPL command, and what it installs for
       // one. The selection is the capability an entry runs with — its
-      // checkouts, its local Git, its publications and its issues; Node and Bun
-      // supply neither half.
+      // checkouts, its local Git, its publications and its issues.
       {
         select: () => selectReplEntryHost(HELPER),
         install: () => useCompiledRepl(COMMAND),
