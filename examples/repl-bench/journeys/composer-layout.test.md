@@ -170,7 +170,7 @@
         <Terminal.WaitForText text="Stop Sidekick" as="stop" />
         <Terminal.Click at={stop} />
         <Terminal.WaitForText text="Stop Sidekick" present={false} />
-        <Terminal.WaitForText text="  Send" row={stop.row} endOfLine={true} />
+        <Terminal.WaitForText text="  Send   Start Sidekick" row={stop.row} endOfLine={true} />
         <Terminal.Screenshot name="composer-idle-72x20" />
       </XMD.Repl>
     </XMD.Build>

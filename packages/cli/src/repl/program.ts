@@ -4472,7 +4472,9 @@ function* drive(
               );
               const sent = yield* dispatch.send(text, held);
               if (!sent.ok) {
-                sidekickReports.push({ kind: "refused", refusal: sent.error.message });
+                if (!skipCompletionNotice(sent.error)) {
+                  sidekickReports.push({ kind: "refused", refusal: sent.error.message });
+                }
                 if (sidekick.recoveryPending) {
                   const safe = yield* sidekick.inspectContinuation();
                   if (!safe.ok && referenceWait === undefined) {
@@ -4485,6 +4487,11 @@ function* drive(
                 }
                 wakes.send({ kind: "session" });
                 return;
+              }
+              // It waits its turn, so Message is free for the next instruction.
+              if (sent.value.snapshot.state === "queued") {
+                state = acceptedInstruction(state, held);
+                wakes.send({ kind: "session" });
               }
               const completed = yield* sent.value.completion;
               if (!completed.ok) {
@@ -7009,6 +7016,7 @@ function createWorkspaceProjection() {
         readonly submits: ReplSidekickReading["submits"];
         readonly feedback: ReplSidekickReading["feedback"];
         readonly loop: ReplWorkspace["loop"];
+        readonly working: boolean;
         readonly workspace: ReturnType<typeof workspaceOf>;
       }
     | undefined;
@@ -7030,6 +7038,7 @@ function createWorkspaceProjection() {
       retained.submits === sidekick.submits &&
       retained.feedback === sidekick.feedback &&
       retained.loop === loop &&
+      retained.working === queue.working &&
       sameWorkspaceEntries(retained.entries, model.entries)
     ) {
       return retained.workspace;
@@ -7039,6 +7048,7 @@ function createWorkspaceProjection() {
       sidekick,
       {
         held: queue.held,
+        working: queue.working,
         pending: queue.pending.map(({ key, text, exchange }) => ({
           key,
           text,
@@ -7055,6 +7065,7 @@ function createWorkspaceProjection() {
           submits: sidekick.submits,
           feedback: sidekick.feedback,
           loop,
+          working: queue.working,
           workspace,
         }
       : undefined;
@@ -7425,9 +7436,7 @@ function* perform(
       wakes.send({ kind: "session" });
       return {};
     case "send-message": {
-      // A stopped or reopened queue takes this message in its FIFO turn; Start
-      // is what lets it end an exchange whose feedback receipt is unknown.
-      if (chat.owner.recoveryPending && !chat.dispatch.stopped) {
+      if (chat.owner.recoveryPending) {
         chat.sendRecovery(intent.text, intent.held);
         return { remounted: true };
       }
@@ -7487,7 +7496,7 @@ function* perform(
       // wait for an entry's outcome — and returns only once all of it has come
       // down. A person who pressed it keeps a usable keyboard while it does.
       const exchange = chat.dispatch.current;
-      if (exchange !== undefined) {
+      if (chat.dispatch.queue.working) {
         chat.dispatch.stop();
       }
       yield* spawn(function* (): Operation<void> {
