@@ -1264,7 +1264,7 @@ describe("Tier PV — generation that ended without a reply", () => {
     yield* inlineFailure(firstPage);
     yield* firstPage.until(
       "the unfinished attempt with its literal said text in the Sidekick pane",
-      (one) => failedWith(one, "As far as I"),
+      (one) => failedWith(one, "As far as I") && sidekickIdle(one),
     );
     const execution = yield* mountedExecution(first);
     // What this host's provider was asked for by the command that really ran.

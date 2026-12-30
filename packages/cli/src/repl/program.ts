@@ -2625,6 +2625,7 @@ function* drive(
     const delegations = new Map<string, Delegation>();
     const sidekick: SidekickOwner = yield* useSidekickOwner({
       follow: () => follow,
+      loop: { environment: options.profile },
       assembly: options.profile.sidekickAssembly,
       projectCwd: options.profile.projectCwd,
       workspace,
@@ -6193,6 +6194,7 @@ function sidekickReadingOf(
             started: owner.busyStarted,
             response: live?.response,
             evaluating: live?.phase === "evaluating",
+            answered: owner.answered,
             asked: live?.asked,
             phase: live?.phase,
           },
@@ -6864,7 +6866,7 @@ function messageKey(conversation: string, message: number): string {
 function requestOf(
   known: SidekickReading,
   conversation: string,
-  turn: number,
+  turn: number | null,
 ): { readonly request?: string } {
   const answered = known.answers.find(
     (one) => one.conversation === conversation && one.turn === turn,

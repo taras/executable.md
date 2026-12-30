@@ -709,6 +709,8 @@ export interface ReplSidekickReading {
     readonly started: number;
     readonly response?: string;
     readonly evaluating: boolean;
+    /** The message is answered, and only its document has steps left. */
+    readonly answered?: boolean;
     readonly asked?: "person" | "automatic";
     readonly phase?: "pending" | "generating" | "evaluating";
   };
@@ -17845,6 +17847,10 @@ function pendingSidekickStatus(
     return undefined;
   }
   const pending = reading.pending;
+  // The reply is on the screen, so a last row here would only move it.
+  if (pending?.answered === true) {
+    return undefined;
+  }
   const response = pending?.response;
   const waiting =
     response === undefined
