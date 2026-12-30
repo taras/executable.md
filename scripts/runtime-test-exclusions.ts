@@ -171,7 +171,7 @@ const COMPILED_BINARY: RuntimeExclusion[] = [
   {
     path: "scripts/tests/component-form-dispatch.test.ts",
     reason:
-      "drives the compiled `dist/xmd`, which only `deno compile` produces and which no test shard builds — the subject is the binary's two loaded copies of core, a shape no Node or Bun run can build or exercise, and one the Deno shards saw only while an unrelated Deno-only build test happened to share a shard and leave the binary behind. The `smoke` job builds through README.md#Build and runs it there, beside the other suites whose subject is the binary",
+      "the smoke job builds the Deno dist/xmd consumed by this suite; the standalone-bun job runs the same form-dispatch cases against the Bun executable it builds",
     issue: "https://github.com/taras/executable.md/issues/567",
   },
   {
