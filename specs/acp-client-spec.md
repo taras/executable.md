@@ -861,8 +861,11 @@ named as asked.
 
 A held prompt can carry a host-supplied ordered list of PNG images. The ACPX
 provider sends them as image content blocks with the prompt text. The backend's
-advertised image capability determines whether that turn can start. The Agent package
-journals the text, and the caller supplies any durable references to the images.
+advertised image capability determines whether that turn can start. The bundled
+Codex worker advertises image support and sends each ACP image block to the App
+Server as an image input with a base64 data URL, alongside the text in the same
+turn and in the original order. The Agent package journals the text, and the
+caller supplies any durable references to the images.
 
 `prompt` returns source and runs none of it. A host that means to run what came
 back decides that itself and asks here, because a generated root is evaluated
