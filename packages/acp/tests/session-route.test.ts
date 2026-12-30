@@ -17,7 +17,7 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { all, ensure, scoped, sleep, spawn, until, useScope, withResolvers } from "effection";
 import type { Operation } from "effection";
-import { ensureDir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
+import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { randomUUID } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import * as os from "node:os";
@@ -29,7 +29,6 @@ import {
   createDenoSessionRouteStore,
   createMemorySessionRouteStore,
   createSessionRouteStoreFromIO,
-  hasDenoSessionRouteStore,
   parseAgentSessionRoute,
   serializeAgentSessionRoute,
 } from "../src/session-route.ts";
@@ -41,7 +40,9 @@ import type {
   AgentSessionRouteV3,
 } from "../src/session-route.ts";
 import type { ExecutableBuildBindingV1 } from "@executablemd/agent/api";
-import { cliBase } from "@executablemd/test-support/launch";
+import { cliRuntime, runtimeModuleBase, shellQuote } from "@executablemd/test-support/launch";
+import { exec } from "@effectionx/process";
+import { durableRouteStore } from "./fixtures/session-route-store.ts";
 
 const KEY: AgentSessionKey = {
   provider: "acpx",
@@ -113,10 +114,7 @@ function* workspace(): Operation<string> {
 /** Both stores, so every semantic case is asserted against each. */
 function* stores(): Operation<{ name: string; store: AgentSessionRouteStore }[]> {
   const root = yield* workspace();
-  const durable = createDenoSessionRouteStore(root);
-  if (!durable) {
-    throw new Error("this host keeps no durable routes");
-  }
+  const durable = durableRouteStore(root);
   return [
     { name: "memory", store: createMemorySessionRouteStore() },
     { name: "file", store: durable },
@@ -223,7 +221,7 @@ describe("Tier SR — the construction route", () => {
 
   it("SR7: a record that names another session refuses", function* () {
     const root = yield* workspace();
-    const store = createDenoSessionRouteStore(root)!;
+    const store = durableRouteStore(root);
     const directory = path.join(root, "routes");
     yield* ensureDir(directory);
     // Planted under this key's digest, naming a different one: a moved
@@ -270,7 +268,7 @@ describe("Tier SR — the construction route", () => {
 
     for (const [name, content] of planted) {
       const root = yield* workspace();
-      const store = createDenoSessionRouteStore(root)!;
+      const store = durableRouteStore(root);
       const directory = path.join(root, "routes");
       yield* ensureDir(directory);
       const record = path.join(directory, `${agentSessionKeyDigest(KEY)}.json`);
@@ -294,7 +292,7 @@ describe("Tier SR — the construction route", () => {
 
   it("SR8: the namespace is the coordinator's, with 0700 directories and 0600 records", function* () {
     const root = yield* workspace();
-    const store = createDenoSessionRouteStore(root)!;
+    const store = durableRouteStore(root);
     yield* store.publish(clientNative());
 
     const directory = path.join(root, "routes");
@@ -311,7 +309,7 @@ describe("Tier SR — the construction route", () => {
 
   it("SR9: no staging file survives a publication", function* () {
     const root = yield* workspace();
-    const store = createDenoSessionRouteStore(root)!;
+    const store = durableRouteStore(root);
     yield* store.publish(acpFirst());
     yield* store.publish(clientNative());
 
@@ -319,91 +317,94 @@ describe("Tier SR — the construction route", () => {
     expect(entries).toEqual([`${agentSessionKeyDigest(KEY)}.json`]);
   });
 
-  it("SR13: a publication whose write failed leaves neither staging file nor winner", function* () {
-    // The namespace holds exactly the winners. A staging file is how a winner
-    // is made durable before anything can observe it, and a write that failed
-    // part-way is precisely when one would be left behind — so cleanup is
-    // registered before the write rather than after it.
-    const root = yield* workspace();
-    const directory = path.join(root, "routes");
-    const original = Deno.writeTextFile.bind(Deno);
-    let failed = false;
-    let store;
+  // These faults exercise the Deno adapter's filesystem calls.
+  if (cliRuntime() === "deno") {
+    it("SR13: a publication whose write failed leaves neither staging file nor winner", function* () {
+      // The namespace holds exactly the winners. A staging file is how a winner
+      // is made durable before anything can observe it, and a write that failed
+      // part-way is precisely when one would be left behind — so cleanup is
+      // registered before the write rather than after it.
+      const root = yield* workspace();
+      const directory = path.join(root, "routes");
+      const original = Deno.writeTextFile.bind(Deno);
+      let failed = false;
+      let store;
 
-    try {
-      Object.defineProperty(Deno, "writeTextFile", {
-        configurable: true,
-        // Writes a partial record, then fails: the state the contract cares
-        // about is a file that exists and is not a winner.
-        value: (target: string | URL, data: string, options?: Deno.WriteFileOptions) => {
-          if (!failed && String(target).endsWith(".staging")) {
-            failed = true;
-            return original(target, data.slice(0, 12), options).then(() => {
-              throw new Error("the record could not be written");
-            });
-          }
-          return original(target, data, options);
-        },
-      });
-
-      // Built while the fault is installed: the store reads its filesystem
-      // surface off the host once, when it is created.
-      store = createDenoSessionRouteStore(root)!;
-      let raised: Error | undefined;
       try {
-        yield* store.publish(clientNative());
-      } catch (error) {
-        raised = error instanceof Error ? error : new Error(String(error));
+        Object.defineProperty(Deno, "writeTextFile", {
+          configurable: true,
+          // Writes a partial record, then fails: the state the contract cares
+          // about is a file that exists and is not a winner.
+          value: (target: string | URL, data: string, options?: Deno.WriteFileOptions) => {
+            if (!failed && String(target).endsWith(".staging")) {
+              failed = true;
+              return original(target, data.slice(0, 12), options).then(() => {
+                throw new Error("the record could not be written");
+              });
+            }
+            return original(target, data, options);
+          },
+        });
+
+        // Built while the fault is installed: the store reads its filesystem
+        // surface off the host once, when it is created.
+        store = createDenoSessionRouteStore(root)!;
+        let raised: Error | undefined;
+        try {
+          yield* store.publish(clientNative());
+        } catch (error) {
+          raised = error instanceof Error ? error : new Error(String(error));
+        }
+        expect(raised?.message).toContain("could not be written");
+      } finally {
+        Object.defineProperty(Deno, "writeTextFile", { configurable: true, value: original });
       }
-      expect(raised?.message).toContain("could not be written");
-    } finally {
-      Object.defineProperty(Deno, "writeTextFile", { configurable: true, value: original });
-    }
 
-    // Nothing at all: no winner, and no residue beside where one would go.
-    expect(yield* until(readdir(directory))).toEqual([]);
-    expect(yield* store.read(KEY)).toBe(undefined);
+      // Nothing at all: no winner, and no residue beside where one would go.
+      expect(yield* until(readdir(directory))).toEqual([]);
+      expect(yield* store.read(KEY)).toBe(undefined);
 
-    // And the namespace still works: the next publication creates the sole winner.
-    const winner = yield* store.publish(clientNative());
-    expect(yield* store.read(KEY)).toEqual(winner);
-    expect(yield* until(readdir(directory))).toEqual([`${agentSessionKeyDigest(KEY)}.json`]);
-  });
+      // And the namespace still works: the next publication creates the sole winner.
+      const winner = yield* store.publish(clientNative());
+      expect(yield* store.read(KEY)).toEqual(winner);
+      expect(yield* until(readdir(directory))).toEqual([`${agentSessionKeyDigest(KEY)}.json`]);
+    });
 
-  it("SR14: a flush that failed closes the file it opened", function* () {
-    const root = yield* workspace();
-    const original = Deno.open.bind(Deno);
-    let opened = 0;
-    let closed = 0;
-    try {
-      Object.defineProperty(Deno, "open", {
-        configurable: true,
-        value: (target: string, options?: Deno.OpenOptions) =>
-          original(target, options).then((file) => {
-            opened += 1;
-            return {
-              sync: () => Promise.reject(new Error("the record could not be flushed")),
-              close() {
-                closed += 1;
-                file.close();
-              },
-            };
-          }),
-      });
-      const store = createDenoSessionRouteStore(root)!;
-      let raised = "";
+    it("SR14: a flush that failed closes the file it opened", function* () {
+      const root = yield* workspace();
+      const original = Deno.open.bind(Deno);
+      let opened = 0;
+      let closed = 0;
       try {
-        yield* store.publish(clientNative());
-      } catch (error) {
-        raised = String(error);
+        Object.defineProperty(Deno, "open", {
+          configurable: true,
+          value: (target: string, options?: Deno.OpenOptions) =>
+            original(target, options).then((file) => {
+              opened += 1;
+              return {
+                sync: () => Promise.reject(new Error("the record could not be flushed")),
+                close() {
+                  closed += 1;
+                  file.close();
+                },
+              };
+            }),
+        });
+        const store = createDenoSessionRouteStore(root)!;
+        let raised = "";
+        try {
+          yield* store.publish(clientNative());
+        } catch (error) {
+          raised = String(error);
+        }
+        expect(raised).toContain("could not be flushed");
+      } finally {
+        Object.defineProperty(Deno, "open", { configurable: true, value: original });
       }
-      expect(raised).toContain("could not be flushed");
-    } finally {
-      Object.defineProperty(Deno, "open", { configurable: true, value: original });
-    }
-    expect([opened, closed]).toEqual([1, 1]);
-    expect(yield* until(readdir(path.join(root, "routes")))).toEqual([]);
-  });
+      expect([opened, closed]).toEqual([1, 1]);
+      expect(yield* until(readdir(path.join(root, "routes")))).toEqual([]);
+    });
+  }
 
   it("SR15: a cancelled publication ends after the host work it started, and starts no more", function* () {
     // The caller releases the session's ownership once this has ended.
@@ -458,37 +459,46 @@ describe("Tier SR — the construction route", () => {
     const ready = path.join(root, "go");
     const fixture = path.join(import.meta.dirname!, "fixtures", "session-route-publisher.ts");
 
-    const children = [
+    const [command, ...prefix] = runtimeModuleBase(fixture, true);
+    if (command === undefined) {
+      throw new Error("this runtime has no process launcher");
+    }
+    const candidates = [
       "aaaaaaaa-1111-2222-3333-444444444444",
       "bbbbbbbb-1111-2222-3333-444444444444",
-    ].map((native) =>
-      new Deno.Command(cliBase()[0]!, {
-        args: ["run", "--allow-all", fixture, root, KEY.sessionKey, native, ready],
-        stdout: "piped",
-        stderr: "piped",
-      }).output(),
+    ];
+    const children = [];
+    for (const native of candidates) {
+      children.push(
+        yield* spawn(() =>
+          exec(shellQuote(command), {
+            arguments: [...prefix, root, KEY.sessionKey, native, ready],
+          }).expect(),
+        ),
+      );
+    }
+
+    for (const native of candidates) {
+      while (!(yield* exists(`${ready}.${native}`))) {
+        yield* sleep(5);
+      }
+    }
+    yield* writeTextFile(ready, "go");
+
+    const outputs = yield* all(children);
+    const winners = outputs.map(
+      (output) => JSON.parse(output.stdout.trim()) as AgentSessionRouteV1,
     );
-
-    // Both exist before either may publish.
-    yield* until(new Promise((resolve) => setTimeout(resolve, 300)));
-    yield* writeTextFile(ready, "go\n");
-
-    const outputs = yield* all(children.map((child) => until(child)));
-    const decoder = new TextDecoder();
-    const winners = outputs.map((output) => {
-      expect(output.code).toBe(0);
-      return JSON.parse(decoder.decode(output.stdout).trim()) as AgentSessionRouteV1;
-    });
 
     // Both processes published, exactly one account exists, and both adopted
     // the same one.
     expect(winners[0]).toEqual(winners[1]);
-    const store = createDenoSessionRouteStore(root)!;
+    const store = durableRouteStore(root);
     expect(yield* store.read(KEY)).toEqual(winners[0]);
   });
 
   it("SR11: this host keeps durable routes", function* () {
-    expect(hasDenoSessionRouteStore()).toBe(true);
+    expect(durableRouteStore(yield* workspace())).toBeDefined();
   });
 });
 
