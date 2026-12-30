@@ -34,7 +34,7 @@ export function* useDenoRepl(entrypoint?: string, launcher?: string): Operation<
     launcher === undefined || entrypoint === undefined
       ? undefined
       : {
-          command: [process.execPath, "run", "--allow-all", entrypoint],
+          command: [process.execPath, "run", "--quiet", "--allow-all", entrypoint],
           ...(launcher === "repository-task"
             ? { assignments: { XMD_REPL_DENO_PROFILE: "repository-task" } }
             : {}),

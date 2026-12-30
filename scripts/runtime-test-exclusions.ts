@@ -36,6 +36,12 @@ const DERIVED_SCOPE = "https://github.com/taras/executable.md/issues/144";
 
 const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
   {
+    path: "packages/cli/tests/repl-deno-launch-reopen-pty.test.ts",
+    reason:
+      "executes the printed reopen commands from the Deno repository task and installed xmd-dev source launcher; Node and Bun do not provide those Deno launch profiles, while their REPL exits are exercised by repl-exit-pty.test.ts",
+    issue: "https://github.com/taras/executable.md/issues/1007",
+  },
+  {
     path: "packages/cli/tests/agent-usage-calibration.test.ts",
     reason:
       "runs examples/agent-usage/calibrate.ts as `deno run` and its source host as the Deno CLI entrypoint; the subject is that Deno-hosted calibration driver, and the Node and Bun shards have no `deno` on PATH",
