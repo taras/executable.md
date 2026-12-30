@@ -1,11 +1,10 @@
 /**
  * The live repository behavior, assembled where it can be.
  *
- * Kept apart from `run-repositories.ts` because that module is on the shared
- * command path and this one names the Deno adapter, whose
- * checkout locks need the `Deno` global. Node and Bun configure no native
- * provider, so shared code does not import it. Only `deno.ts`, `compiled.ts` and the
- * two REPL hosts beside them import this file, and all of them are Deno.
+ * Kept apart from `run-repositories.ts` because this module names the native
+ * Git adapter. Deno uses its default lock opener; Bun supplies its descriptor
+ * opener for ordinary runs. Only the Deno source and compiled entrypoints
+ * select the retained REPL host from this module.
  *
  * Ordinary managed checkouts live beneath `~/.xmd/repositories`; workspace-marked
  * REPL entries use their session workspace. Checkouts survive every
@@ -34,6 +33,7 @@ import { replRepositoryInstallation } from "./repl/repositories/deno/provider.ts
 import { replRepositoryPlugin } from "./repl/repositories/plugin.ts";
 import type { HelperAssembly } from "@executablemd/git/credential-helper";
 import { DEFAULT_REPOSITORY_ROOT } from "./run-repositories.ts";
+import type { AdvisoryLockOpener } from "@executablemd/git/deno";
 import { ReplEntryHost } from "./repl-entry-installation.ts";
 import type { ReplEntryInstallation } from "./repl-entry-installation.ts";
 
@@ -43,7 +43,8 @@ import type { ReplEntryInstallation } from "./repl-entry-installation.ts";
  * The same Plugin by name and vocabulary as the provider-neutral one — it
  * delegates the whole of that install, declarations and admissions included —
  * with GitHub issue configuration for REPL and native Git initialization for
- * ordinary runs. Node and Bun select the neutral value.
+ * ordinary runs. Node selects the neutral value; Bun selects this for ordinary
+ * runs while retaining its existing REPL host selection.
  *
  * GitHub endpoint and credential environment reads belong to the
  * adapter inside `@executablemd/git`, which reads them when an invoked
@@ -56,6 +57,20 @@ export function denoRunRepositories(
   helper: HelperAssembly,
   root: string = DEFAULT_REPOSITORY_ROOT,
 ): Plugin {
+  return nativeRunRepositories(replRepositoryPlugin(gitPluginWithIssueOptions), helper, { root });
+}
+
+export function nativeRunRepositories(
+  bundled: Plugin,
+  helper: HelperAssembly,
+  {
+    root = DEFAULT_REPOSITORY_ROOT,
+    lockOpener,
+  }: {
+    readonly root?: string;
+    readonly lockOpener?: AdvisoryLockOpener;
+  } = {},
+): Plugin {
   // Copied here, at construction, rather than held as the caller's object.
   // What an execution initializes with has to be what this host selected: a
   // caller that kept a reference and changed a field afterwards would be
@@ -63,10 +78,6 @@ export function denoRunRepositories(
   // selection the command already made. The caller's own object is neither
   // mutated nor frozen — this is a copy, and the copy is what is used.
   const configured = snapshot(helper);
-  // The same CLI assembly the default selection uses, constructed once here, so
-  // a `repl` request reaches this command's entry-history admission through
-  // this configured variant as well.
-  const bundled = replRepositoryPlugin(gitPluginWithIssueOptions);
   return {
     // The bundled name, because this *is* the bundled Plugin: an operator
     // selecting `--plugin git` is naming this value, and two values under one
@@ -92,6 +103,7 @@ export function denoRunRepositories(
         *init(_args, next): Operation<void> {
           yield* useRunComposition({
             root,
+            ...(lockOpener === undefined ? {} : { lockOpener }),
             // The directory this execution starts in, which is where the
             // ambient repository is discovered from. Read at initialization
             // through the contextual Api rather than from the process, so an

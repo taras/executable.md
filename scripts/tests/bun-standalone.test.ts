@@ -37,7 +37,7 @@ import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { spawn as spawnChild } from "node:child_process";
+import { spawn as spawnChild, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { cp, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { delimiter, isAbsolute, join, relative } from "node:path";
@@ -63,6 +63,8 @@ import { bridgeProgram, compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
 import { readWorkspaceManifests } from "../setup-bun-deps.ts";
 import { embeddedAdapterIdentities } from "../../packages/acp/embedded-adapters.ts";
+import { verifyBunCredentialLauncher } from "../../packages/cli/tests/support/bun-credential-launcher.ts";
+import { checkoutOf, repositorySlot } from "@executablemd/git/deno";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const TIMEOUT = 60_000;
@@ -154,6 +156,30 @@ function environment(directory: string): Record<string, string> {
     TMP: directory,
     ...(analysisCache === undefined ? {} : { PSModuleAnalysisCachePath: analysisCache }),
   };
+}
+
+/** Prepare one real checkout under a disposable home. */
+function gitFixture(args: readonly string[], directory: string): string {
+  const result = spawnSync("git", [...args], {
+    cwd: directory,
+    encoding: "utf8",
+    env: {
+      ...environment(directory),
+      ...(process.env.PATH === undefined ? {} : { PATH: process.env.PATH }),
+      GIT_CONFIG_GLOBAL: join(directory, "missing-global-config"),
+      GIT_CONFIG_SYSTEM: join(directory, "missing-system-config"),
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_AUTHOR_NAME: "Fixture",
+      GIT_AUTHOR_EMAIL: "fixture@example.invalid",
+      GIT_COMMITTER_NAME: "Fixture",
+      GIT_COMMITTER_EMAIL: "fixture@example.invalid",
+    },
+  });
+  if (result.status !== 0) {
+    throw new Error(`git fixture command failed with status ${result.status}`);
+  }
+  return result.stdout.trim();
 }
 
 interface Elsewhere {
@@ -611,6 +637,47 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       expect(fromSource.stdout).toBe(standalone.stdout);
     }
     expect(yield* until(readdir(xmd.cache))).toEqual([]);
+  });
+
+  it("runs real managed Git work with an isolated HOME", function* () {
+    const xmd = yield* useElsewhere(binary);
+    const seed = join(xmd.directory, "seed");
+    const remote = join(xmd.directory, "remote.git");
+    gitFixture(["init", "--initial-branch=main", seed], xmd.directory);
+    yield* writeTextFile(join(seed, "tracked.md"), "tracked\n");
+    gitFixture(["add", "tracked.md"], seed);
+    gitFixture(["commit", "-m", "tracked"], seed);
+    gitFixture(["clone", "--bare", seed, remote], xmd.directory);
+    const document = join(xmd.directory, "probe.md");
+    yield* writeTextFile(
+      document,
+      `<Repository name="managed" url=${JSON.stringify(remote)} as="selected" />\n`,
+    );
+
+    const result = yield* xmd.run(["run", document, "--raw"], {
+      PATH: process.env.PATH ?? "",
+    });
+
+    expect(result.code).toBe(0);
+    const root = join(xmd.directory, ".xmd", "repositories");
+    const slot = repositorySlot(root, remote, "managed");
+    const checkout = checkoutOf(slot);
+    expect(gitFixture(["show", "HEAD:tracked.md"], checkout)).toBe("tracked");
+    expect((yield* until(readdir(join(root, "locks", "repository")))).length > 0).toBe(true);
+    expect(result.stderr).toBe("");
+  });
+
+  it("starts the standalone credential helper outside the checkout", function* () {
+    const xmd = yield* useElsewhere(binary);
+    yield* verifyBunCredentialLauncher(
+      {
+        runtime: "bun-compiled",
+        platform: WINDOWS ? "windows" : "unix",
+        execPath: binary,
+      },
+      xmd.directory,
+      environment(xmd.directory),
+    );
   });
 
   it("carries the packaged documents and each package's own documentation", function* () {
