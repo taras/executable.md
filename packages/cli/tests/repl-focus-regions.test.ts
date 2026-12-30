@@ -51,6 +51,17 @@ const WIDE = { columns: 160, rows: 36 };
 const MEDIUM = { columns: 120, rows: 30 };
 const NARROW = { columns: 72, rows: 20 };
 
+function readingContains(one: ScreenReading, side: "source" | "output", row: number): boolean {
+  const divider = one.rows.findIndex((line) => line.includes("│  Output ─"));
+  return (
+    divider >= 0 &&
+    one.rows.some(
+      (line, at) =>
+        (side === "source" ? at < divider : at > divider) && line.includes(`Reading row ${row} `),
+    )
+  );
+}
+
 function* key(page: ReplPage, name: PageKey): Operation<void> {
   const before = page.screen().index;
   yield* page.key(name);
@@ -242,26 +253,27 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* page.until("the selected Round", (one) => !one.shows("New round draft"));
     yield* page.type("\x075");
     yield* page.until("the Round reading focused", (one) => one.focuses("Round 1"));
-    yield* key(page, "Alt+ArrowDown");
-    yield* key(page, "Alt+ArrowDown");
-    yield* key(page, "Alt+ArrowDown");
-    yield* key(page, "Alt+ArrowDown");
-    yield* key(page, "End");
-    const documentContains = (one: ScreenReading, row: number) =>
-      one.rows.some((line) => line.includes(`│  Reading row ${row} `));
-    yield* page.until("the reading's final row", (one) => documentContains(one, 49));
+    yield* page.press("Reading row 0", { onRow: "(none retained)" });
+    yield* page.key("End");
+    yield* page.until("the reading's final row", (one) => readingContains(one, "source", 49));
     yield* key(page, "Home");
-    yield* page.until("the reading's first row", (one) => documentContains(one, 0));
+    yield* page.until("the reading's first row", (one) => readingContains(one, "source", 0));
     yield* key(page, "PageDown");
     yield* key(page, "ArrowUp");
     yield* key(page, "Enter");
+    yield* page.press("Output", { onRow: "Output ─" });
+    yield* page.key("Home");
+    yield* page.until(
+      "the Output reading's first row",
+      (one) => readingContains(one, "output", 0) && !readingContains(one, "output", 49),
+    );
     yield* key(page, "End");
-    yield* page.until("the final Output row", (one) => documentContains(one, 49));
+    yield* page.until("the final Output row", (one) => readingContains(one, "output", 49));
     // Leaving for the other reading and coming back keeps both places reached.
     const reached = page.screen().rows;
     yield* key(page, "Tab");
     yield* key(page, "Backtab");
-    yield* page.until("the same final row", (one) => documentContains(one, 49));
+    yield* page.until("the same final row", (one) => readingContains(one, "output", 49));
     expect(page.screen().rows).toEqual(reached);
     yield* draftFocus(page);
     expect(page.screen().shows("kept-draft")).toBe(true);
