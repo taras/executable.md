@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { when } from "@effectionx/converge";
 import { exists, readTextFile } from "@effectionx/fs";
 import { describe, it } from "@executablemd/test-support/bdd";
-import { expect } from "expect";
+import { expect } from "@executablemd/test-support/expect";
 import { Ok, scoped, spawn } from "effection";
 import type { Operation, Result } from "effection";
 
