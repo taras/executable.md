@@ -26,6 +26,7 @@ import { runCli } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { useCompositionComponents } from "@executablemd/git";
 import { useRunComposition } from "@executablemd/git/deno";
+import { testManagedGitLockOptions } from "../../git/tests/support/managed-lock.ts";
 import { FileStream } from "../src/file-stream.ts";
 
 /** Git, with an environment a caller's own configuration cannot reach into. */
@@ -108,7 +109,11 @@ function runOrdinary(
     yield* useHostFiles();
     yield* installAgentComponents();
     yield* useCompositionComponents();
-    yield* useRunComposition({ root: options.root, cwd: options.cwd });
+    yield* useRunComposition({
+      root: options.root,
+      cwd: options.cwd,
+      ...testManagedGitLockOptions(),
+    });
     if (options.agent !== undefined) {
       yield* options.agent();
     }

@@ -20,6 +20,7 @@ import { useCompositionComponents } from "../../src/composition/installation.ts"
 import { useRunComposition } from "../../src/deno/run-composition/provider.ts";
 import { ManagedCheckoutError } from "../../src/deno/run-composition/errors.ts";
 import { boundedJournalResult } from "../../../test-support/subprocess-journal.ts";
+import { testManagedGitLockOptions } from "./managed-lock.ts";
 
 /** What the parent reads back off this process's stdout. */
 export interface ChildOutcome {
@@ -52,7 +53,7 @@ await main(function* () {
       );
       yield* useHostFiles();
       yield* useCompositionComponents();
-      yield* useRunComposition({ root, cwd });
+      yield* useRunComposition({ root, cwd, ...testManagedGitLockOptions() });
       return yield* collect(yield* execute({ ...inlineSource(source), stream }));
     })();
     outcome = { kind: "selected", bound: String(rendered).trim() };
