@@ -2108,12 +2108,14 @@ describe("Tier SYN — the record one occurrence keeps", () => {
   it("SYN22: a cancelled reference tears down and commits no record", function* () {
     const stream = yield* useJournalStream(ROOT_PATH);
     const teardown: string[] = [];
+    const entered = withResolvers<void>();
     const hanging: ExecutionInstallation = {
       *install(): Operation<void> {
         yield* useSyntax(function* (): Operation<SyntaxSymbols> {
           yield* ensure(function* () {
             teardown.push("released");
           });
+          entered.resolve();
           yield* suspend();
           throw new Error("unreachable");
         });
@@ -2124,8 +2126,8 @@ describe("Tier SYN — the record one occurrence keeps", () => {
       const running = yield* spawn(function* () {
         yield* run("<Syntax />\n", [hanging], stream);
       });
-      // Long enough for the reference to be entered and suspended.
-      yield* sleep(20);
+      // Spawn does not prove the reference reached its cleanup registration.
+      yield* entered.operation;
       yield* running.halt();
     });
 
