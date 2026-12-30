@@ -1,12 +1,9 @@
-import { join } from "node:path";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
-import { readTextFile, writeTextFile } from "@effectionx/fs";
+import { readTextFile } from "@effectionx/fs";
 import type { Operation } from "effection";
-import { API } from "@executablemd/runtime";
 import { sidekickChanged } from "../src/repl/editor/sidekick-change.ts";
-import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import {
   documentPane,
   documentRows,
@@ -112,39 +109,7 @@ for (const size of EDITOR_SIZES) {
       expect(saved.shows("Sidekick changed")).toBe(false);
     });
 
-    it("says on its own row why a patch was not saved, in fewer words at the smallest size", function* () {
-      const newer = `${SOURCE}newer\n`;
-      yield* API.Files.around({
-        *writeTextFile([request], next) {
-          if (request.path === DOCUMENT_PATH && request.expectedContent === SOURCE) {
-            // Change disk after auto-save has captured the expected bytes.
-            yield* writeTextFile(join(request.cwd, request.path), newer);
-          }
-          return yield* next(request);
-        },
-      });
-      const { page, file } = yield* openDocument(size, SOURCE);
-      yield* tellSidekick(
-        page,
-        "Number it",
-        [patch("@@ -2,2 +2,2 @@\n \n-one\n+1")],
-        "Not numbered.",
-      );
-      const shown = yield* page.until("why not", (one) => one.shows("Not saved: "));
-      const at = cell(shown, "Not saved: ");
-      const { right } = documentPane(shown);
-      expect(shown.rows[at.row].slice(at.column, right).trimEnd()).toBe(
-        size.columns < 120
-          ? "Not saved: file changed on disk"
-          : "Not saved: the file changed on disk",
-      );
-      const { screen } = page.repl.terminal;
-      expect(screen?.styleAt(at.column, at.row).foreground).toBe(REPL_PALETTE.waiting);
-      expect(cell(shown, "Copy link").row).toBe(at.row + 1);
-      expect(yield* readTextFile(file)).toBe(newer);
-    });
-
-    it("keeps marking a patch to a clean document after it is saved", function* () {
+    it("keeps marking patches to a saved document while they wait for Save", function* () {
       const { page, file } = yield* openDocument(size, SOURCE);
       yield* tellSidekick(
         page,
@@ -155,8 +120,8 @@ for (const size of EDITOR_SIZES) {
       const shown = yield* page.until("the change", (one) =>
         one.shows("Sidekick changed lines 3–4"),
       );
-      expect(shown.shows("Edited")).toBe(false);
-      expect(yield* readTextFile(file)).toContain("\n1\n1a\ntwo\n");
+      expect(shown.shows(`${DOCUMENT_PATH}  Edited`)).toBe(true);
+      expect(yield* readTextFile(file)).toBe(SOURCE);
       expect(marked(shown)).toEqual(["3▎", "4▎"]);
 
       // A second patch joins the first, which has moved down a line.
@@ -170,6 +135,12 @@ for (const size of EDITOR_SIZES) {
         one.shows("Sidekick changed lines 2, 4–5"),
       );
       expect(marked(both)).toEqual(["2▎", "4▎", "5▎"]);
+      expect(yield* readTextFile(file)).toBe(SOURCE);
+
+      yield* pressed(page, "Save");
+      const saved = yield* page.until("saved text", (one) => !one.shows("Edited"));
+      expect(marked(saved)).toEqual([]);
+      expect(yield* readTextFile(file)).toBe("# Release\nSoon.\n\n1\n1a\ntwo\nthree\n\ntail\n");
     });
 
     it("points at the place where Sidekick only deleted lines", function* () {

@@ -8435,9 +8435,7 @@ export function* prepareFrame(
     }
     actionRefusal = fitted.value.text;
   }
-  const documentAsks = documentVisible(view)
-    ? documentAsked(view.live.document, profileFor(view.size) === "narrow")
-    : undefined;
+  const documentAsks = documentVisible(view) ? documentAsked(view.live.document) : undefined;
   // The question starts the row its answers end where it fits there whole, and
   // takes the rows above them where it does not.
   // No room at all there fits no row, so the question goes above.
