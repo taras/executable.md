@@ -767,6 +767,58 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     expect(described.stdout).toContain("Mark the output as the selected Plugin's.");
   });
 
+  it("runs a Plugin installed from a local npm tarball", function* () {
+    const xmd = yield* useElsewhere(binary);
+    const plugin = join(xmd.directory, "plugin");
+    const name = "@xmd-rehearsal/local-plugin";
+    yield* ensureDir(plugin);
+    yield* writeTextFile(
+      join(plugin, "package.json"),
+      JSON.stringify({ name, version: "1.0.0", type: "module", exports: "./plugin.mjs" }),
+    );
+    yield* copyFile(
+      join(ROOT, "packages/cli/tests/fixtures/plugins/external.mjs"),
+      join(plugin, "plugin.mjs"),
+    );
+
+    const archive = "xmd-rehearsal-local-plugin-1.0.0.tgz";
+    const bun = shellQuote(process.execPath);
+    const env = { ...environment(xmd.directory), ...xmd.packages };
+    yield* exec(bun, {
+      arguments: [
+        "--no-env-file",
+        "pm",
+        "pack",
+        "--ignore-scripts",
+        "--destination",
+        xmd.directory,
+      ],
+      cwd: plugin,
+      env,
+    }).expect();
+    yield* writeTextFile(
+      join(xmd.directory, "package.json"),
+      JSON.stringify({ private: true, dependencies: { [name]: "file:./" + archive } }),
+    );
+    yield* exec(bun, {
+      arguments: ["--no-env-file", "install", "--ignore-scripts"],
+      cwd: xmd.directory,
+      env,
+    }).expect();
+
+    yield* writeTextFile(join(xmd.directory, "document.md"), "installed plugin probe");
+    const stock = yield* xmd.run(["run", "document.md", "--raw"]);
+    expect(stock.code).toBe(0);
+    expect(stock.stdout.trim()).toBe("installed plugin probe");
+    expect(stock.stderr).toBe("");
+
+    const selected = yield* xmd.run([`--plugin=${name}`, "run", "document.md", "--raw"]);
+    expect(selected.code).toBe(0);
+    expect(selected.stdout).toBe(stock.stdout);
+    expect(selected.stderr).toContain("external-fixture: loaded");
+    expect(selected.stderr).toContain("external-fixture: installed for run");
+  });
+
   it("selects a Plugin directory over its sibling file", function* () {
     const xmd = yield* useElsewhere(binary);
     const announcingPlugin = (marker: string): string =>
