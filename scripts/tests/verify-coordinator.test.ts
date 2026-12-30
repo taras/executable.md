@@ -423,6 +423,17 @@ describe("CP8 — the comparison covers three things and always runs", () => {
 });
 
 describe("CP9 — the report emits the first failure whole and names the rest", () => {
+  it("names a participant exception even when its child wrote output", function* () {
+    const { host, lines, emitted } = recorder({ throws: [PRODUCER, "node"] });
+
+    expect(yield* verify(host)).toEqual(1);
+    expect(emitted).toEqual([`<output of ${PRODUCER}>`]);
+    const report = lines.join("\n");
+    expect(report).toContain("build never started");
+    expect(report).toContain("node never started");
+    expect(report).not.toContain("build      0s (exit 1)");
+  });
+
   it("emits one spool, in participant order, and names later failures", function* () {
     const { host, lines, emitted } = recorder({ codes: { node: 1, bun: 1 } });
 
