@@ -232,6 +232,8 @@ jobs:
           while IFS= read -r file; do
             test "$(wc -l < "$file.sha256")" -eq 1
             read -r digest name extra < "$file.sha256"
+            name=${name%$'\r'}
+            name=${name#\*}
             [[ "$digest" =~ ^[0-9a-f]{64}$ && "$name" == "$file" && -z "$extra" ]]
             printf '%s  %s\n' "$digest" "$file"
           done < "$RUNNER_TEMP/expected-release-assets" > checksums.txt
