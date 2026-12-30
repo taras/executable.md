@@ -3,7 +3,7 @@ import { expect } from "@executablemd/test-support/expect";
 import { all, race, scoped, sleep, spawn, suspend, until } from "effection";
 import type { Operation } from "effection";
 import { ensureDir, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
-import { chmod, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -44,6 +44,27 @@ function gate(): Gate {
 }
 
 describe("replaceThroughStaging", () => {
+  it("keeps a full-space write failure when staging cleanup also fails", function* () {
+    const file = yield* target("before");
+    const fullSpace = Object.assign(new Error("controlled full-space write"), {
+      code: "ENOSPC",
+    });
+    let observed: unknown;
+    yield* FileWrites.with(
+      (staged) => mkdir(staged).then(() => Promise.reject(fullSpace)),
+      function* () {
+        try {
+          yield* replaceThroughStaging(file, "after");
+        } catch (error) {
+          observed = error;
+        }
+      },
+    );
+    expect(observed).toBe(fullSpace);
+    expect(yield* readTextFile(file)).toBe("before");
+    expect((yield* directoryOf(file)).filter((name) => name !== "package.json")).toHaveLength(1);
+  });
+
   it("replaces the file and leaves no staging behind", function* () {
     const file = yield* target("before");
 

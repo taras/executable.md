@@ -66,15 +66,28 @@ export function* replaceThroughStaging(path: URL, contents: string): Operation<v
   const staged = stagedPath(path);
 
   let pending: Promise<unknown> = Promise.resolve();
+  let failed = false;
   yield* ensure(function* () {
     yield* settled(pending);
-    yield* until(rm(staged, { force: true }));
+    try {
+      yield* until(rm(staged, { force: true }));
+    } catch (error) {
+      if (!failed) {
+        throw error;
+      }
+      console.error(`staged publication cleanup failed at ${fileURLToPath(staged)}`);
+    }
   });
 
-  pending = write(staged, contents);
-  yield* until(pending);
-  pending = replace(staged, path);
-  yield* until(pending);
+  try {
+    pending = write(staged, contents);
+    yield* until(pending);
+    pending = replace(staged, path);
+    yield* until(pending);
+  } catch (error) {
+    failed = true;
+    throw error;
+  }
 }
 
 function why(error: unknown): string {
