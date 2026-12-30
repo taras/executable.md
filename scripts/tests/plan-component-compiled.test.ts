@@ -36,9 +36,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { expectPackagedPlan } from "./packaged-plan-catalog.ts";
+
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const BINARY = path.join(ROOT, "dist", "xmd");
-const COMPONENT = path.join(ROOT, "packages/cli/src/documents/Plan.md");
 const TIMEOUT = 60_000;
 
 /** The CLI as this checkout runs it, for the source half of the journey. */
@@ -53,9 +54,6 @@ describe("compiled xmd", { sanitizeOps: false, sanitizeResources: false }, () =>
     if (!(yield* exists(BINARY))) {
       throw new Error(`${BINARY} is missing — run \`deno task build\` before this case`);
     }
-
-    const source = yield* readTextFile(COMPONENT);
-    const digest = createHash("sha256").update(source, "utf8").digest("hex");
 
     // Somewhere that is not the checkout, with an include of its own: a lookup
     // that reached for the working directory or the component search path would
@@ -81,38 +79,7 @@ describe("compiled xmd", { sanitizeOps: false, sanitizeResources: false }, () =>
     const entries = catalog.categories.flatMap(
       (category: { entries: unknown[] }) => category.entries,
     );
-    const plan = entries.find((entry: { name?: string }) => entry?.name === "Plan");
-
-    expect(plan).toBeDefined();
-    expect(plan.sourceKind).toBe("declared-markdown");
-    // The identity, whole: a build that embedded different bytes under this
-    // name reports a different digest, and one that embedded none reports no
-    // entry at all.
-    expect(plan.origin).toEqual({
-      kind: "declared-markdown",
-      origin: "@executablemd/cli/Plan.md",
-      digest,
-    });
-    expect(plan.forms).toEqual(["paired"]);
-    // A text component: what it renders is the approved program source, so a
-    // build still reporting a declared return is one that embedded the bytes
-    // from before this stack.
-    expect(plan.returnMode).toBe("text");
-
-    // And the private capabilities are not syntax any build lets a document
-    // write.
-    const names = entries.map((entry: { name?: string }) => entry?.name);
-    for (const name of [
-      "PlanInputs",
-      "PlanWriter",
-      "PlanProgress",
-      "CheckDraft",
-      "AdmitPlan",
-      "ClassifyPlanResponse",
-      "PlanInformation",
-    ]) {
-      expect(names).not.toContain(name);
-    }
+    yield* expectPackagedPlan(entries);
 
     // `<Syntax />` is public, and the compiled binary describes it exactly once
     // from the canonical origin. The protected tier ships inside the binary
