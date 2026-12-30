@@ -177,7 +177,7 @@ const COMPILED_BINARY: RuntimeExclusion[] = [
   {
     path: "scripts/tests/plan-component-compiled.test.ts",
     reason:
-      "asks the compiled `dist/xmd` which `<Plan>` Component source it carries, and only `deno compile --include` embeds that asset — no test shard builds the binary, so the suite belongs beside the other compiled-binary evidence the `smoke` job builds for through README.md#Build",
+      "the smoke job builds the Deno dist/xmd consumed by the Plan command and component journeys; the standalone-bun suite checks the packaged Plan catalog against the same assertions",
     issue: "https://github.com/taras/executable.md/issues/567",
   },
   {
