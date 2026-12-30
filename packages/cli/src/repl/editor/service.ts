@@ -108,6 +108,8 @@ interface OpenDocument {
   readonly path: string;
   /** The file's text when it was last read or written here, or undefined if disk changed before reopen. */
   readonly saved: string | undefined;
+  /** The text a Save is writing, until its outcome is known. */
+  readonly writing?: string;
   /** SHA-256 hex digest of the exact on-disk saved base bytes. */
   readonly baseSha256: string;
   /** Whether every line of the file ends in CRLF, which the text here leaves out. */
@@ -188,8 +190,17 @@ function* fileStamp(path: string): Operation<string | undefined> {
   }
 }
 
-function isEdited({ caret, saved }: OpenDocument): boolean {
-  return saved === undefined || caret.value !== saved;
+function isEdited({ caret, saved, writing }: OpenDocument): boolean {
+  return (
+    saved === undefined ||
+    caret.value !== saved ||
+    (writing !== undefined && caret.value !== writing)
+  );
+}
+
+/** Whether a newer file may take the document's place. */
+function followsFile(document: OpenDocument): boolean {
+  return document.writing === undefined && !isEdited(document);
 }
 
 function patchResult(document: OpenDocument, lines?: string): EditorPatchResult {
@@ -985,6 +996,23 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
       }
       const { path, loaded, caret, baseSha256 } = held;
       const content = onDisk(caret.value, held);
+      const landed = { saved: caret.value, baseSha256: sha256Text(content) };
+      let settledWrite = false;
+      put({ ...held, writing: caret.value });
+      yield* ensure(function* () {
+        if (settledWrite) {
+          return;
+        }
+        // A stopped Save may already have replaced the file.
+        const disk = yield* readText(path);
+        if (held?.loaded === loaded) {
+          hold({
+            ...held,
+            writing: undefined,
+            ...(disk.ok && disk.value === content ? landed : {}),
+          });
+        }
+      });
       let expectedContent: string | undefined;
       let failed: { readonly asking?: Asking; readonly notice?: ReplDocumentNotice } | undefined;
       let why = "it could not be saved";
@@ -1033,12 +1061,14 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
           }
         }
       }
-      // Typing continues while a reply's save runs, and what it added is unsaved.
+      settledWrite = true;
+      // Edits continue while a save runs, and what they changed is unsaved.
       if (held?.loaded === loaded) {
         hold({
           ...settled(held),
+          writing: undefined,
           history: { ...held.history, open: false },
-          ...(failed ?? { saved: caret.value, baseSha256: sha256Text(content) }),
+          ...(failed ?? landed),
         });
       }
       if (failed === undefined) {
@@ -1203,12 +1233,12 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
       let checkNow = true;
       let pollsUntilReconcile = DOCUMENT_RECONCILE_POLLS;
       while (session === watchSession && held?.path === path) {
-        if (checkNow && !isEdited(held)) {
+        if (checkNow && followsFile(held)) {
           yield* sleep(DOCUMENT_SETTLE_MS);
           if (session !== watchSession || held?.path !== path) {
             return;
           }
-          if (!isEdited(held)) {
+          if (followsFile(held)) {
             const before = held;
             const beforeVersion = textVersion;
             // Refresh metadata before reading so a write arriving during the
@@ -1218,7 +1248,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
               return;
             }
             if (
-              !isEdited(held) &&
+              followsFile(held) &&
               held.loaded === before.loaded &&
               held.saved === before.saved &&
               textVersion === beforeVersion
@@ -1231,7 +1261,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
                 held !== undefined &&
                 held.path === path &&
                 held.saved !== undefined &&
-                !isEdited(held) &&
+                followsFile(held) &&
                 held.loaded === before.loaded &&
                 held.saved === before.saved &&
                 textVersion === beforeVersion;
@@ -1252,7 +1282,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         if (session !== watchSession || held?.path !== path) {
           return;
         }
-        if (isEdited(held)) {
+        if (!followsFile(held)) {
           continue;
         }
         const next = yield* fileStamp(file);

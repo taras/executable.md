@@ -19,9 +19,11 @@ import { ReplClipboard } from "../src/repl/clipboard.ts";
 import { ReplProjectAccess } from "../src/repl/document-mount.ts";
 import { editorDeclaration, editorOpenDeclaration } from "../src/repl/editor/component.ts";
 import { editorPlugin } from "../src/repl/editor/plugin.ts";
+import { readRecovery, sha256Text } from "../src/repl/editor/recovery.ts";
 import { useEditor } from "../src/repl/editor/service.ts";
+import { PAIRED_DIRECTORY } from "../src/repl/sidekick/history.ts";
 import { TodoDirectoryWatch } from "../src/repl/todo/watch.ts";
-import { useMountedHost } from "./support/mounted-repl.ts";
+import { mountedExecution, useMountedHost } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading, ScreenScope } from "./support/repl-page.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
@@ -137,6 +139,57 @@ function* recordWrites(path: string): Operation<readonly string[]> {
     },
   });
   return writes;
+}
+
+/** Hold the first write of the release notes, before it starts or once its text is on disk. */
+function* holdWrite(timing: "before" | "after") {
+  const started = withResolvers<void>();
+  const release = withResolvers<void>();
+  let gated = true;
+  yield* API.Files.around({
+    *writeTextFile([request], next) {
+      if (request.path !== "docs/release.md" || !gated) {
+        return yield* next(request);
+      }
+      gated = false;
+      if (timing === "after") {
+        const written = yield* next(request);
+        started.resolve();
+        yield* release.operation;
+        return written;
+      }
+      started.resolve();
+      yield* release.operation;
+      return yield* next(request);
+    },
+  });
+  return { started: started.operation, release: release.resolve };
+}
+
+/** Type before the paragraph, press Save, and have a patch take the typing out while it writes. */
+function* restoreDuringSave(page: ReplPage, started: Operation<void>): Operation<string> {
+  yield* open(page, "docs/release.md", "Opened.");
+  yield* intoDocument(page, page.screen().size);
+  yield* page.type("mine ");
+  yield* page.until("unsaved edit", (one) => one.shows("3 mine Check"));
+  const reply = editorPatch("docs/release.md", `@@ -3,1 +3,1 @@\n-mine ${LONG}\n+${LONG}\n`);
+  const before = page.repl.fake.prompts.length;
+  page.repl.fake.script({ deltas: [reply.slice(0, 20), reply.slice(20)], holdAfter: 1 });
+  page.repl.fake.script({ reply: "<Output>Restored during save.</Output>" });
+  yield* intoMessage(page);
+  yield* typed(page, "Patch while saving.");
+  yield* page.press("Send");
+  yield* page.repl.fake.streamingTurns(1);
+  yield* page.press("Save", { onRow: "Format" });
+  yield* started;
+  page.repl.fake.releaseDeltas();
+  // deno-lint-ignore require-yield
+  yield* when(function* () {
+    expect(page.repl.fake.prompts.length).toBeGreaterThanOrEqual(before + 2);
+  });
+  // Longer than a clean document takes to follow its file.
+  yield* sleep(900);
+  return page.repl.fake.prompts[before + 1] ?? "";
 }
 
 function* showRounds(page: ReplPage, size: { columns: number }): Operation<void> {
@@ -1600,6 +1653,117 @@ describe("Document editor", () => {
     );
     expect(yield* readTextFile(file)).toContain("Tell the team.");
   });
+
+  for (const timing of ["before", "after"] as const) {
+    it(`keeps a patch that restores the saved text while Save is held ${timing} its write lands`, function* () {
+      const write = yield* holdWrite(timing);
+      const { page, project } = yield* mounted(size);
+      const file = join(project, "docs/release.md");
+      const written = SOURCE.replace("Check", "mine Check");
+      const feedback = yield* restoreDuringSave(page, write.started);
+      expect(yield* readTextFile(file)).toBe(timing === "before" ? SOURCE : written);
+
+      write.release();
+      yield* replied(page, "Restored during save.");
+      yield* page.until(
+        "the restored text beside the written file",
+        (one) => one.shows("3▎Check that every") && one.shows("docs/release.md  Edited"),
+      );
+      expect(yield* readTextFile(file)).toBe(written);
+      expect(feedback).toContain('"saved": false');
+      expect(feedback).toContain('"lines": "3"');
+      expect(feedback).toContain('"notice": "In the editor, not saved."');
+      const workspace = join(page.repl.root, PAIRED_DIRECTORY, yield* mountedExecution(page.repl));
+      yield* when(function* () {
+        const kept = yield* readRecovery(workspace);
+        expect(kept?.text).toBe(SOURCE);
+        expect(kept?.baseSha256).toBe(sha256Text(written));
+      });
+
+      // Undo returns to what Save wrote, and the clean document follows its file again.
+      yield* page.press("Undo");
+      yield* page.until(
+        "the written text",
+        (one) => one.shows("3 mine Check") && !one.shows("Edited"),
+      );
+      yield* writeTextFile(file, "Newer.\n");
+      yield* page.until("the newer file", (one) => one.shows("1 Newer.") && !one.shows("Edited"));
+    });
+  }
+
+  for (const failure of ["changed", "unwritable"] as const) {
+    if (failure === "unwritable" && process.platform === "win32") {
+      continue;
+    }
+    it(`compares a restoring patch with the previous saved copy when Save meets ${failure === "changed" ? "a changed" : "an unwritable"} file`, function* () {
+      const write = yield* holdWrite("before");
+      const { page, project } = yield* mounted(size);
+      const docs = join(project, "docs");
+      const file = join(docs, "release.md");
+      yield* restoreDuringSave(page, write.started);
+      if (failure === "unwritable") {
+        yield* scoped(function* () {
+          yield* ensure(() => until(chmod(docs, 0o755)));
+          yield* until(chmod(docs, 0o555));
+          write.release();
+          yield* page.until(
+            "why it was not saved",
+            (one) =>
+              one.shows("× Not saved: this file cannot be") &&
+              one.shows("3▎Check that every") &&
+              !one.shows("Edited"),
+          );
+        });
+        expect(yield* readTextFile(file)).toBe(SOURCE);
+        yield* writeTextFile(file, "Newer.\n");
+      } else {
+        yield* writeTextFile(file, "Newer.\n");
+        write.release();
+      }
+      yield* page.until("the newer file", (one) => one.shows("1 Newer.") && !one.shows("Edited"));
+      expect(yield* readTextFile(file)).toBe("Newer.\n");
+    });
+  }
+
+  for (const stopped of [false, true]) {
+    it(`keeps an Undo to the saved text while Save and open is writing${stopped ? " and is stopped" : ""}`, function* () {
+      const write = yield* holdWrite("after");
+      const { page, project } = yield* mounted(size);
+      const file = join(project, "docs/release.md");
+      const written = SOURCE.replace("Check", "mine Check");
+      yield* open(page, "docs/release.md", "Opened.");
+      yield* intoDocument(page, size);
+      yield* page.type("mine ");
+      yield* page.until("unsaved edit", (one) => one.shows("3 mine Check"));
+      yield* askFor(page, "docs/other.md", "Open settled.");
+      yield* answer(page, "Save and open");
+      yield* write.started;
+      yield* page.until("Stop Sidekick visible", (one) => one.shows("Stop Sidekick"));
+      yield* page.press("Undo");
+      yield* page.until(
+        "the undone text while its Save writes",
+        (one) => one.shows("3 Check that every") && one.shows("docs/release.md  Edited"),
+      );
+      yield* sleep(900);
+      if (stopped) {
+        yield* page.press("Stop Sidekick");
+        yield* page.until("Sidekick stopped", (one) => !one.shows("Stop Sidekick"));
+      } else {
+        write.release();
+        yield* replied(page, "Open settled.");
+        expect(page.repl.fake.prompts.at(-1)).toContain("received more unsaved edits while saving");
+      }
+      yield* sleep(900);
+      expect(page.screen().shows("3 Check that every")).toBe(true);
+      expect(page.screen().shows("docs/release.md  Edited")).toBe(true);
+      expect(yield* readTextFile(file)).toBe(written);
+      yield* page.press("Redo");
+      yield* page.until(
+        "the written text",
+        (one) => one.shows("3 mine Check") && !one.shows("Edited"),
+      );
+    });
+  }
 
   it("keeps the first document open when edits arrive during a gated Save and open write", function* () {
     const writeStarted = withResolvers<void>();
