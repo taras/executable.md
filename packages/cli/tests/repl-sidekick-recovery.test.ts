@@ -4379,7 +4379,7 @@ function* liveFeedback(
     throw first.error;
   }
   yield* held.fake.streamingTurns(1);
-  dispatch.hold();
+  dispatch.stop();
   return { dispatch, first: first.value };
 }
 function* stoppedFeedback(): Operation<{ held: Harness; effects(): number }> {
@@ -4539,7 +4539,7 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
     expect(cold.owner.humanStop).toBe(undefined);
     expect(cold.dispatch.queue.held).toBe(undefined);
     const refused = yield* cold.dispatch.send("Propose the next step from the counted result.");
-    expect(refused.ok ? "" : refused.error.message).toContain("cannot be established");
+    expect(refused.ok ? "" : refused.error.message).toContain("Feedback receipt is unknown");
     const review = yield* cold.owner.reviewRecovery();
     expect(review.ok && review.value.requests).toHaveLength(1);
     expect(held.fake.prompts).toHaveLength(2);
@@ -4560,7 +4560,7 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
         throw next.error;
       }
       yield* failing("message", failure, text);
-      expect((yield* dispatch.resume()).ok).toBe(true);
+      expect((yield* dispatch.start()).ok).toBe(true);
       const done = yield* next.value.completion;
       return done.ok ? undefined : done.error;
     });
@@ -4581,7 +4581,7 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
     if (!different.ok) {
       throw different.error;
     }
-    expect((yield* other.dispatch.resume()).ok).toBe(true);
+    expect((yield* other.dispatch.start()).ok).toBe(true);
     yield* awaitedFact("the refused different instruction", function* () {
       return other.dispatch.queue.held?.kind === "failure";
     });
@@ -4596,7 +4596,7 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
     if (!same.ok) {
       throw same.error;
     }
-    expect((yield* renewed.dispatch.resume()).ok).toBe(true);
+    expect((yield* renewed.dispatch.start()).ok).toBe(true);
     const sent = yield* same.value.completion;
     if (!sent.ok) {
       throw sent.error;
@@ -4674,7 +4674,7 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
     });
     expect(dispatch.queue.held).toBe(undefined);
     const refused = yield* dispatch.send("Propose the next step from the counted result.");
-    expect(refused.ok ? "" : refused.error.message).toContain("cannot be established");
+    expect(refused.ok ? "" : refused.error.message).toContain("Feedback receipt is unknown");
     expect(held.fake.prompts).toHaveLength(2);
   });
 
@@ -4738,7 +4738,7 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
     if (!next.ok) {
       throw next.error;
     }
-    expect((yield* cold.dispatch.resume()).ok).toBe(true);
+    expect((yield* cold.dispatch.start()).ok).toBe(true);
     yield* inspecting.operation;
     const save = yield* spawn(() => cold.owner.configure({ model: "saved-model" }));
     yield* saving.operation;
@@ -4836,7 +4836,7 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
     if (!next.ok) {
       throw next.error;
     }
-    expect((yield* dispatch.resume()).ok).toBe(true);
+    expect((yield* dispatch.start()).ok).toBe(true);
     yield* awaitedFact("the different instruction to send or refuse", function* () {
       return dispatch.queue.held !== undefined || next.value.snapshot.terminal !== undefined;
     });
@@ -5008,7 +5008,7 @@ describe("1183 — the exact live feedback request is the only exception", () =>
     const during = yield* coldOwner(held, administered("clean"));
     expect(during.owner.recoveryPending).toBe(true);
     const refused = yield* during.dispatch.send("Explain the counted result.");
-    expect(refused.ok ? "" : refused.error.message).toContain("cannot be established");
+    expect(refused.ok ? "" : refused.error.message).toContain("Feedback receipt is unknown");
     const queued = yield* dispatch.send("When that finishes, explain the changes.");
     expect(queued.ok && queued.value.snapshot.state).toBe("queued");
     expect(held.fake.prompts).toHaveLength(2);
@@ -5022,7 +5022,7 @@ describe("1183 — the exact live feedback request is the only exception", () =>
     const after = yield* coldOwner(held, administered("clean"));
     expect(after.owner.recoveryPending).toBe(true);
     const again = yield* after.dispatch.send("Explain the counted result.");
-    expect(again.ok ? "" : again.error.message).toContain("cannot be established");
+    expect(again.ok ? "" : again.error.message).toContain("Feedback receipt is unknown");
     const read = after.owner.reading;
     if (!read.ok) {
       throw read.error;
@@ -5374,7 +5374,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
     );
     expect(first.shows("Click X or press Esc")).toBe(false);
     expect(first.found("Retry", { after: text })).toBe(1);
-    yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("Start Sidekick"));
     yield* sendMessage(page, secondText);
     yield* awaited("the second failed ensure", () => held.host.fake.ensured.length > ensured + 1);
     expect(held.host.fake.prompts).toHaveLength(prompts);
@@ -5395,7 +5395,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
         sidekickIdle(one),
     );
     expect(secondFailed.shows("Click X or press Esc")).toBe(false);
-    yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("Start Sidekick"));
     yield* page.press("Retry", { after: secondText });
     yield* page.until("the retry's reply", (one) => one.shows("Retried once."));
     expect(held.host.fake.prompts).toHaveLength(prompts + 1);

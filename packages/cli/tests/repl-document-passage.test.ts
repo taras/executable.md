@@ -270,7 +270,7 @@ describe("Change built-in passage program", () => {
     const [waiting] = reopened.queue.pending;
     expect(waiting?.text).toBe(message.display);
     held.fake.script({ reply: "<Output>Because.</Output>" });
-    expect(yield* reopened.resume()).toEqual(Ok(undefined));
+    expect(yield* reopened.start()).toEqual(Ok(undefined));
     expect((yield* waiting.exchange.completion).ok).toBe(true);
     const asked = (yield* records(held.execution)).flatMap((record) =>
       record.kind === "message" ? [record] : [],
@@ -562,7 +562,7 @@ describe("Change built-in passage program", () => {
     });
 
     // Resume while first exchange is STILL active: queued observer must see held -> queued.
-    const resumed = yield* dispatch.resume();
+    const resumed = yield* dispatch.start();
     expect(resumed.ok).toBe(true);
     expect(run.status).toEqual({ state: "queued", ahead: 1 });
     expect(held.fake.prompts).toHaveLength(1);

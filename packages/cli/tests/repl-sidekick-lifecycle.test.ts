@@ -105,6 +105,7 @@ import {
   submitForm,
   trayFound,
   typed,
+  TRAY_CONTROLS,
 } from "./support/screen-journeys.ts";
 
 import {
@@ -1065,7 +1066,7 @@ describe("Tier PV — generation that ended without a reply", () => {
     expect(read.chat.filter((record) => record.kind === "response")).toEqual([]);
     expect(repl.fake.prompts).toHaveLength(1);
 
-    yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("Start Sidekick"));
     yield* intoComposer(page);
     yield* sendMessage(page, "again");
     yield* page.until(
@@ -1936,7 +1937,10 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     // And a later message asks a new question, with the same field names and an
     // empty form: the values typed into the stopped one are not an answer to it.
     repl.fake.script({ reply: asks(SIDEKICK_ASKS, "Asking again.") });
-    yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
+    // Stop leaves Sidekick stopped until Start, even with nothing waiting.
+    yield* page.until("Start after Stop", (one) => trayFound(one, "Start Sidekick") === 1);
+    yield* page.press("Start Sidekick", TRAY_CONTROLS);
+    yield* page.until("Sidekick started again", (one) => !one.shows("Start Sidekick"));
     yield* intoComposer(page);
     yield* sendMessage(page, "ask again");
     yield* page.until("the next question announcing itself", (one) =>
@@ -2388,7 +2392,10 @@ describe("Follow: mounted Stop owns continuation", () => {
     });
     yield* page.until("Entry Stop retired after settlement", (one) => roundStops(one) === 0);
     expect(page.repl.fake.prompts).toHaveLength(1);
-    yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
+    // Stop leaves Sidekick stopped until Start, even with nothing waiting.
+    yield* page.until("Start after Stop", (one) => trayFound(one, "Start Sidekick") === 1);
+    yield* page.press("Start Sidekick", TRAY_CONTROLS);
+    yield* page.until("Sidekick started again", (one) => !one.shows("Start Sidekick"));
     yield* intoComposer(page);
     expect(page.repl.fake.prompts).toHaveLength(1);
     page.repl.fake.script({
