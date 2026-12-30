@@ -750,6 +750,32 @@ a missing entry ships a binary without its asset, a stale one embeds nothing
 while reading as coverage, and a redundant one is rejected against the
 whole-package entry that already covers it.
 
+### npm tarballs for a Bun rehearsal
+
+From a separate checkout prepared with Bun, run:
+
+```sh
+bun --no-install --no-env-file scripts/build-npm-bun.ts 0.16.0 /path/to/new-directory
+```
+
+Use the version declared by the workspace. The command checks both manifests
+for every publishable member before emitting packages. The destination must
+be a new directory outside the checkout with an existing parent. It receives
+the complete set of tarballs after all packages build and pack successfully.
+
+TypeScript runs under Bun and emits ESM and declarations from each member's
+public exports and Node bin entry. The package includes the runtime modules
+behind supplied declarations, the packaged Markdown and notices, and the
+repository license. Workspace dependencies stay external and carry release
+version ranges. Builds use the prepared dependency graph. Packing disables
+lifecycle scripts.
+
+Install the resulting tarballs together in a separate consumer with local
+overrides for the workspace packages. Verify the public imports and
+declaration resolution, the installed CLI version and document execution,
+and the packaged component help. This command produces local rehearsal
+artifacts. The tagged publish workflow uses the production path in §3.
+
 ### The standalone Bun build
 
 `scripts/compile-bun.ts` compiles `packages/cli/src/bun-compiled.ts` into an
