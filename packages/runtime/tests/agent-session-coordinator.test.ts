@@ -9,8 +9,12 @@
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { exec } from "@effectionx/process";
+import { exists } from "@effectionx/fs";
+import { cliRuntime, runtimeModuleBase, shellQuote } from "@executablemd/test-support/launch";
+import { sessionCoordinatorHost } from "./fixtures/session-coordinator-host.ts";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { until, ensure, scoped, spawn, withResolvers, all } from "effection";
+import { until, ensure, scoped, spawn, withResolvers, all, sleep } from "effection";
 import type { Operation } from "effection";
 import { readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -19,9 +23,6 @@ import { fileURLToPath } from "node:url";
 import process from "node:process";
 import {
   agentSessionKeyDigest,
-  createDenoAgentSessionCoordinator,
-  hasDenoAgentSessionCoordinator,
-  createDenoAgentSessionHost,
   parseAgentSessionOwnership,
   AgentSessionOwnershipError,
 } from "@executablemd/runtime";
@@ -32,11 +33,15 @@ const OTHER: AgentSessionKey = { ...KEY, sessionKey: "xmd:v1:elsewhere" };
 const OWNER = fileURLToPath(new URL("./fixtures/agent-session-owner.ts", import.meta.url));
 
 function coordinator(root: string) {
-  const built = createDenoAgentSessionCoordinator(root);
-  if (!built) {
-    throw new Error("this host builds no coordinator");
+  return sessionCoordinatorHost(root).coordinator;
+}
+
+function launchOwner(args: string[]) {
+  const [command, ...prefix] = runtimeModuleBase(OWNER, true);
+  if (command === undefined) {
+    throw new Error("this runtime has no process launcher");
   }
-  return built;
+  return exec(shellQuote(command), { arguments: [...prefix, ...args] });
 }
 
 function owner(kind: "session" | "prompt" | "native-launch", id: string) {
@@ -52,61 +57,40 @@ function* retained(root: string, key: AgentSessionKey): Operation<unknown> {
 
 /** A child that owns `key` and reports when it is really holding it. */
 function* holder(root: string, key: AgentSessionKey): Operation<{ kill: () => Operation<void> }> {
-  let child: Deno.ChildProcess | undefined;
-  let killed = false;
-  yield* ensure(function* () {
-    if (child) {
-      if (!killed) {
-        try {
-          child.kill("SIGKILL");
-        } catch {
-          /* Already exited. */
-        }
-      }
-      yield* until(child.status);
+  const child = yield* launchOwner([root, key.provider, key.agent, key.sessionKey]);
+  let joined = false;
+  function* kill(): Operation<void> {
+    if (!joined) {
       try {
-        yield* until(child.stderr.cancel());
+        process.kill(child.pid, "SIGKILL");
       } catch {
-        /* Already consumed. */
+        // The fixture may have already exited.
       }
+      yield* child.join();
+      joined = true;
     }
-  });
-  child = new Deno.Command(Deno.execPath(), {
-    args: ["run", "--allow-all", OWNER, root, key.provider, key.agent, key.sessionKey],
-    stdout: "piped",
-    stderr: "piped",
-    cwd: process.cwd(),
-  }).spawn();
+  }
+  yield* ensure(kill);
 
-  const reader = child.stdout.getReader();
-  const decoder = new TextDecoder();
-  let seen = "";
-  while (!seen.includes("owner:")) {
-    const chunk = yield* until(reader.read());
-    if (chunk.done) {
-      break;
-    }
-    seen += decoder.decode(chunk.value, { stream: true });
-  }
-  yield* until(reader.cancel());
-  if (!seen.includes("owner:active")) {
-    const failure = yield* until(new Response(child.stderr).text());
-    throw new Error(`the owner never took the session: ${seen}${failure}`);
-  }
-  return {
-    *kill() {
-      if (child && !killed) {
-        child.kill("SIGKILL");
-        killed = true;
-        yield* until(child.status);
+  const report = yield* scoped(function* () {
+    const output = yield* child.stdout;
+    const decoder = new TextDecoder();
+    let seen = "";
+    while (!seen.includes("\n")) {
+      const chunk = yield* output.next();
+      if (chunk.done) {
+        break;
       }
-    },
-  };
+      seen += decoder.decode(chunk.value, { stream: true });
+    }
+    return seen.trim();
+  });
+  expect(report).toBe("owner:active");
+  return { kill };
 }
 
 describe("Tier CO — the agent session coordinator", () => {
   it("CO1: this host coordinates, and a clean owner leaves the session idle", function* () {
-    expect(hasDenoAgentSessionCoordinator()).toBe(true);
     const root = yield* useTempDirectory("xmd-co-");
 
     const outcome = yield* coordinator(root).coordinate(
@@ -153,7 +137,7 @@ describe("Tier CO — the agent session coordinator", () => {
     expect(contended?.ok === false && contended.error.name).toBe("AgentSessionBusy");
   });
 
-  it("CO3: another Deno process contends on the same key, and not on another", function* () {
+  it("CO3: another process contends on the same key, and not on another", function* () {
     const root = yield* useTempDirectory("xmd-co-");
     const child = yield* holder(root, KEY);
 
@@ -315,6 +299,7 @@ describe("Tier CO — the agent session coordinator", () => {
   });
 });
 
+import { createBunAgentSessionHostIO } from "../bun-agent-session-io.ts";
 import {
   createAgentSessionHostFromIO,
   createDenoAgentSessionHostIO,
@@ -324,15 +309,8 @@ import type {
   AgentSessionHostFile,
 } from "../deno-agent-session-coordinator.ts";
 
-function host(root: string) {
-  const value = createDenoAgentSessionHost(root);
-  if (!value) {
-    throw new Error("Deno ownership host unavailable");
-  }
-  return value;
-}
 function* seed(root: string) {
-  const value = host(root);
+  const value = sessionCoordinatorHost(root);
   yield* value.coordinator.coordinate(KEY, owner("prompt", "abandoned"), function* () {
     return undefined;
   });
@@ -356,9 +334,10 @@ function code(result: { ok: boolean; error?: Error }) {
 }
 
 function realIO() {
-  const io = createDenoAgentSessionHostIO();
+  const io =
+    cliRuntime() === "bun" ? createBunAgentSessionHostIO() : createDenoAgentSessionHostIO();
   if (!io) {
-    throw new Error("Deno IO unavailable");
+    throw new Error("session host IO unavailable");
   }
   return io;
 }
@@ -555,7 +534,7 @@ describe("Explicit ownership recovery", () => {
   it("FR3: a real live holder stays busy; killed ownership still requires explicit matching force", function* () {
     const root = yield* useTempDirectory("xmd-force-");
     const child = yield* holder(root, KEY);
-    const value = host(root);
+    const value = sessionCoordinatorHost(root);
     const digest = agentSessionKeyDigest(KEY);
     const observed = yield* value.ownershipAdministration.inspectOwnership(digest);
     if (!observed.ok) {
@@ -598,59 +577,32 @@ describe("Explicit ownership recovery", () => {
   it("FR4: two real recovery processes elect at most one winner; the old expectation cannot reclaim a successor", function* () {
     const root = yield* useTempDirectory("xmd-force-");
     const { value, observed } = yield* seed(root);
-    const children: Deno.ChildProcess[] = [];
-    yield* ensure(function* () {
-      for (const child of children) {
-        try {
-          child.kill("SIGKILL");
-        } catch {}
-        yield* until(child.status);
+    const gate = join(root, "recover");
+    const children = [];
+    for (const id of ["first", "second"]) {
+      const ready = join(root, id);
+      children.push(
+        yield* spawn(() =>
+          launchOwner([
+            root,
+            KEY.provider,
+            KEY.agent,
+            KEY.sessionKey,
+            observed.recordRevision,
+            ready,
+            gate,
+          ]).expect(),
+        ),
+      );
+    }
+    for (const id of ["first", "second"]) {
+      while (!(yield* exists(join(root, id)))) {
+        yield* sleep(5);
       }
-    });
-    for (let i = 0; i < 2; i++) {
-      const child = new Deno.Command(Deno.execPath(), {
-        args: [
-          "run",
-          "--allow-all",
-          OWNER,
-          root,
-          KEY.provider,
-          KEY.agent,
-          KEY.sessionKey,
-          observed.recordRevision,
-        ],
-        stdin: "piped",
-        stdout: "piped",
-        stderr: "piped",
-      }).spawn();
-      children.push(child);
     }
-    const readers = children.map((c) => c.stdout.getReader());
-    for (const reader of readers) {
-      const ready = yield* until(reader.read());
-      expect(new TextDecoder().decode(ready.value)).toBe("recovery:ready\n");
-    }
-    for (const child of children) {
-      const writer = child.stdin.getWriter();
-      yield* until(writer.write(new Uint8Array([1])));
-      yield* until(writer.close());
-    }
-    const outputs = yield* all(
-      readers.map((reader) =>
-        (function* () {
-          let text = "";
-          while (true) {
-            const chunk = yield* until(reader.read());
-            if (chunk.done) {
-              break;
-            }
-            text += new TextDecoder().decode(chunk.value);
-          }
-          return text;
-        })(),
-      ),
-    );
-    expect(outputs.filter((s) => s.includes('"ok":true')).length).toBe(1);
+    yield* until(writeFile(gate, "recover"));
+    const outputs = yield* all(children);
+    expect(outputs.filter((output) => JSON.parse(output.stdout).ok === true).length).toBe(1);
     yield* value.coordinator.coordinate(KEY, owner("prompt", "successor"), function* () {
       return undefined;
     });
@@ -661,10 +613,6 @@ describe("Explicit ownership recovery", () => {
     ).toBe("stale-expectation");
     const current = yield* value.ownershipAdministration.inspectOwnership(observed.keyDigest);
     expect(current.ok && current.value.record.operationId).toBe("successor");
-    for (const child of children) {
-      yield* until(child.status);
-      yield* until(child.stderr.cancel());
-    }
   });
 
   for (const phase of ["open", "tryLock", "write", "sync", "rename", "directory-sync"]) {
@@ -738,7 +686,7 @@ describe("Explicit ownership recovery", () => {
       expect(unlocked).toBe(false);
       if (["write", "sync", "rename", "directory-sync"].includes(phase)) {
         const crossHost = yield* forced(
-          host(root).ownershipAdministration,
+          sessionCoordinatorHost(root).ownershipAdministration,
           observed.keyDigest,
           observed.recordRevision,
         );
@@ -747,7 +695,7 @@ describe("Explicit ownership recovery", () => {
       released.resolve();
       yield* halting;
       expect(unlocked).toBe(phase !== "open" && phase !== "tryLock" ? true : phase === "tryLock");
-      const current = yield* host(root).ownershipAdministration.inspectOwnership(
+      const current = yield* sessionCoordinatorHost(root).ownershipAdministration.inspectOwnership(
         observed.keyDigest,
       );
       if (!current.ok) {
@@ -807,7 +755,7 @@ describe("Explicit ownership recovery", () => {
       );
       expect(code(result)).toBe(phase === "write" ? "io-failure" : "publication-unknown");
       expect(!result.ok && result.error.cause).toBe(fault);
-      const current = yield* host(root).ownershipAdministration.inspectOwnership(
+      const current = yield* sessionCoordinatorHost(root).ownershipAdministration.inspectOwnership(
         observed.keyDigest,
       );
       if (!current.ok) {

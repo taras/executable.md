@@ -9,27 +9,27 @@
  * It lives in the repository rather than a temporary directory because it
  * imports workspace packages, which resolve only inside the project.
  */
-import { main, suspend, until } from "effection";
-import {
-  createDenoAgentSessionCoordinator,
-  createDenoAgentSessionHost,
-  agentSessionKeyDigest,
-} from "@executablemd/runtime";
+import { main, sleep, suspend, until } from "effection";
+import process from "node:process";
+import { stat, writeFile } from "node:fs/promises";
+import { agentSessionKeyDigest } from "@executablemd/runtime";
+import { sessionCoordinatorHost } from "./session-coordinator-host.ts";
 
-const [root, provider, agent, sessionKey, expectedRevision] = Deno.args;
+const [root, provider, agent, sessionKey, expectedRevision, ready, gate] = process.argv.slice(2);
 
 await main(function* () {
-  if (expectedRevision) {
-    const host = createDenoAgentSessionHost(root!);
-    if (!host) {
-      throw new Error("fixture host unavailable");
-    }
-    console.log("recovery:ready");
-    const reader = Deno.stdin.readable.getReader();
-    try {
-      yield* until(reader.read());
-    } finally {
-      reader.releaseLock();
+  const host = sessionCoordinatorHost(root!);
+  if (expectedRevision && ready && gate) {
+    yield* until(writeFile(ready, "ready"));
+    while (
+      !(yield* until(
+        stat(gate).then(
+          () => true,
+          () => false,
+        ),
+      ))
+    ) {
+      yield* sleep(5);
     }
     const result = yield* host.ownershipAdministration.forceRecoverOwnership({
       keyDigest: agentSessionKeyDigest({
@@ -49,12 +49,7 @@ await main(function* () {
     );
     return;
   }
-  const coordinator = createDenoAgentSessionCoordinator(root!);
-  if (!coordinator) {
-    console.log("owner:unavailable");
-    return;
-  }
-  const outcome = yield* coordinator.coordinate(
+  const outcome = yield* host.coordinator.coordinate(
     { provider: provider!, agent: agent!, sessionKey: sessionKey! },
     { kind: "native-launch", operationId: "00000000-0000-4000-8000-000000000001" },
     function* () {
