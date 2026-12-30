@@ -290,18 +290,6 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     issue: DERIVED_SCOPE,
   },
   {
-    path: "packages/cli/tests/retained-repository-push.test.ts",
-    reason:
-      "the subject is a REPL entry's native publication: it clones a managed checkout, reads and pushes to a real bare remote with real `git` children, holds that checkout's managed slot under a kernel-released exclusive advisory lock taken through the Deno runtime, and cuts an entry mid-command. The saved request, its admission and the owner-specified worker are provider-neutral and are proven on every runtime by packages/cli/tests/retained-repository-push-records.test.ts and packages/git/tests/git-host-owned.test.ts; that a runtime without the provider refuses <Git.Push /> before any native operation is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/cli/tests/retained-repository-pull-request.test.ts",
-    reason:
-      "the subject is a REPL entry's native pull request: it clones a managed checkout and publishes to a real bare remote with real `git` children, holds that checkout's managed slot under a kernel-released exclusive advisory lock taken through the Deno runtime, and reaches a GitHub model over a loopback listener. The saved request, the mixed Push and pull-request admission and the owner-specified worker are provider-neutral and are proven on every runtime by packages/cli/tests/retained-repository-pull-request-records.test.ts and packages/git/tests/git-host-owned.test.ts; that a runtime without the provider refuses <PullRequest> and its evidence reads before any native or remote operation is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
-    issue: "https://github.com/taras/executable.md/issues/967",
-  },
-  {
     path: "packages/cli/tests/repl-project-items-deno.test.ts",
     reason:
       "exercises the production REPL entry installation and launches the Deno ordinary command against a loopback GitHub; only Deno and the compiled binary install that Git provider. The provider-free Project.Items refusal and registration are covered on all runtimes by packages/cli/tests/run-composition.test.ts.",
@@ -473,5 +461,17 @@ exclusions.node.push(
     reason:
       "managed REPL selection holds checkout slots under kernel advisory locks, which Node cannot provide",
     issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/cli/tests/retained-repository-push.test.ts",
+    reason:
+      "the retained publication suite makes real Git pushes from a managed checkout under the production advisory lock, which the Node test host cannot open",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/cli/tests/retained-repository-pull-request.test.ts",
+    reason:
+      "the retained pull-request suite uses a managed checkout and calls a loopback GitHub model, and the Node test host cannot open the managed checkout advisory lock",
+    issue: "https://github.com/taras/executable.md/issues/967",
   },
 );
