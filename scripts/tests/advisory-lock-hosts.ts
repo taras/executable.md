@@ -1,12 +1,9 @@
 /**
  * This runtime's file locks, in the two shapes XMD's lock owners already take.
  *
- * Managed Git opens sidecars through an explicit opener. Upgrade uses a
- * test-scoped Deno global over the same Bun opener. Native agent sessions
- * use the production AgentSessionHostIO for each runtime.
+ * Managed Git and upgrade open sidecars through explicit openers. Native
+ * agent sessions use the production AgentSessionHostIO for each runtime.
  */
-import { ensure, resource } from "effection";
-import type { Operation } from "effection";
 import process from "node:process";
 import { bunManagedGitLockOpener } from "../../packages/runtime/bun-managed-git-lock.ts";
 import type { AdvisoryLockOpener } from "../../packages/git/src/deno/run-composition/advisory-lock.ts";
@@ -26,19 +23,6 @@ export const SESSION: AgentSessionKey = {
 
 /** Open, lock and close a managed Git sidecar through Bun's native descriptor lock. */
 export const bunGitLockOpener: AdvisoryLockOpener = bunManagedGitLockOpener;
-
-/** Let the owners that open through the `Deno` global open here, for this scope. */
-export function useLockFiles(): Operation<void> {
-  return resource<void>(function* (provide) {
-    if (!Reflect.has(globalThis, "Deno")) {
-      yield* ensure(() => {
-        Reflect.deleteProperty(globalThis, "Deno");
-      });
-      Reflect.set(globalThis, "Deno", { openSync: bunGitLockOpener });
-    }
-    yield* provide(undefined);
-  });
-}
 
 /** The files this runtime's production coordinator owns sessions through. */
 export function advisorySessionIO(): AgentSessionHostIO {

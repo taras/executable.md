@@ -1,0 +1,260 @@
+name: Bun release rehearsal
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Workspace version to rehearse, without the v prefix
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Verify version and prepare Bun transfer packets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - name: Check all publishable manifests
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          checked=0
+          for manifest in packages/*/deno.json; do
+            member=$(dirname "$manifest")
+            [ -f "$member/package.json" ] || continue
+            case "$(jq -r '.name // ""' "$manifest")" in
+              @executablemd/*) ;;
+              *) continue ;;
+            esac
+            if [ "$(jq -r '.private // false' "$member/package.json")" = true ]; then
+              continue
+            fi
+            for declared_in in "$manifest" "$member/package.json"; do
+              declared=$(jq -er '.version | strings | select(length > 0)' "$declared_in")
+              if [ "$declared" != "$VERSION" ]; then
+                printf '%s declares %s, expected %s\n' "$declared_in" "$declared" "$VERSION" >&2
+                exit 1
+              fi
+            done
+            checked=$((checked + 1))
+          done
+          test "$checked" -gt 0
+          printf 'Verified %s publishable workspace members at %s\n' "$checked" "$VERSION"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - name: Prepare the Linux x64 Bun producer
+        run: |
+          bun --no-install --no-env-file scripts/record-bun-host.ts x86_64-unknown-linux-gnu 1.5.0
+          bun --no-install --no-env-file scripts/setup-bun.ts
+      - name: Package the verified transfers
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu bun-1.5.0 markdown "$RUNNER_TEMP/rehearsal-markdown"
+          bash scripts/bun-transfer.sh "$GITHUB_SHA" x86_64-unknown-linux-gnu bun-1.5.0 markdown+tty "$RUNNER_TEMP/rehearsal-markdown-tty"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: rehearsal-markdown
+          path: ${{ runner.temp }}/rehearsal-markdown
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: rehearsal-markdown-tty
+          path: ${{ runner.temp }}/rehearsal-markdown-tty
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  candidate:
+    name: Bun candidate (${{ matrix.target }})
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-15
+            artifact: xmd-aarch64-apple-darwin
+            packet: ""
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+            artifact: xmd-x86_64-apple-darwin
+            packet: rehearsal-markdown
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+            artifact: xmd-x86_64-unknown-linux-gnu
+            packet: ""
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+            artifact: xmd-aarch64-unknown-linux-gnu
+            packet: rehearsal-markdown
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2025
+            artifact: xmd-x86_64-pc-windows-msvc.exe
+            packet: rehearsal-markdown-tty
+    env:
+      TARGET: ${{ matrix.target }}
+      ARTIFACT: ${{ matrix.artifact }}
+      PACKET: ${{ matrix.packet }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Preserve source line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: matrix.packet != ''
+        with:
+          name: ${{ matrix.packet }}
+          path: ${{ runner.temp }}/rehearsal-transfer
+      - name: Prepare and build the candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun --no-install --no-env-file scripts/record-bun-host.ts "$TARGET" 1.5.0
+          set --
+          if [ -n "$PACKET" ]; then
+            set -- --from "$RUNNER_TEMP/rehearsal-transfer"
+          fi
+          bun --no-install --no-env-file scripts/setup-bun.ts "$@"
+          binary=dist/xmd-rehearsal
+          if [ "$RUNNER_OS" = Windows ]; then
+            binary="$binary.exe"
+          fi
+          bun --no-install --no-env-file scripts/build-bun.ts --output "$binary"
+          mkdir "$RUNNER_TEMP/rehearsal-native"
+          artifact="$RUNNER_TEMP/rehearsal-native/$ARTIFACT"
+          cp "$binary" "$artifact"
+          bun --no-install --no-env-file scripts/smoke-documentation.ts "$artifact"
+      - name: Run the candidate without a JavaScript runtime on PATH
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="$RUNNER_TEMP/rehearsal-native/$ARTIFACT"
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          cd "$scratch"
+          mkdir bin
+          printf '<Output>standalone release proof</Output>\n' > proof.md
+          actual=$(env -i HOME="$scratch" PATH="$scratch/bin" "$binary" --version)
+          test "$actual" = "$VERSION"
+          actual=$(env -i HOME="$scratch" PATH="$scratch/bin" "$binary" run proof.md --raw)
+          test "$actual" = "standalone release proof"
+      - name: Run the candidate without a JavaScript runtime on Windows PATH
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $binary = Join-Path $env:RUNNER_TEMP "rehearsal-native/$env:ARTIFACT"
+          $scratch = Join-Path $env:RUNNER_TEMP "xmd-release-proof"
+          New-Item -ItemType Directory $scratch | Out-Null
+          Push-Location $scratch
+          try {
+            $env:Path = Join-Path $scratch 'bin'
+            New-Item -ItemType Directory $env:Path | Out-Null
+            $env:USERPROFILE = $scratch
+            $env:HOME = $scratch
+            Set-Content -Encoding utf8NoBOM proof.md '<Output>standalone release proof</Output>'
+            $actual = & $binary --version
+            if ($LASTEXITCODE -ne 0 -or $actual -cne $env:VERSION) { throw "Unexpected candidate version $actual" }
+            $actual = & $binary run proof.md --raw
+            if ($LASTEXITCODE -ne 0 -or $actual -cne 'standalone release proof') { throw "Candidate document failed" }
+          } finally {
+            Pop-Location
+            Remove-Item -Recurse -Force $scratch
+          }
+      - name: Record the native build's checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rehearsal-native"
+          if command -v sha256sum >/dev/null; then
+            sha256sum -- "$ARTIFACT" > "$ARTIFACT.sha256"
+          else
+            shasum -a 256 -- "$ARTIFACT" > "$ARTIFACT.sha256"
+          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: rehearsal-candidate-${{ matrix.target }}
+          path: ${{ runner.temp }}/rehearsal-native
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  assemble:
+    name: Verify the complete release asset set
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: rehearsal-candidate-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/rehearsal-release
+      - name: Check asset membership, integrity and corruption refusal
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          bun --no-install --no-env-file -e 'import { RELEASE_TARGETS } from "./packages/cli/src/release-targets.ts"; for (const row of RELEASE_TARGETS) console.log(row.artifact);' \
+            | sort > "$RUNNER_TEMP/expected-release-assets"
+          cd "$RUNNER_TEMP/rehearsal-release"
+          while IFS= read -r file; do
+            printf '%s\n%s.sha256\n' "$file" "$file"
+          done < "$RUNNER_TEMP/expected-release-assets" | sort > "$RUNNER_TEMP/expected-rehearsal-files"
+          printf '%s\n' * | sort > "$RUNNER_TEMP/actual-rehearsal-files"
+          diff -u "$RUNNER_TEMP/expected-rehearsal-files" "$RUNNER_TEMP/actual-rehearsal-files"
+          while IFS= read -r file; do
+            test "$(wc -l < "$file.sha256")" -eq 1
+            read -r digest name extra < "$file.sha256"
+            name=${name%$'\r'}
+            name=${name#\*}
+            [[ "$digest" =~ ^[0-9a-f]{64}$ && "$name" == "$file" && -z "$extra" ]]
+            printf '%s  %s\n' "$digest" "$file"
+          done < "$RUNNER_TEMP/expected-release-assets" > checksums.txt
+          sha256sum --check --strict checksums.txt
+          control=$(mktemp -d)
+          trap 'rm -rf "$control"' EXIT
+          asset=$(head -1 "$RUNNER_TEMP/expected-release-assets")
+          cp -- "$asset" "$control/"
+          awk -v name="$asset" '$2 == name' checksums.txt > "$control/checksums.txt"
+          printf 'corrupted' >> "$control/$asset"
+          if (cd "$control" && sha256sum --check --strict checksums.txt); then
+            printf 'Checksum verification accepted a corrupted release asset\n' >&2
+            exit 1
+          fi
+          while IFS= read -r file; do
+            rm -- "$file.sha256"
+          done < "$RUNNER_TEMP/expected-release-assets"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: bun-release-rehearsal
+          path: ${{ runner.temp }}/rehearsal-release
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
