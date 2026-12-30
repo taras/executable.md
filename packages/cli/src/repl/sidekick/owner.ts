@@ -175,7 +175,7 @@ import type { TurnContext } from "./feedback.ts";
 import type { PairedChatStorage } from "./repository.ts";
 import { readPackagedDocument, SIDEKICK_LOOP_DOCUMENT } from "../../packaged-document.ts";
 import { continuableRun } from "./loop-record.ts";
-import { runSidekickLoop } from "./loop.ts";
+import { runSidekickLoop, screenMessage } from "./loop.ts";
 import type { SidekickLoopEnvironment, SidekickLoopHost } from "./loop.ts";
 
 /** Why one explicit message could not be taken, or could not finish. */
@@ -2916,15 +2916,16 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
               exchange.replied = undefined;
               return Ok(Ok(null));
             }
-            // The response this text is, and otherwise the latest one: a document
-            // may trim or unwrap a response before it is run.
+            // Only a waiting response's own text runs. Standing in for one with
+            // other text would let a reply nobody ran pay for running another
+            // response again.
             const same = (one: string) => one.trim() === code.trim();
-            const other = exchange.elsewhere.findLastIndex(same);
+            const other = exchange.elsewhere.findIndex(same);
             let evaluating: Replied;
-            if (replied !== undefined && (other === -1 || same(replied.source))) {
+            if (replied !== undefined && same(replied.source)) {
               exchange.replied = undefined;
               evaluating = { ...replied, source: code };
-            } else if (exchange.elsewhere.length > 0) {
+            } else if (other !== -1) {
               exchange.elsewhere.splice(other, 1);
               if (owed?.kind === "message") {
                 exchange.owed = undefined;
@@ -2938,7 +2939,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
             } else {
               return Err(
                 new SidekickOwnerError(
-                  "<Sidekick.Evaluate /> runs each response once, and none is waiting.",
+                  "<Sidekick.Evaluate /> runs each response once, and this is not one that is waiting.",
                 ),
               );
             }
@@ -2982,6 +2983,10 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       last: SidekickTurn | undefined,
       answered: (turn: SidekickTurn) => void,
     ): Operation<Exchanged> {
+      const screened = yield* screenMessage(message.text);
+      if (!screened.ok) {
+        return { result: unanswered(screened, last) };
+      }
       const finished = withResolvers<void>();
       const exchange: Exchange = {
         ...held,

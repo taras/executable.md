@@ -6969,8 +6969,10 @@ starts nothing and writes nothing.
 | `<Prompt>` | Sends one turn and waits for the whole response | The response's program |
 | `<Sidekick.Evaluate code={…}>` | Runs that program once and shows its Output in the chat | A `Result`: the text to send next, or `null` when nothing is owed |
 
-When secret detection refuses a message, the message is neither saved nor sent.
-One sent from the message box stays there, and the error says why.
+When secret detection refuses a message, the message is neither saved nor sent,
+and the document never receives it. A document that is waiting keeps waiting,
+with everything it holds. A message sent from the message box stays there, and
+the error says why.
 
 The document has the components, project directory, access and mounts a Round of
 this session has. `<Sidekick.NextMessage>` and `<Sidekick.Evaluate>` exist only
@@ -6997,11 +6999,13 @@ part of an unfinished program runs. When secret detection withholds a response,
 Prompt returns an empty string and the following `<Sidekick.Evaluate>` runs
 nothing and returns `null`.
 
-**Evaluate.** Each response runs once. A second `<Sidekick.Evaluate>` with no
-new response to run is an error. The value is `null` when the response asked for
-nothing, when a Round finished with Follow off, and after the third refusal in a
-row. When a message is waiting as a Round finishes, the value is `null` and that
-message carries the Round's result.
+**Evaluate.** Each response runs once. `code` must be the whole text of a
+response to this message that has not run yet, apart from surrounding whitespace.
+Any other text is an error and runs nothing, even while another response is
+waiting. The value is `null` when the response asked for nothing, when a Round
+finished with Follow off, and after the third refusal in a row. When a message is
+waiting as a Round finishes, the value is `null` and that message carries the
+Round's result.
 
 A Round that ran and failed is a completed step, so its receipt is an ordinary
 value. A program that was refused, or that stopped while running, returns an
