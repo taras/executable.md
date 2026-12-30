@@ -879,7 +879,6 @@ describe("REPL.Test retained and fatal outcomes", () => {
           }
         }),
       ]);
-      expect(checked).toBe(true);
       if (kind === "cleanup" && result !== undefined && !result.ok) {
         // Said rather than dropped. `allSettled` keeps this arm's own failure,
         // and the arm that ends normally is the one this row is about — so a
@@ -887,6 +886,7 @@ describe("REPL.Test retained and fatal outcomes", () => {
         // that stayed false, which named neither the read nor the file.
         throw result.error;
       }
+      expect(checked).toBe(true);
       if (kind !== "cleanup") {
         expect(result?.ok).toBe(false);
         if (result !== undefined && !result.ok) {
