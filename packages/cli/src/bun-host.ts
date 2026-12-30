@@ -29,8 +29,10 @@ import { useBunService } from "./bun-service.ts";
 import { isCredentialHelperMode, runCredentialHelper } from "@executablemd/git/credential-helper";
 import type { HelperAssembly } from "@executablemd/git/credential-helper";
 import { nativeRunRepositories } from "./deno-repositories.ts";
-import { BUNDLED_PLUGIN, BundledRunPlugin } from "./run-profile.ts";
+import { BundledRunPlugin } from "./run-profile.ts";
 import { bunManagedGitLockOpener } from "@executablemd/runtime/bun-managed-git-lock";
+import { gitPluginWithIssueOptions } from "@executablemd/git/deno";
+import { replRepositoryPlugin } from "./repl/repositories/plugin.ts";
 
 /**
  * The ACP workers a copy serves itself, in place of a carried adapter archive.
@@ -130,7 +132,7 @@ export async function runBunHost(host: BunHost): Promise<void> {
         try {
           process.on("SIGINT", onInterrupt);
           yield* usePosixSidekickTransport(process.platform);
-          yield* useBunRepl(host.command, { interactive: false });
+          yield* useBunRepl(host.command, { interactive: false, helper: host.helper });
           return yield* runReplSubmit(
             process.argv.slice(2),
             (options) => readInputStream(process.stdin, options),
@@ -184,7 +186,9 @@ export async function runBunHost(host: BunHost): Promise<void> {
       // compiled Deno host. The managed slot opener is Bun's descriptor lock,
       // which contends with Deno over the existing sidecar.
       yield* BundledRunPlugin.set(
-        nativeRunRepositories(BUNDLED_PLUGIN, host.helper, { lockOpener: bunManagedGitLockOpener }),
+        nativeRunRepositories(replRepositoryPlugin(gitPluginWithIssueOptions), host.helper, {
+          lockOpener: bunManagedGitLockOpener,
+        }),
       );
       // Machine-wide agent sessions, owned through the kernel's own lock in the
       // namespace the Deno hosts use. Where this Bun has no such lock the same
@@ -202,7 +206,7 @@ export async function runBunHost(host: BunHost): Promise<void> {
           ...(bridges === undefined ? {} : { adapterBridges: bridges }),
           ...(host.usage === undefined ? {} : { usage: host.usage }),
         },
-        { install: () => useBunRepl(host.command, { binary: host.binary }) },
+        { install: () => useBunRepl(host.command, { binary: host.binary, helper: host.helper }) },
       );
     });
   }

@@ -2,14 +2,8 @@
  * The whole public behavior of an entry's issues, on a real terminal, from
  * source (#181 E8).
  *
- * ## One suite, two behavior, by runtime
- *
- * Deno is where the entry issue host exists, so the Deno branch runs the
- * journeys. Node and Bun assemble none — the Deno adapter's module graph
- * reaches `node:sqlite`, which Bun has not — so their branch runs the other
- * behavior that matters, which is that `<Issue>` there reports no provider
- * rather than reaching a transport nobody installed. Neither branch silently
- * skips its own behavior.
+ * Deno and Bun run the retained repository journeys. Node exercises its
+ * provider-absence behavior.
  *
  * The journeys themselves are `support/repl-issues-journey.ts`, shared with the
  * compiled row so the two cannot drift.
@@ -24,7 +18,7 @@ import {
   replIssuesUnsupported,
 } from "./support/repl-issues-journey.ts";
 
-const JOURNEY = cliRuntime() === "deno";
+const JOURNEY = cliRuntime() !== "node";
 
 /** How this suite invokes `xmd`: the production entrypoint for this runtime. */
 function sourceCommand(args: readonly string[]): string {

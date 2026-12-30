@@ -1516,11 +1516,9 @@ combining two observations; a change that does not alter this answer needs no
 restart; and raising `limit` between pages is safe. `<Git.File>` needs no
 cursor, because its input is already immutable.
 
-Availability is the installed provider's. The shipped Deno and compiled `xmd
-run` and `xmd repl` providers answer, as do Bun source and standalone `xmd
-run` providers. Bun's retained REPL keeps its existing selection; Node and any
-execution without a selected-repository provider refuse, and nothing falls back
-to the caller's own filesystem. The vocabulary itself is never hidden or banned
+The Deno and Bun source and standalone hosts install this provider for
+`xmd run` and `xmd repl`. Node and any execution without a selected-repository
+provider refuse. Reads use the selected repository's filesystem. The vocabulary itself is never hidden or banned
 by profile.
 
 A read changes nothing in the repository it reads, and nothing it returns

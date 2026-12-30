@@ -11606,10 +11606,11 @@ that one invocation, so a handler that answers without delegating opens no
 session and retains nothing, and nested or concurrent reads cannot consume one
 another's.
 
-Node and Bun's retained REPL hosts install none of this, so all six refuse
-there as they do under any host with no provider. Constructing the capability acquires nothing, including
-no managed root, no commit identity, no credential and no configuration read,
-and a passive reading of a settled history initializes nothing at all.
+Deno and Bun source and standalone hosts install this capability for retained
+REPL entries. Node refuses these operations before reaching a provider.
+Constructing the capability acquires no managed root, commit identity,
+credential or configuration. A passive reading of a settled history initializes
+nothing.
 
 The identity an entry's publication and issue work are named by is the entry's
 own: the execution and the entry's admission-order position, derived by the host
@@ -11623,11 +11624,9 @@ ordinary precedence and obtains no identity of the entry's — and a direct
 `Git.operations.push(...)` outside that invocation reaches the ordinary
 missing-provider refusal.
 
-Node installs no ordinary repository provider. Bun source and standalone hosts
-install one for `xmd run`, while the retained REPL keeps its existing host
-selection. They register the same declarations (§5.3), and the runtime that has
-no provider for a given execution reports an absent provider before a lock, a
-credential, a subprocess or a request exists.
+Deno, Bun and Node register the same declarations (§5.3). An execution without
+a provider refuses repository operations before taking a lock, reading a
+credential, launching a subprocess or making a request.
 
 A nested `<Execution host="run">` child constructs a provider of its own, so its
 identity, its locks and its evidence do not reach its parent or a sibling.
@@ -12549,9 +12548,9 @@ different fact: what this runtime can *operate*, rather than what it is. One
 CLI-private Context holds it and its default is the provider-neutral Git
 Plugin; Deno and Bun bind a configured native variant for ordinary runs, built
 from the entrypoint's credential-helper assembly, before any command is
-dispatched, and Node leaves the default in place. Bun's REPL entry host keeps
-its existing selection. The shared command path reads the value and imports no
-adapter. What the Context holds is inert code and configuration, with no
+dispatched, and Node leaves the default in place. Deno and Bun select the
+retained repository provider when they assemble a REPL host. The shared
+command path reads the value and imports no adapter. What the Context holds is inert code and configuration, with no
 provider, lease, session or identity in it: the native variant delegates the
 neutral Plugin's whole install and adds ordinary initialization middleware for a
 run, so every runtime registers the same twenty-one declarations either way, `xmd

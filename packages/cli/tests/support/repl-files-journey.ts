@@ -31,6 +31,7 @@ import {
   replOpened,
   allocate,
   focusPtyDraft,
+  focusPtyDraftOnVisibleOpener,
   headSettled,
   settledEntry,
   showing,
@@ -836,7 +837,7 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
       home,
     );
     yield* replOpened(first, REACH_MS);
-    yield* focusPtyDraft(first, ACT_MS);
+    yield* focusPtyDraftOnVisibleOpener(first, ACT_MS);
     yield* first.type(gitEntry(through, origin));
     yield* sleep(500);
     yield* first.type("\t\t\r");
