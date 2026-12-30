@@ -21,6 +21,7 @@ import {
   pasteDraft,
   permissionOpen,
   pressClose,
+  REPLY_ONLY_LOOP,
   SEND,
   TRAY_CONTROLS,
   typed,
@@ -175,6 +176,36 @@ function* draftBack(page: ReplPage, text: string): Operation<void> {
   );
 }
 
+/**
+ * A decision Sidekick cannot make, for the consultation each request starts with. It
+ * leaves its reason under the command, with a button that asks Sidekick again.
+ */
+const UNDECIDED = { reply: '{"optionId":"approve-all"}' };
+const BOTH_BUTTONS = "Answer permission   Let Sidekick decide";
+
+/** Read further up in the conversation until it shows this. */
+function* readUp(page: ReplPage, text: string): Operation<void> {
+  const { column } = page.screen().locate("↳ Started by Sidekick");
+  while (!page.screen().shows(text)) {
+    const before = page.screen().index;
+    yield* page.wheel("up", { row: 6, column }, 1);
+    yield* page.after(before);
+  }
+}
+
+/** Put the keyboard on the request's first button, from the conversation. */
+function* toAnswer(page: ReplPage): Operation<void> {
+  yield* page.type("\x076");
+  yield* page.key("ArrowDown");
+  for (const step of ["Alt+ArrowDown", "Alt+ArrowUp"] as const) {
+    for (let press = 0; press < 12 && !page.screen().focuses("Answer permission"); press += 1) {
+      yield* page.key(step);
+      yield* sleep(50);
+    }
+  }
+  expect(page.screen().focuses("Answer permission")).toBe(true);
+}
+
 for (const size of SIZES) {
   const at = `${size.columns}x${size.rows}`;
   describe(`a Round that waits for permission at ${at}`, () => {
@@ -295,7 +326,7 @@ for (const size of SIZES) {
 
     it("names the wait beside the Round in every view", function* () {
       const clock = yield* stoppedClock();
-      const page = yield* useReplPage({ size });
+      const page = yield* useReplPage({ size, loop: REPLY_ONLY_LOOP });
       const { fake } = page.repl;
       const view = function* (name: "Rounds" | "Sidekick" | "Sessions"): Operation<void> {
         if (size.columns === 72) {
@@ -306,8 +337,8 @@ for (const size of SIZES) {
         reply: submits('<Session name="release"><Prompt text="publish" /></Session>'),
       });
       fake.script({ held: true, requestsTool: COMMAND, reply: "Pushed." });
+      fake.script(UNDECIDED);
       yield* page.until("the composer", composerShown);
-      yield* page.press("∞");
       yield* typed(page, "publish it");
       yield* page.press(SEND, TRAY_CONTROLS);
       yield* page.until("the running Round", (one) => one.shows("[R] Round 1 · ● running"));
@@ -320,16 +351,10 @@ for (const size of SIZES) {
       fake.releaseTurn();
 
       const heading = "[R] Round 1 · ? waiting for permission";
-      yield* page.until("its buttons", (one) =>
-        one.rows.some((line) => /Answer permission {3}Let Sidekick decide/.test(line)),
-      );
-      yield* page.until("the component path", (one) => one.shows("Session (release) › Prompt"));
-      if (size.columns === 72) {
-        // The Round's rows end with Started by Sidekick, which leaves its heading
-        // just above a 72x20 conversation following its newest row.
-        const path = page.screen().locate("Session (release) › Prompt");
-        yield* page.wheel("up", path, 1);
-      }
+      yield* page.until("its buttons", (one) => one.shows(BOTH_BUTTONS));
+      // A 72x20 conversation following its newest row leaves the Round's heading above it.
+      yield* readUp(page, heading);
+      expect(page.screen().shows("Session (release) › Prompt")).toBe(true);
       yield* page.until("the heading", (one) =>
         one.rows.some((line) => line.includes(heading) && line.includes("  12s")),
       );
@@ -375,11 +400,10 @@ for (const size of SIZES) {
 
     it("reaches the older question by keyboard, and then the permission", function* () {
       const root = yield* useTemporary("xmd-round-permission-");
-      const page = yield* useReplPage({ size });
+      const page = yield* useReplPage({ size, loop: REPLY_ONLY_LOOP });
       page.repl.fake.script({ reply: submits(bothAsk(root)) });
       page.repl.fake.script({ requestsTool: COMMAND, reply: "Pushed." });
       yield* page.until("the composer", composerShown);
-      yield* page.press("∞");
       yield* typed(page, "publish it");
       yield* page.press(SEND, TRAY_CONTROLS);
       yield* page.until("the running Round", (one) => one.shows("[R] Round 1 · ● running"));
@@ -701,8 +725,8 @@ for (const size of SIZES) {
         reply: submits('<Session name="release"><Prompt text="publish" /></Session>'),
       });
       fake.script({ held: true, requestsTool: tool, reply: "Pushed." });
+      fake.script(UNDECIDED);
       yield* page.until("the composer", composerShown);
-      yield* page.press("∞");
       yield* typed(page, "publish it");
       yield* page.press(SEND, TRAY_CONTROLS);
       yield* page.until("the running Round", (one) => one.shows("[R] Round 1 · ● running"));
@@ -710,9 +734,10 @@ for (const size of SIZES) {
       yield* page.type("\x071");
       yield* typed(page, "still typing");
       fake.releaseTurn();
-      yield* page.until("the request", (one) => one.shows("Answer permission"));
+      yield* page.until("the undecided request", (one) => one.shows("Sidekick could not decide"));
     };
     const compact = size.columns === 72;
+    const profile = size;
     /** The conversation's rows from `start` on, from the column its text begins at. */
     const below = (page: ReplPage, start: string): string[] => {
       const reading = page.screen();
@@ -726,55 +751,49 @@ for (const size of SIZES) {
 
     it("keeps the status rows together, then the command, its buttons and Sidekick", function* () {
       yield* stoppedClock();
-      const page = yield* useReplPage({ size });
+      const page = yield* useReplPage({ size, loop: REPLY_ONLY_LOOP });
       const { fake } = page.repl;
       yield* asks(page, { command: COMMAND });
       const heading = "Round 1 · ? waiting for permission";
-      yield* page.until("the component path", (one) => one.shows("Session (release) › Prompt"));
       yield* page.until("the whole request", (one) => one.shows(COMMAND_IN_CHAT));
-      const text = page.screen().locate(COMMAND_IN_CHAT);
-      const above = page
-        .screen()
-        .rows.slice(0, text.row)
-        .map((one) => one.slice(text.column).trimEnd());
-      // Follow's state stands beside the heading where it fits, and below it where not.
-      expect(above.at(-4)).toContain("Follow off, won’t continue");
-      expect(above.at(-3)).toMatch(/ · release · .* · \d+s$|^\S+ · .* · (?:<1|\d+)s$/);
-      expect(above.at(-2)).toMatch(/^Session \(release\) › Prompt · /);
-      expect(above.at(-1)).toBe("");
-      expect(
-        below(page, COMMAND_IN_CHAT)
-          .slice(0, compact ? 5 : 6)
-          .map((one) => one.split("  ")[0]),
-      ).toEqual([
-        COMMAND_IN_CHAT,
-        ...(compact ? [] : [""]),
+      const newest = below(page, COMMAND_IN_CHAT);
+      const reason = newest.findIndex((one) => one.startsWith(" Answer permission"));
+      expect(newest[0]).toBe(COMMAND_IN_CHAT);
+      expect(newest[1]).toMatch(/^Sidekick could not decide/);
+      expect(newest.slice(1, reason).filter((one) => one === "")).toHaveLength(compact ? 0 : 1);
+      expect(newest[reason - 1] === "").toBe(!compact);
+      expect(newest.slice(reason, reason + 4).map((one) => one.split("  ")[0])).toEqual([
         " Answer permission",
         "",
         "↳ Started by Sidekick",
         expect.stringMatching(/^\S Sidekick · waiting for Round 1$/),
       ]);
+      const text = page.screen().locate(COMMAND_IN_CHAT);
       const screen = page.repl.terminal.screen;
-      const command = text.row;
-      const buttons = command + (compact ? 1 : 2);
-      expect(screen?.styleAt(text.column, command)?.foreground).toBe(REPL_PALETTE.muted);
-      expect(screen?.styleAt(text.column + 2, command)?.foreground).toBe(REPL_PALETTE.output);
+      const buttons = text.row + reason;
+      expect(screen?.styleAt(text.column, text.row)?.foreground).toBe(REPL_PALETTE.muted);
+      expect(screen?.styleAt(text.column + 2, text.row)?.foreground).toBe(REPL_PALETTE.output);
       expect(screen?.styleAt(text.column - 1, buttons)?.background).not.toBe(
         REPL_PALETTE.buttonSurface,
       );
       expect(screen?.styleAt(text.column, buttons)?.background).toBe(REPL_PALETTE.buttonSurface);
 
+      // A 72x20 conversation following its newest row leaves the Round's heading above it.
+      yield* readUp(page, heading);
+      const command = page.screen().locate(COMMAND_IN_CHAT);
+      const above = page
+        .screen()
+        .rows.slice(0, command.row)
+        .map((one) => one.slice(command.column).trimEnd());
+      expect(above.at(-4)).toMatch(/^Round 1 · \? waiting for permission +(?:<1|\d+)s$/);
+      expect(above.at(-3)).toMatch(/ · release · .* · \d+s$|^\S+ · .* · (?:<1|\d+)s$/);
+      expect(above.at(-2)).toMatch(/^Session \(release\) › Prompt · /);
+      expect(above.at(-1)).toBe("");
       if (compact) {
-        // The Round's rows end with Started by Sidekick, which leaves its heading
-        // just above a 72x20 conversation following its newest row.
-        yield* page.wheel("up", text, 1);
-        yield* page.until("the heading", (one) => one.shows(heading));
-        yield* page.wheel("down", text, 1);
+        yield* page.wheel("down", command, command.row);
         yield* page.until("the command where it was", (one) =>
           one.rows[text.row].includes(COMMAND_IN_CHAT),
         );
-      } else {
-        expect(page.screen().shows(heading)).toBe(true);
       }
 
       // Its first cell is part of the button, and nothing typed is lost by using it.
@@ -788,27 +807,9 @@ for (const size of SIZES) {
           !permissionOpen(one) && one.shows("Answer permission") && one.shows("still typing"),
       );
 
-      // A choice Sidekick cannot make leaves its reason under the command.
-      fake.script({ reply: '{"optionId":"approve-all"}' });
-      yield* page.press("Let Sidekick decide");
-      yield* page.until("the reason", (one) => one.shows("Sidekick could not decide"));
-      const failed = below(page, COMMAND_IN_CHAT);
-      expect(failed[0]).toBe(COMMAND_IN_CHAT);
-      const reason = failed.findIndex((one) => one.startsWith(" Answer permission"));
-      expect(failed[1]).toMatch(/^Sidekick could not decide/);
-      expect(failed.slice(1, reason).filter((one) => one === "")).toHaveLength(compact ? 0 : 1);
-      expect(failed[reason - 1] === "").toBe(!compact);
-      expect(fake.responses).toEqual([]);
-
       // Delegated by keyboard, focus stays with the request's other button.
       fake.script({ held: true, reply: '{"optionId":"allow"}' });
-      yield* page.type("\x076");
-      yield* page.key("ArrowDown");
-      for (let press = 0; press < 12 && !page.screen().focuses("Answer permission"); press += 1) {
-        const before = page.screen().index;
-        yield* page.key("Alt+ArrowDown");
-        yield* page.until("the next stop", (one) => one.index > before);
-      }
+      yield* toAnswer(page);
       yield* page.key("ArrowRight");
       yield* page.until("the other button", (one) => one.focuses("Let Sidekick decide"));
       yield* page.key("Enter");
@@ -822,11 +823,12 @@ for (const size of SIZES) {
     });
 
     it("draws the grey edge on every row a command takes", function* () {
-      const page = yield* useReplPage({ size });
-      const paths = Array.from({ length: 12 }, (_, one) => `packages/part-${one}`);
+      const page = yield* useReplPage({ size, loop: REPLY_ONLY_LOOP });
+      const paths = Array.from({ length: compact ? 7 : 12 }, (_, one) => `packages/part-${one}`);
       const command = `git add ${paths.join(" ")}\ngit push`;
       yield* asks(page, { command });
       yield* page.until("the end of the command", (one) => one.shows("│ git push"));
+      yield* readUp(page, BOTH_BUTTONS);
       const shown = page.screen();
       const last = shown.locate("│ git push");
       let first = last.row;
@@ -843,17 +845,10 @@ for (const size of SIZES) {
         expect(screen?.styleAt(last.column, at)?.foreground).toBe(REPL_PALETTE.muted);
         expect(screen?.styleAt(last.column + 2, at)?.foreground).toBe(REPL_PALETTE.output);
       }
-      expect(shown.rows[last.row + (compact ? 1 : 2)]).toContain("Answer permission");
+      expect(shown.rows[last.row + 1]).toContain("Sidekick could not decide");
 
       // The keyboard reaches both buttons from the conversation, and Enter opens the form.
-      yield* page.type("\x076");
-      yield* page.key("ArrowDown");
-      for (let press = 0; press < 12 && !page.screen().focuses("Answer permission"); press += 1) {
-        const before = page.screen().index;
-        yield* page.key("Alt+ArrowDown");
-        yield* page.until("the next stop", (one) => one.index > before);
-      }
-      expect(page.screen().focuses("Answer permission")).toBe(true);
+      yield* toAnswer(page);
       yield* page.key("ArrowRight");
       yield* page.until("the other button", (one) => one.focuses("Let Sidekick decide"));
       yield* page.key("ArrowLeft");
@@ -865,7 +860,7 @@ for (const size of SIZES) {
     });
 
     it("shows the request's headline where it has no command", function* () {
-      const page = yield* useReplPage({ size });
+      const page = yield* useReplPage({ size, loop: REPLY_ONLY_LOOP });
       yield* asks(page, { title: "Publish the branch?" });
       expect(page.screen().shows("│ Publish the branch?")).toBe(true);
       yield* page.press("Answer permission");
@@ -879,15 +874,17 @@ for (const size of SIZES) {
     const DELEGATE = "Let Sidekick decide";
 
     it("offers a request's buttons only while its whole command is in view", function* () {
-      const page = yield* useReplPage({ size });
+      // Two requests with their reasons need more rows than a 72x20 pane with a queue has.
+      const size = { columns: profile.columns, rows: profile.rows + (compact ? 4 : 0) };
+      const page = yield* useReplPage({ size, loop: REPLY_ONLY_LOOP });
       const { fake } = page.repl;
       const second = join(yield* useTemporary("xmd-permission-window-"), "second");
       const paths = Array.from({ length: 8 }, (_, one) => `packages/part-${one}`);
       const wrapped = `git add ${paths.join(" ")}`;
       fake.script({ reply: submits(asksTwice(second)) });
       fake.script({ held: true, requestsTool: { command: wrapped }, reply: "Pushed." });
+      fake.script(UNDECIDED);
       yield* page.until("the composer", composerShown);
-      yield* page.press("∞");
       yield* typed(page, "publish it");
       yield* page.press(SEND, TRAY_CONTROLS);
       yield* page.until("the running Round", (one) => one.shows("[R] Round 1 · ● running"));
@@ -895,14 +892,18 @@ for (const size of SIZES) {
       yield* page.type("\x071");
       yield* typed(page, "still typing");
       fake.releaseTurn();
-      yield* page.until("the first request", (one) => one.shows(ANSWER));
+      yield* page.until("the first request", (one) => one.shows(BOTH_BUTTONS));
+      const asked = page.screen();
+      const why = asked.locate("Sidekick could not decide").row;
       yield* page.key("Enter");
       yield* page.until("the queued message", (one) => one.shows("[U] still typing"));
       yield* typed(page, "a draft");
 
       // The later command is as long as it takes to push the first one just out of the pane.
       const top = 4;
-      const gap = compact ? 1 : 2;
+      // From a command's last row to its buttons, with Sidekick's reason between them.
+      const gap = asked.locate(BOTH_BUTTONS).row - why + 1;
+      const reasons = gap - (compact ? 1 : 2);
       const height = page.screen().locate("Queue").row - 1 - top;
       // Below the later command: its buttons, the blank ending the requests, Started by
       // Sidekick and the waiting row. A 72x20 pane leaves no row for the command, so its one
@@ -911,13 +912,16 @@ for (const size of SIZES) {
       const steps = Array.from({ length: Math.max(1, room) }, (_, one) => `step ${one}`);
       const further = steps.length - room;
       fake.script({ requestsTool: steps.join("\n"), reply: "Tagged." });
+      fake.script(UNDECIDED);
       yield* until(writeFile(second, ""));
       const offers = (one: ScreenReading): number[] =>
         one.rows.flatMap((text, at) => (text.includes(`${ANSWER}   ${DELEGATE}`) ? [at] : []));
       const step = (one: ScreenReading, at: number) =>
         one.rows.findIndex((text) => text.trimEnd().endsWith(`│ step ${at}`));
       const resting = (one: ScreenReading) =>
-        step(one, 0) === top + gap + 1 - further && one.shows("Sidekick · waiting for Round 1");
+        step(one, 0) === top + gap + 1 - further &&
+        one.shows(BOTH_BUTTONS) &&
+        one.shows("Sidekick · waiting for Round 1");
       yield* page.until("both requests", resting);
       const column = page.screen().locate("│ step 0").column;
       const later = step(page.screen(), steps.length - 1) + gap;
@@ -932,7 +936,7 @@ for (const size of SIZES) {
       // The first request's buttons leave their row blank, and nothing else moves.
       const rest = page.screen();
       expect(offers(rest)).toEqual([later]);
-      for (let at = top; at <= top + gap - further; at += 1) {
+      for (let at = top + reasons; at <= top + gap - further; at += 1) {
         expect(rest.rows[at].slice(column, column + 45).trim()).toBe("");
       }
 

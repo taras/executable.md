@@ -112,6 +112,8 @@ export interface ReplDocumentLayout {
     /** The passage to place a button over the rows for, without moving any. */
     offered?: ReplCaretRange,
     bars?: readonly ReplLineBar[],
+    /** The one-based line whose number is drawn as a fault. */
+    fault?: number,
   ): Operation<Result<ReplEditor>>;
   /** Move a caret by one key, over the rows of the last fit. */
   move(renderer: ReplRenderer, caret: ReplCaret, key: ReplCaretKey): Operation<Result<ReplCaret>>;
@@ -1042,7 +1044,20 @@ export function createDocumentLayout(): ReplDocumentLayout {
       const index = indexed(value);
       return Math.max(2, String(index.lines.length).length) + 1;
     },
-    *fit(renderer, size, caret, room, count, focused, window, marked, inline, offered, bars) {
+    *fit(
+      renderer,
+      size,
+      caret,
+      room,
+      count,
+      focused,
+      window,
+      marked,
+      inline,
+      offered,
+      bars,
+      fault,
+    ) {
       const index = indexed(caret.value);
       const digits = Math.max(2, String(index.lines.length).length);
       const gutter = digits + 1;
@@ -1141,7 +1156,7 @@ export function createDocumentLayout(): ReplDocumentLayout {
           return {
             text: number + edge + one.text,
             runs: tokenRuns([
-              { text: number, token: "metadata" },
+              { text: number, token: line + 1 === fault ? "failed-outcome" : "metadata" },
               { text: edge, token: bar?.token ?? "metadata" },
               ...one.runs,
             ]),

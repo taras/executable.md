@@ -131,7 +131,11 @@ import {
   ROUND_STACK,
   SIDEKICK_WINDOW,
   DOCUMENT_BODY,
+  documentFaultLine,
   documentPassageBars,
+  savePathRows,
+  documentTitle,
+  LOOP_BUTTON_WORD,
   documentPassageControlRowCount,
   documentPassageRowCount,
   passageControlCells,
@@ -232,6 +236,7 @@ import type {
   ReplSessionError,
   ReplState,
   ReplView,
+  ReplWorkspace,
 } from "./application.ts";
 import {
   decodeLocation,
@@ -269,8 +274,13 @@ import type {
   PairedReplExecution,
   PairedReplRepository,
 } from "./sidekick/repository.ts";
+import { loopProblemText } from "./sidekick/loop.ts";
+import { SidekickLoop, useSidekickLoopFile } from "./sidekick/loop-file.ts";
+import type { SidekickLoopFile } from "./sidekick/loop-file.ts";
+import { LOOP_DOCUMENT } from "./sidekick/loop-record.ts";
 import {
   SidekickContinuationUnavailable,
+  SidekickLoopStopped,
   SidekickOwnerError,
   SidekickStopped,
   useSidekickOwner,
@@ -364,6 +374,7 @@ import {
   type ReplSelectionPoint,
 } from "./selection.ts";
 import { caretFor, caretRow, moveCaret, moveCaretFromRows, selectedText } from "./caret.ts";
+import type { ReplCaret } from "./caret.ts";
 import { createDocumentLayout, createProposalLayout } from "./document-layout.ts";
 import type { ReplDocumentWindow, ReplFittedProposal } from "./document-layout.ts";
 import {
@@ -390,6 +401,8 @@ import type { ReplLiveScreen } from "./live-screen.ts";
 function skipCompletionNotice(error: Error): boolean {
   return (
     error instanceof SidekickStopped ||
+    // The chat shows why, with what can be done about it.
+    error instanceof SidekickLoopStopped ||
     (error instanceof SidekickOwnerError && error.failedTurn?.turn != null)
   );
 }
@@ -453,6 +466,8 @@ export interface ReplProgramOptions {
   readonly sidekickAcp?: string;
   /** The location to reopen, or none to start a fresh execution. */
   readonly location?: string;
+  /** The file that runs Sidekick's conversation, in place of the packaged loop. */
+  readonly loop?: string;
   /** The repository root. Defaults to this host's per-user data directory. */
   readonly root?: string;
   /** Everything this command settled before it opened a terminal. */
@@ -1251,16 +1266,33 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
   }
   const root = startup?.root ?? options.root ?? (yield* useReplRoot());
   const repository = pairedReplRepository(root, options.pagedHistory);
-  const execution = startup?.execution ?? (yield* repository.create());
-  if (startup === undefined) {
-    state = initialState(execution.id);
-  }
-  const workspace = pairedLocation(root, execution.id).directory;
+  // Named before it is created, so a loop that cannot run is refused while there
+  // is still no session to leave behind.
+  const id = startup?.execution.id ?? (yield* ReplHost.operations.identify());
+  const workspace = pairedLocation(root, id).directory;
   const profile =
     "finalize" in options.profile
       ? yield* options.profile.finalize(workspace, root)
       : options.profile;
   const projectCwd = profile.projectCwd ?? (yield* cwd());
+  const loop = yield* useSidekickLoopFile({
+    environment: { ...profile, projectCwd },
+    directory: projectCwd,
+    ...(options.loop === undefined ? {} : { path: options.loop }),
+  });
+  if (!loop.ok) {
+    return Err(
+      new ReplRefusedError(
+        `cannot use --sidekick-loop ${options.loop}. ${loop.error.message}`,
+        encodeLocation(state.route),
+      ),
+    );
+  }
+  yield* SidekickLoop.set(loop.value);
+  const execution = startup?.execution ?? (yield* repository.create(id));
+  if (startup === undefined) {
+    state = initialState(execution.id);
+  }
   if (
     startup !== undefined &&
     (yield* canonicalProject(projectCwd)) !== (yield* canonicalProject(startup.projectCwd))
@@ -1466,6 +1498,7 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
     workspace,
     tabs,
     documents,
+    loop.value,
   );
 }
 
@@ -2001,11 +2034,11 @@ function* drive(
   workspace: string,
   tabs: readonly OpenReplTab[],
   documents: ReplDocumentMount | undefined,
+  loop: SidekickLoopFile,
 ): Operation<Result<ReplOutcome>> {
   let state = start;
   let savedMessage = start.message;
   let departingQueue: SavedSidekickQueue | undefined;
-  let follow = true;
   /**
    * The execution as it stands, which an upgrade replaces.
    *
@@ -2290,7 +2323,6 @@ function* drive(
         visibleWindows?.has(READING_WINDOW) === true &&
         state.route.at === undefined &&
         state.pinnedDocument === undefined,
-      () => follow,
     );
 
     /**
@@ -2624,8 +2656,7 @@ function* drive(
     /** Each request's outstanding Sidekick decision, owned by this loop's scope. */
     const delegations = new Map<string, Delegation>();
     const sidekick: SidekickOwner = yield* useSidekickOwner({
-      follow: () => follow,
-      loop: { environment: options.profile },
+      loop: { file: loop, environment: options.profile },
       assembly: options.profile.sidekickAssembly,
       projectCwd: options.profile.projectCwd,
       workspace,
@@ -3192,6 +3223,10 @@ function* drive(
      * The document as this frame offers it. A passage still being chosen shows its
      * highlight alone, so nothing is drawn over text the selection is moving through.
      */
+    function loopInUse(): NonNullable<ReplWorkspace["loop"]> {
+      return loop.inUse.source === loop.packaged ? "default" : "customized";
+    }
+
     function documentShown(): ReplDocumentReading | undefined {
       const shown = documents?.current;
       const choosing =
@@ -3223,7 +3258,7 @@ function* drive(
       return view.ok
         ? withWorkspace(
             withView(view.value, { documentFit }),
-            projectWorkspace(resolved.model, sidekick, dispatch.queue, follow),
+            projectWorkspace(resolved.model, sidekick, dispatch.queue, loopInUse()),
           )
         : errorPage(candidate, view.error, at);
     }
@@ -3719,6 +3754,31 @@ function* drive(
       });
     }
 
+    /** Show Sidekick's loop in the Round pane, with the text ready to type in. */
+    function* openLoop(): Operation<void> {
+      const opened: Result<unknown> =
+        documents?.openLocation === undefined
+          ? Err(new Error("The document editor is unavailable in this session."))
+          : yield* documents.openLocation(LOOP_DOCUMENT);
+      if (!opened.ok && documents?.current === undefined) {
+        state = Object.freeze({
+          ...state,
+          refusal: opened.error.message,
+          refusalOwner: "sidekick",
+        });
+        yield* remount();
+        return;
+      }
+      state = reduceRepl(state, { kind: "open-document" }, reading.model, liveNow()).state;
+      if (documents?.current?.prompting === true) {
+        state = Object.freeze({
+          ...state,
+          restore: Object.freeze({ kind: "reveal" as const, key: "document:control:keep" }),
+        });
+      }
+      yield* remount();
+    }
+
     /**
      * Record what the screen shows, where Back and Forward are drawn.
      *
@@ -3783,6 +3843,10 @@ function* drive(
       }
       if (action?.kind === "travel") {
         yield* travel(action.direction);
+        return false;
+      }
+      if (action?.kind === "open-loop") {
+        yield* openLoop();
         return false;
       }
       // Consecutive arrows share the painted rows, but each starts at the
@@ -3861,12 +3925,12 @@ function* drive(
         if (action.field !== String(documents.current?.loaded)) {
           return false;
         }
-        const passage = documents.current?.passage;
-        if (passage?.kind !== "drafting") {
+        const asked = askedText(documents.current);
+        if (asked === undefined) {
           return false;
         }
         if (action.kind === "copy-selection") {
-          yield* requestClipboardCopy(selectedText(passage.caret));
+          yield* requestClipboardCopy(selectedText(asked));
         } else if (action.kind === "type") {
           documents.editAsk?.({ kind: "type", text: action.text });
         } else if (action.kind === "erase") {
@@ -4441,9 +4505,7 @@ function* drive(
               }
             });
           },
-          toggleFollow() {
-            follow = !follow;
-          },
+          retryLoop: sidekick.retryLoop,
           dispatch,
           refuse(refusal: string): void {
             sidekickReports.push({ kind: "refused", refusal });
@@ -4575,7 +4637,10 @@ function* drive(
       if (performed.refusal !== undefined) {
         const kind = transition.intent.kind;
         const sidekick =
-          kind === "send-message" || kind === "retry-message" || kind === "delegate-permission";
+          kind === "send-message" ||
+          kind === "retry-message" ||
+          kind === "retry-loop" ||
+          kind === "delegate-permission";
         state = Object.freeze({
           ...state,
           refusal: performed.refusal,
@@ -6172,7 +6237,7 @@ function sidekickReadingOf(
     uncertainFeedback: reading === undefined ? undefined : owner.uncertainFeedback(reading),
     ...projectRows(read.value, owner.previewing, live),
     feedback: read.value.feedback,
-    followSkipped: owner.followSkipped,
+    ...(owner.loopStopped === undefined ? {} : { loopStopped: loopProblemText(owner.loopStopped) }),
     responseActivity:
       live?.componentActivity !== undefined
         ? { reply: itemKey(live.conversation, live.response), activity: live.componentActivity }
@@ -6948,7 +7013,7 @@ function createWorkspaceProjection() {
         readonly turns: ReplSidekickReading["turns"];
         readonly submits: ReplSidekickReading["submits"];
         readonly feedback: ReplSidekickReading["feedback"];
-        readonly follow: boolean;
+        readonly loop: ReplWorkspace["loop"];
         readonly workspace: ReturnType<typeof workspaceOf>;
       }
     | undefined;
@@ -6956,7 +7021,7 @@ function createWorkspaceProjection() {
     model: ReplReading["model"],
     sidekick: ReplSidekickReading,
     queue: SidekickDispatch["queue"],
-    follow: boolean,
+    loop: ReplWorkspace["loop"],
   ): ReturnType<typeof workspaceOf> => {
     // The owner's retained rows are immutable. A live overlay or a nonempty
     // queue has no corresponding stable identity at this boundary.
@@ -6969,7 +7034,7 @@ function createWorkspaceProjection() {
       retained.turns === sidekick.turns &&
       retained.submits === sidekick.submits &&
       retained.feedback === sidekick.feedback &&
-      retained.follow === follow &&
+      retained.loop === loop &&
       sameWorkspaceEntries(retained.entries, model.entries)
     ) {
       return retained.workspace;
@@ -6985,7 +7050,7 @@ function createWorkspaceProjection() {
           origin: exchange.snapshot.origin,
         })),
       },
-      follow,
+      loop,
     );
     retained = reusable
       ? {
@@ -6994,7 +7059,7 @@ function createWorkspaceProjection() {
           turns: sidekick.turns,
           submits: sidekick.submits,
           feedback: sidekick.feedback,
-          follow,
+          loop,
           workspace,
         }
       : undefined;
@@ -7008,7 +7073,6 @@ function* watch(
   wakes: Wakes,
   activityVisible: () => boolean,
   roundVisible: () => boolean,
-  follow: () => boolean,
 ): Operation<void> {
   const lifecycle = yield* session.lifecycleChanges;
   yield* spawn(function* () {
@@ -7046,11 +7110,9 @@ function* watch(
         return;
       }
       const requests = next.value.requests;
-      const arrivals = follow()
-        ? requests
-            .filter((one) => !previous.some((old) => old.key === one.key))
-            .map((one) => one.key)
-        : [];
+      const arrivals = requests
+        .filter((one) => !previous.some((old) => old.key === one.key))
+        .map((one) => one.key);
       previous = requests;
       wakes.send({ kind: "session", arrivals });
     }
@@ -7255,7 +7317,8 @@ function* perform(
     startNewChat(conversation: string): void;
     reference(accept: boolean, reference: string): void;
     sendRecovery(text: string, held: Instruction): void;
-    toggleFollow(): void;
+    /** Start the stopped loop again. */
+    retryLoop(): Operation<void>;
     readonly dispatch: SidekickDispatch;
     /** Say why the Sidekick refused, on the next pass of the loop. */
     refuse(refusal: string): void;
@@ -7392,8 +7455,8 @@ function* perform(
       }
       return { remounted: true };
     }
-    case "toggle-follow": {
-      chat.toggleFollow();
+    case "retry-loop": {
+      yield* spawn(chat.retryLoop);
       return { remounted: true };
     }
     case "resume-sidekick-queue": {
@@ -8458,7 +8521,8 @@ export function* prepareFrame(
   if (!besideQuestion.ok) {
     return besideQuestion;
   }
-  const questionBeside = besideQuestion.value?.length === 1;
+  const savingTo = documentVisible(view) ? view.live.document?.savingTo : undefined;
+  const questionBeside = besideQuestion.value?.length === 1 && savingTo === undefined;
   const documentQuestion =
     documentAsks === undefined || questionBeside
       ? besideQuestion
@@ -8474,12 +8538,17 @@ export function* prepareFrame(
   const questionRows = documentQuestion.value?.map((one) => one.text);
   const said = documentVisible(view) ? view.live.document?.notice : undefined;
   const documentNotice =
-    said?.about !== "format"
+    said?.about !== "format" && said?.about !== "loop-refused"
       ? Ok(undefined)
       : yield* fitPlain(
           renderer,
           view.size,
-          [{ key: "document:notice", text: said.text }],
+          [
+            {
+              key: "document:notice",
+              text: said.about === "loop-refused" ? `× ${said.text}` : said.text,
+            },
+          ],
           (roundFooterWidth(widths.surface) ?? 0) - 1,
         );
   if (!documentNotice.ok) {
@@ -8508,7 +8577,13 @@ export function* prepareFrame(
     ) {
       documentLabel = held.text;
     } else {
-      const fitted = yield* fitCells(renderer, view.size, collapsed.path, state, labelRoom);
+      const fitted = yield* fitCells(
+        renderer,
+        view.size,
+        documentTitle(collapsed),
+        state,
+        labelRoom,
+      );
       if (!fitted.ok) {
         return fitted;
       }
@@ -8642,11 +8717,19 @@ export function* prepareFrame(
   const wrapped = new Set<string>();
   const initialHeaders = workspaceHeaderLines(view, headerContext, widths);
   const trayLine = initialHeaders.find((line) => line.key === "header:tray");
+  let loopBrief = false;
+  // The settings name comes first in the row and may hold the same word.
+  const loopWord = view.workspace?.loop === undefined ? "" : LOOP_BUTTON_WORD;
+  const wordAt = trayLine?.text.lastIndexOf(loopWord) ?? -1;
+  const briefTray =
+    trayLine === undefined || wordAt < 0
+      ? undefined
+      : trayLine.text.slice(0, wordAt) + trayLine.text.slice(wordAt + loopWord.length);
   const headerBatch = [
     ...initialHeaders.map((line) => line.text),
-    ...(trayLine === undefined || configureLabel === undefined
+    ...(briefTray === undefined
       ? []
-      : [trayLine.text.replace(configureLabel, () => "")]),
+      : [briefTray, briefTray.replace(configureLabel ?? "", () => "")]),
   ];
   if (headerBatch.length > 0) {
     const measuredHeaders = yield* measureCellWidths(renderer, view.size, headerBatch);
@@ -8659,7 +8742,13 @@ export function* prepareFrame(
       }
       if (line !== trayLine) {
         wrapped.add(line.key);
-      } else if (configureLabel !== undefined) {
+        continue;
+      }
+      // The loop's word goes before any of the settings name does. Without it the
+      // row is measured again, because a measurement stops at the window's width.
+      const [brief, others] = measuredHeaders.value.slice(initialHeaders.length);
+      loopBrief = loopWord !== "";
+      if (brief > line.room && configureLabel !== undefined) {
         // The settings name is the only part of this row without a fixed length,
         // and the panel it opens says all of it.
         const fitted = yield* fitCells(
@@ -8667,7 +8756,7 @@ export function* prepareFrame(
           view.size,
           configureLabel,
           "",
-          Math.max(1, line.room - measuredHeaders.value[initialHeaders.length]),
+          Math.max(1, line.room - others),
         );
         if (!fitted.ok) {
           return fitted;
@@ -8696,6 +8785,7 @@ export function* prepareFrame(
     ...(wrapped.size === 0 ? {} : { headers: wrapped }),
     ...(messageText === undefined ? {} : { queueText: messageText }),
     ...(configure === undefined ? {} : { configure }),
+    ...(loopBrief ? { loopBrief } : {}),
     ...(selector === undefined ? {} : { selector }),
   });
 
@@ -9327,6 +9417,7 @@ export function* prepareFrame(
           token: "successful-outcome" as const,
         })),
       ],
+      documentFaultLine(view.live.document),
     );
     if (!fitted.ok) {
       return fitted;
@@ -9411,6 +9502,7 @@ export function* prepareFrame(
     ...(sourceRows === undefined ? {} : { sourceRows }),
     ...(configure === undefined ? {} : { configure }),
     ...(selector === undefined ? {} : { selector }),
+    ...(loopBrief ? { loopBrief } : {}),
     draft: draftRows,
     draftFrom,
     ...(document === undefined ? {} : { document }),
@@ -9492,7 +9584,14 @@ export function* prepareFrame(
         const edited = yield* prepareField(
           read,
           read.key === DOCUMENT_ASK_INPUT && documentWidth !== undefined
-            ? instructionRoom(editors.get(DOCUMENT_INPUT), documentWidth)
+            ? view.live.document?.savingTo === undefined
+              ? instructionRoom(editors.get(DOCUMENT_INPUT), documentWidth)
+              : Math.max(
+                  1,
+                  (roundFooterWidth(widths.surface) ?? documentWidth) -
+                    DOCUMENT_QUESTION_INSET -
+                    (savePathRows(view.size) > 1 ? INSTRUCTION_BOX_CELLS : 0),
+                )
             : read.key.startsWith("asking:")
               ? askingRoom
               : read.key.startsWith("drawer:")
@@ -9512,8 +9611,9 @@ export function* prepareFrame(
   };
   const documentAskVisible =
     documentVisible(view) &&
-    view.live.document?.passage?.kind === "drafting" &&
-    (editors.get(DOCUMENT_INPUT)?.inlineGap?.rows ?? 0) > 0;
+    (view.live.document?.savingTo !== undefined ||
+      (view.live.document?.passage?.kind === "drafting" &&
+        (editors.get(DOCUMENT_INPUT)?.inlineGap?.rows ?? 0) > 0));
   // A question's fields can appear only after admission.
   const editorsPrepared =
     workspace &&
@@ -9541,6 +9641,14 @@ export function* prepareFrame(
     footerTop,
     followBounds,
   });
+}
+
+/** The one-line text the document's editor is asking for, and its caret. */
+function askedText(document: ReplDocumentReading | undefined): ReplCaret | undefined {
+  return (
+    document?.savingTo ??
+    (document?.passage?.kind === "drafting" ? document.passage.caret : undefined)
+  );
 }
 
 /** A question's message as the lines there are to fit. */

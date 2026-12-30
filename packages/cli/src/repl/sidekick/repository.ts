@@ -110,7 +110,8 @@ export type SavedSidekickQueue = z.infer<typeof savedSidekickQueue>;
 
 /** Where a set of executions live, in either shape. */
 export interface PairedReplRepository extends ReplRepository {
-  create(): Operation<PairedReplExecution>;
+  /** Begin a new execution, under this name where its caller has already chosen one. */
+  create(name?: string): Operation<PairedReplExecution>;
   open(execution: string): Operation<PairedReplExecution>;
   readMessageDraft(execution: PairedReplExecution): Operation<string>;
   saveMessageDraft(execution: PairedReplExecution, text: string): Operation<void>;
@@ -145,12 +146,12 @@ export function pairedReplRepository(
     });
   }
   return {
-    *create(): Operation<PairedReplExecution> {
+    *create(name?: string): Operation<PairedReplExecution> {
       // Published as a pair immediately. Its creator is the only writer that
       // may establish one, and `publishPair` creates both files exclusively, so
       // two processes racing for the same name is a refusal rather than a merge
       // — the same guarantee the single-file format took from exclusive create.
-      const execution = yield* ReplHost.operations.identify();
+      const execution = name ?? (yield* ReplHost.operations.identify());
       const published = yield* publishPair(root, execution, paged);
       return {
         id: execution,

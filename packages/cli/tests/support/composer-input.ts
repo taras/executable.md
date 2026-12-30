@@ -116,8 +116,8 @@ export function composerOnScreen(screen: ColouredScreen | undefined): ComposerIn
       );
 }
 
-/** Whether the Sidekick's loop toggle is on, read from the ink of its glyph. */
-export type LoopState = "pressed" | "released";
+/** Which loop the Sidekick's Loop button says runs, read from its glyph. */
+export type LoopState = "default" | "customized";
 
 /**
  * The first row of the Sidekick's controls, which end directly above the
@@ -142,12 +142,11 @@ export function controlsTop(
 }
 
 /**
- * The loop toggle's state in the controls directly above the composer's edge,
- * or none where they draw no `∞` in either of the toggle's inks.
+ * The Loop button's state in the controls directly above the composer's edge, or
+ * none where they draw no `∞`.
  */
 export function loopState(
   cells: readonly (readonly string[])[],
-  edge: (row: number, column: number) => number | undefined,
   composer: ComposerInput | undefined,
 ): LoopState | undefined {
   if (composer === undefined) {
@@ -155,7 +154,7 @@ export function loopState(
   }
   let row = controlsTop(cells, composer);
   let column = (cells[row] ?? []).lastIndexOf("∞");
-  // Controls too wide for one row put the toggle on the next.
+  // Controls too wide for one row put the button on the next.
   if (column < composer.left - 1) {
     row += 1;
     column = (cells[row] ?? []).lastIndexOf("∞");
@@ -163,11 +162,5 @@ export function loopState(
   if (column < composer.left - 1) {
     return undefined;
   }
-  const ink = edge(row, column);
-  // Focus fills the toggle, and its ink on that fill still tells the two apart.
-  return ink === REPL_PALETTE.loopOn || ink === REPL_PALETTE.filledInk
-    ? "pressed"
-    : ink === REPL_PALETTE.muted || ink === REPL_PALETTE.inactiveAction
-      ? "released"
-      : undefined;
+  return cells[row]?.[column + 1] === "+" ? "customized" : "default";
 }

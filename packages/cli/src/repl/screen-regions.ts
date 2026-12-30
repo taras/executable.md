@@ -23,7 +23,12 @@ import {
 import { describe as describeNode, readDescription, fields } from "./description.ts";
 import type { ReplDescription, ReplViewData } from "./description.ts";
 import type { ReplRoute } from "./route.ts";
-import { DOCUMENT_ASK_INPUT, DOCUMENT_INPUT, DOCUMENT_QUESTION_TRIGGER } from "./document-mount.ts";
+import {
+  DOCUMENT_ASK_INPUT,
+  DOCUMENT_INPUT,
+  DOCUMENT_QUESTION_TRIGGER,
+  LOOP_BUTTON,
+} from "./document-mount.ts";
 import type { ReplFocusGroup, ReplFocusRegion, ReplPlacement } from "./focus-navigation.ts";
 
 /** The facts a placement depends on besides the key. */
@@ -524,7 +529,7 @@ function screenPlacement(
     return { region: MESSAGE_REGION, groups: [vertical("queue")] };
   }
   if (
-    key === "follow" ||
+    key === LOOP_BUTTON ||
     key === "sidekick:configure" ||
     key.startsWith("sidekick:recovery:") ||
     key === "sidekick:answer" ||

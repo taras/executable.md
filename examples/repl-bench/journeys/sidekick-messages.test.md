@@ -1,10 +1,10 @@
 <Cwd as="checkout" />
 <Each in={[true, false]} let="follow">
-  <Test name={"The provider sees the Round receipt only with Follow on (" + follow + ")"} timeout="90s">
+  <Test name={"The provider sees the Round receipt only where the loop sends it (" + follow + ")"} timeout="90s">
     <TempDir>
       <XMD.Build checkout={checkout}>
         <ReplBench.SidekickProvider.Record>
-          <XMD.Repl columns={160} rows={36} scenario={checkout + "/examples/repl-bench/fixtures/observed-follow.md"}>
+          <XMD.Repl columns={160} rows={36} scenario={checkout + "/examples/repl-bench/fixtures/observed-follow.md"} sidekick-loop={checkout + (follow ? "/packages/cli/src/documents/sidekick/loop.md" : "/examples/repl-bench/fixtures/reply-only-loop.md")}>
             <Let as="start" value="Start the held checkout round." />
             <Terminal.Type text={start} />
             <Terminal.Key key="Enter" />
@@ -15,14 +15,12 @@
             <ReplBench.SidekickProvider.Requests method="session/prompt" includeSetup={true} as="all" />
             <AssertEquals actual={all.length} expected={2} />
             <AssertStringIncludes actual={all[0].payload} expected="Initialize this Sidekick for an ACP attachment." />
-            <If condition={!follow}>
-              <Terminal.WaitForText text="∞" as="toggle" />
-              <Terminal.Click at={toggle} />
-              <Terminal.WaitForText text="Follow off, won’t continue" />
-            </If>
+            <Terminal.WaitForText text={follow ? "∞ Loop" : "∞+ Loop"} />
             <File path="queue-release">release</File>
             <If condition={!follow}>
-              <Terminal.WaitForText text="not sent, because Follow is off" />
+              <Terminal.WaitForText text="Round 1 · ✓ completed" />
+              <Terminal.WaitForText text="Stop Sidekick" present={false} />
+              <Terminal.WaitForText text="Result sent to Sidekick" present={false} />
               <Repl.Focus.Message />
               <Terminal.Type text="Check the subtotal." />
               <Terminal.Key key="Enter" />

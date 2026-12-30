@@ -49,8 +49,8 @@ function* intoMessage(page: ReplPage): Operation<void> {
     return yield* intoComposer(page);
   }
   yield* page.press("Sidekick", { onRow: "Sessions" });
-  const shown = yield* page.until("the Sidekick view", (one) => one.shows("scribe  ∞"));
-  const agent = shown.locate("scribe  ∞");
+  const shown = yield* page.until("the Sidekick view", (one) => one.shows("scribe   ∞"));
+  const agent = shown.locate("scribe   ∞");
   yield* page.click({ row: agent.row + 2, column: agent.column + 2 });
   yield* page.after(shown.index);
 }

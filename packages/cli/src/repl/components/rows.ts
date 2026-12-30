@@ -218,9 +218,6 @@ export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
         if (event.text === " " && input?.["select"] === "toggle-usage") {
           return { kind: "toggle-usage" };
         }
-        if (event.text === " " && input?.["select"] === "toggle-follow") {
-          return { kind: "toggle-follow" };
-        }
         if (event.text === " " && input?.["select"] === "sidekick-tab-header") {
           return activation(node.input);
         }
@@ -472,8 +469,11 @@ function activation(input: ReplViewData): ReplAction | undefined {
     const key = named["key"];
     return typeof key === "string" ? { kind: "reveal", key } : undefined;
   }
-  if (select === "toggle-follow") {
-    return { kind: "toggle-follow" };
+  if (select === "open-loop") {
+    return { kind: "open-loop" };
+  }
+  if (select === "retry-loop") {
+    return { kind: "retry-loop" };
   }
   if (select === "stop-sidekick") {
     return { kind: "stop-sidekick" };

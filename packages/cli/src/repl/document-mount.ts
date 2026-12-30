@@ -16,6 +16,9 @@ export const DOCUMENT_PASSAGE_TRIGGER = "document:passage:control:ask-start";
 /** The mounted button that starts a question about the selected passage. */
 export const DOCUMENT_QUESTION_TRIGGER = "document:passage:control:question-start";
 
+/** The tray button that opens Sidekick's loop. */
+export const LOOP_BUTTON = "loop";
+
 /** One of the editor's own controls, as the pane draws and offers it. */
 export interface ReplDocumentControl {
   readonly id: string;
@@ -76,12 +79,20 @@ export interface ReplDocumentNotice {
   /** The same in fewer words, for the smallest layout. */
   readonly short?: string;
   /** What it is about: something refused, text that cannot be formatted, or an unsaved change. */
-  readonly about: "refusal" | "format" | "unsaved";
+  readonly about: "refusal" | "format" | "unsaved" | "loop-waiting" | "loop-refused";
+  /** The one-based source line it is about, where it names one. */
+  readonly line?: number;
 }
 
 /** The open document as its owner last left it. */
 export interface ReplDocumentReading {
   readonly path: string;
+  /** What stands in its heading in place of the path. */
+  readonly title?: string;
+  /** Which loop is in use, when the document is Sidekick's loop. */
+  readonly loop?: "default" | "customized";
+  /** Where the document is about to be saved, while the person writes that. */
+  readonly savingTo?: ReplCaret;
   readonly edited: boolean;
   /** The live text, and where its caret and selection are. */
   readonly caret: ReplCaret;
@@ -129,7 +140,7 @@ export interface ReplDocumentMount {
   /** What changed without a key pressed in the pane announcing it. */
   readonly changes: Stream<void, never>;
   edit(edit: ReplDocumentEdit): void;
-  /** Edit the inline Change instruction box when drafting a passage request. */
+  /** Edit the text the editor is asking for: a passage's instruction, or a path to save to. */
   editAsk?(edit: ReplDocumentEdit): void;
   /** Connect the live passage program once Sidekick dispatch is initialized. */
   connectPassage?(

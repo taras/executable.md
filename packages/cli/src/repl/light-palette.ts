@@ -74,7 +74,7 @@ const LIGHT_PALETTE = {
   buttonTitle: 0x12181c,
   inactiveAction: 0x87939b,
   stopTitle: 0xb3261e,
-  loopOn: 0x006a85,
+  loopCustomized: 0x6a4bb0,
   paneDivider: 0xb9c5cd,
   sideDivider: 0xd8e0e5,
   queued: 0x515e67,

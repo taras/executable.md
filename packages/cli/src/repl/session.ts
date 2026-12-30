@@ -2565,7 +2565,7 @@ function entryOwner(execution: string, entry: string): string {
 }
 
 /** Every identity component these installations declare, in installation order. */
-function declaredComponents(
+export function declaredComponents(
   installations: readonly ExecutionInstallation[],
 ): readonly IdentityComponent[] {
   // Copied, never the host's own values. Admitting a declaration mints the
@@ -2579,7 +2579,7 @@ function declaredComponents(
 }
 
 /** Every exact Markdown component these installations declare, in order. */
-function declaredMarkdown(
+export function declaredMarkdown(
   installations: readonly ExecutionInstallation[],
 ): readonly ExecutionDeclaration[] {
   return installations.flatMap((installation) =>

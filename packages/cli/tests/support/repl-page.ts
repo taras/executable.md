@@ -428,7 +428,7 @@ export function* useReplPage(
           screen.size,
           cells,
           composer,
-          loopState(cells, ink, composer),
+          loopState(cells, composer),
           screen.focused(),
         );
         for (const wake of Array.from(wakers)) {

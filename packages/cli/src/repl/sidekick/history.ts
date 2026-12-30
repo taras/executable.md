@@ -453,6 +453,7 @@ export function parseSidekickRecord(line: string): SidekickRecord | undefined {
     case "loop-run":
     case "loop-event":
     case "loop-waiting":
+    case "loop-stopped":
       return parseLoopRecord(value);
     case "owner":
       return ownerOf(value);

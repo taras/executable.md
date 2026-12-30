@@ -164,9 +164,11 @@ The owner supplies three things to the document: the next message, the active co
 
 The queue, permission decisions, recovery, refusal limit and delivery records stay with their existing owners. The document cannot replace or skip them. The conversation's own publisher drives the live response, so streaming does not depend on what the document renders.
 
+The document's source is one file, or the packaged default. A service of the REPL reads, checks and watches that file outside the document, so a program that fails takes neither the watch nor the editor with it. The owner alone decides when a new program replaces the running one: between exchanges, after everything the old document held is released. The editor writes the file and shows what that service and the owner report. It never starts or stops the document.
+
 The execution journals through the same writer as the chat history, in records of its own. The chat projection does not read them. Editor requests use the same turn and evaluation operations without the document.
 
-The [conversation loop](specs/repl-spec.md#the-conversation-loop) contract owns the document, its components and how a run continues.
+The [conversation loop](specs/repl-spec.md#the-conversation-loop) contract owns the document, its components and how a run continues. [Sidekick's loop](specs/repl-spec.md#sidekicks-loop) owns the file, its editor and a loop that stops.
 
 The [REPL specification](specs/repl-spec.md) owns entry boundaries, retained operations, navigation, bindings, and Sidekick behavior.
 

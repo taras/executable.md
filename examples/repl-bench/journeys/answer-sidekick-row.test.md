@@ -36,7 +36,7 @@
       <If condition={size[3] === 1}>
         <Terminal.WaitForText text="xmd-test-" at={{row:controls,column:open.column}} />
         <Else>
-          <Terminal.WaitForText text="∞  Answer Sidekick" at={loop} />
+          <Terminal.WaitForText text={size[4] < 80 ? "∞   Answer Sidekick" : "∞ Loop   Answer Sidekick"} at={loop} />
         </Else>
       </If>
       <Terminal.WaitForText text="Gate log 45." as="last" />

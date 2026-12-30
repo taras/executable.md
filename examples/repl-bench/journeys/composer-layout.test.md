@@ -90,7 +90,7 @@
           <Terminal.WaitForText text="└" row={box.bottom} />
           <Let as="line" value={controls - 1} />
           <Terminal.WaitForText text="────────────────" row={line} endOfLine={true} as="divider" />
-          <Terminal.WaitForText text="scripted  ∞" row={controls} as="settings" />
+          <Terminal.WaitForText text="scripted   ∞" row={controls} as="settings" />
           <Terminal.WaitForText text="Send sidekick a message" row={box.top} as="message" />
           <Terminal.WaitForText text="Jump to latest" present={false} />
           <Terminal.Screenshot name={"composer-working-" + size.join("x")} />

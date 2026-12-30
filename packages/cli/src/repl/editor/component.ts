@@ -106,7 +106,7 @@ export function editorOpenDeclaration(): IdentityComponent {
       },
     },
     description:
-      'Open one project text file for the person to edit in Rounds, beside this chat, with `<Editor.Open path="docs/release.md" />`. The path is relative to the project and follows the same rules as `<REPL.File.Read>`. It does not show you the text. If another file is open with unsaved edits, the person is asked first, and the result says what they chose.',
+      'Open one project text file for the person to edit in Rounds, beside this chat, with `<Editor.Open path="docs/release.md" />`. The path is relative to the project and follows the same rules as `<REPL.File.Read>`. It does not show you the text. If another file is open with unsaved edits, the person is asked first, and the result says what they chose. Open `sidekick:loop` for the loop you repeat, which is an XMD document of its own; read and patch it as `<Editor path="sidekick:loop">`. A change to it waits for the person to save it.',
     factory: openBody,
   };
 }

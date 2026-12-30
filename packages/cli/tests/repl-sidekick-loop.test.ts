@@ -128,17 +128,6 @@ describe("Sidekick's conversation loop", () => {
     expect(held.fake.prompts[2]).toContain("entry failed on purpose");
   });
 
-  it("leaves a Round's result unsent while Follow is off", function* () {
-    const held = yield* useHarness(undefined, { follow: () => false });
-    held.fake.script({ reply: submitting("Ran the work.") });
-    valueOf(yield* held.owner.message("run it"));
-    expect(held.fake.prompts).toHaveLength(1);
-    held.fake.script({ reply: DONE });
-    valueOf(yield* held.owner.message("next"));
-    expect(said(held.fake.prompts[1])).toBe("next");
-    expect(yield* kept(held, "loop-run")).toHaveLength(1);
-  });
-
   it("gives a waiting message the finished Round's result, in one turn", function* () {
     const held = yield* useHarness();
     held.fake.script({ reply: submitting("Ran the work.") });
