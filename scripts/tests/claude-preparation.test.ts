@@ -522,6 +522,28 @@ function useArchives(
 }
 
 describe("pinned producer archive requests", () => {
+  it("names a rejected request and retains its transport cause", function* () {
+    let requests = 0;
+    const port = yield* useGate((socket) => {
+      requests++;
+      socket.destroy();
+    });
+    const url = `http://127.0.0.1:${port}/archive.tgz?token=private`;
+    let failure: unknown;
+    try {
+      yield* downloadClaudeInput({ url, sha256: "0".repeat(64), bytes: 1 });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(Error);
+    if (!(failure instanceof Error)) {
+      throw new Error("The rejected request did not fail with an Error");
+    }
+    expect(failure.message).toBe(`http://127.0.0.1:${port}/archive.tgz: fetch failed`);
+    expect(failure.cause).toBeInstanceOf(Error);
+    expect(requests).toBeGreaterThan(0);
+  });
+
   for (const [name, statuses, expected] of [
     ["Claude source recovers from 503", [503, 200], "ok"],
     ["WASI SDK recovers from 502 and 504", [502, 504, 200], "ok"],
