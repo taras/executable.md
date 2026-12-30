@@ -4077,9 +4077,11 @@ function* drive(
       // the draft moves no window, and measuring the reading beside it was the
       // single most expensive thing a keystroke did.
       let geometry = NOTHING_ADMITTED;
-      const size = yield* screen.size();
+      const needsGeometry = readsGeometry(dispatched.value.action);
+      const size = wheeled !== undefined || needsGeometry ? yield* screen.size() : undefined;
       if (
         wheeled !== undefined &&
+        size !== undefined &&
         carried !== undefined &&
         carried.state === state &&
         carried.focused === focused &&
@@ -4090,7 +4092,7 @@ function* drive(
         // this batch, which moved only its own window, or by the frame that
         // settled before it.
         geometry = carried.admission;
-      } else if (readsGeometry(dispatched.value.action)) {
+      } else if (needsGeometry && size !== undefined) {
         const ready = yield* prepareFrame(
           yield* rendering(),
           withView(yield* inputView(state, size, true), { frameAt }),
@@ -4624,7 +4626,7 @@ function* drive(
         if (tabs.length > 0 || movesWithinQuestion(before, state) || claimsFocus(before, state)) {
           focused = keyOfFocus(tree);
         }
-      } else if (wheeled !== undefined && geometry !== NOTHING_ADMITTED) {
+      } else if (wheeled !== undefined && size !== undefined && geometry !== NOTHING_ADMITTED) {
         // Read after `perform`, so anything it changed is a miss.
         const window = geometry.windows.get(wheeled.window);
         if (state === before) {

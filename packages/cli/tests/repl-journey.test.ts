@@ -1109,14 +1109,29 @@ function* interactionCost(
   send: () => Operation<void>,
   applied: (screen: ScreenReading) => boolean,
 ): Operation<number> {
-  const before = page.repl.terminal.sized;
+  const terminal = page.repl.terminal;
+  const before = terminal.sized;
+  const fed = terminal.fed;
+  const drawn = terminal.drawn;
   const index = page.screen().index;
+  // The held write identifies the frame's reads before its result can be mistaken
+  // for a later presentation; the completed screen must still show this input.
+  terminal.holdNextPresent();
   yield* send();
+  yield* awaited(
+    "the interaction's presentation being held",
+    () => terminal.holdPresent !== undefined,
+  );
+  expect(terminal.fed - fed).toBe(1);
+  expect(terminal.drawn).toBe(drawn);
+  expect(terminal.sized - before).toBe(4);
+  terminal.holdPresent?.release();
+  terminal.holdPresent = undefined;
   yield* page.until(
     "the interaction's completed presentation",
     (one) => one.index > index && applied(one),
   );
-  return page.repl.terminal.sized - before;
+  return terminal.sized - before;
 }
 
 describe("REPL original interaction costs and visible exit routes", () => {
@@ -1160,11 +1175,10 @@ describe("REPL original interaction costs and visible exit routes", () => {
         () => page.key("Backtab"),
         (one) => one.focuses("New round draft"),
       );
-      expect(typed[0]).toBe(typed[1]);
-      for (const reads of [...typed, erased, forward, backward]) {
-        expect(reads).toBeGreaterThanOrEqual(4);
-        expect(reads).toBeLessThanOrEqual(5);
-      }
+      expect([lines, typed]).toEqual([lines, [4, 4]]);
+      expect([lines, erased]).toEqual([lines, 4]);
+      expect([lines, forward]).toEqual([lines, 4]);
+      expect([lines, backward]).toEqual([lines, 4]);
       yield* leaveWithLocation(page);
     });
   }
