@@ -362,8 +362,6 @@ interface Exchange extends Held {
   readonly finished: { readonly operation: Operation<void>; resolve(): void };
   taken: boolean;
   prompted: boolean;
-  /** Whether the last response evaluated owes the agent nothing. */
-  answered: boolean;
   working: boolean;
   /** What the next turn is to deliver, until one does. */
   owed: Sending | undefined;
@@ -992,6 +990,8 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
     let followSkipped: ReadonlySet<string> = new Set();
     let busy = false;
     let busyStarted = 0;
+    /** The last response evaluated owes the agent nothing, until work goes on. */
+    let answeredWork = false;
     let stopped: string | undefined;
     /** The cycle in flight, for Stop to halt and for its caller to wait on. */
     let working:
@@ -2093,6 +2093,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       joined = undefined;
       busyStarted = started;
       busy = true;
+      answeredWork = false;
       // Said before anything suspends, because busy is what the screen draws
       // while this runs: a notification sent only once the provider answered
       // would leave the person looking at an idle screen for the whole turn.
@@ -2863,7 +2864,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
               return { conversation, reply: Err(new SidekickOwnerError(UNRESOLVED)) };
             }
             exchange.prompted = true;
-            exchange.answered = false;
+            answeredWork = false;
             const sending = delivery(exchange, text);
             const asked = yield* scoped(() => ask(exchange, sending, text));
             if (exchange.owed === sending) {
@@ -2958,7 +2959,8 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
               return after;
             }
             if (after.value === "held" || next === undefined) {
-              exchange.answered = true;
+              answeredWork = true;
+              moved();
               return Ok(Ok(null));
             }
             if (after.value !== undefined) {
@@ -2995,7 +2997,6 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         finished,
         taken: false,
         prompted: false,
-        answered: false,
         working: false,
         owed: undefined,
         replied: undefined,
@@ -3906,7 +3907,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         return busy ? busyStarted : undefined;
       },
       get answered(): boolean {
-        return exchanging?.answered === true;
+        return busy && answeredWork;
       },
       get previewing(): SidekickPreview | undefined {
         return previewing();

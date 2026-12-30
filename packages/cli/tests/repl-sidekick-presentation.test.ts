@@ -214,8 +214,9 @@ describe("987 — mounted original recovery", () => {
       page.repl.fake.script({ reply: "", failure: "Internal error" });
       yield* sendMessage(page, "Inspect output.");
       yield* inlineFailure(page);
-      yield* page.until("the failed feedback recovery action", (one) =>
-        one.shows("Feedback receipt unknown"),
+      yield* page.until(
+        "the failed feedback recovery action",
+        (one) => one.shows("Feedback receipt unknown") && sidekickIdle(one),
       );
       const before = yield* settledReading(page.repl);
       const feedback = before.chat.find((one) => one.kind === "feedback");
