@@ -4336,7 +4336,10 @@ function* useAcpxProviderState(
       provider: ACPX_PROVIDER,
       nativeSessionId,
       sessionState,
-      instructionChannel: adapter.resumeInstructions?.channel ?? INSTRUCTION_CHANNEL,
+      instructionChannel:
+        instructions.trim() === ""
+          ? INSTRUCTION_CHANNEL
+          : (adapter.resumeInstructions?.channel ?? INSTRUCTION_CHANNEL),
       instructionReconciliation: reconciliation,
       // ACP created this session and reported what it is called.
       identityProvenance: "provider-returned",
@@ -5176,7 +5179,11 @@ function* useAcpxProviderState(
         prepared.nativeSessionId,
         yield* privateInstructionFile(prepared.instructions),
       );
-    } else if (!allocatesIdentity(adapter) && adapter.resumeInstructions !== undefined) {
+    } else if (
+      !allocatesIdentity(adapter) &&
+      adapter.resumeInstructions !== undefined &&
+      prepared.instructions.trim() !== ""
+    ) {
       argv = adapter.resumeInstructions.command(
         prepared.nativeSessionId,
         yield* privateInstructionFile(prepared.instructions),
