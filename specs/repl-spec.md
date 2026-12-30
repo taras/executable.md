@@ -6845,7 +6845,8 @@ chat established is not withheld: it keeps the refusal any other credential in
 a record receives, records no completion and delivers nothing. One message may
 take any number of turns: each one costs a provider turn, a response that asks
 for nothing ends it, and a provider failure pauses. The one count is of
-refusals.
+refusals. [The conversation loop](#the-conversation-loop) is the document that
+decides each of these turns.
 
 A response's program is checked whole before anything in it runs. A program
 that fails the check is **refused**: nothing in it ran, and nothing is cut out
@@ -6926,6 +6927,100 @@ mounts them before the next key of that burst is dispatched — otherwise the ke
 reaching for a control that has just appeared reaches whatever used to be there.
 Nothing is drawn and no frame is acknowledged for it, and a pointer is still
 resolved against the frame that published its coordinates.
+
+### The conversation loop
+
+An XMD document runs Sidekick's conversation. This is the whole packaged
+document, `sidekick/loop.md`:
+
+```xmd
+<Loop>
+  <Sidekick.NextMessage as="input" />
+
+  <Loop>
+    <Prompt as="code">{input}</Prompt>
+    <Sidekick.Evaluate code={code} as="result" />
+    <Let as="input" value={result.ok ? result.value : result.error.message} />
+    <If condition={input === null}>
+      <Break />
+    </If>
+  </Loop>
+</Loop>
+```
+
+The outer loop takes one message at a time and owns everything that message
+leads to. The inner loop prompts once for each response. One execution of the
+document serves every message of the session, in every conversation it holds. It
+starts with the first message and not before: opening or reopening a session
+starts nothing and writes nothing.
+
+| Component | What it does | Result |
+| --- | --- | --- |
+| `<Sidekick.NextMessage>` | Waits for the next message the queue sends | The message's text |
+| `<Prompt>` | Sends one turn and waits for the whole response | The response's program |
+| `<Sidekick.Evaluate code={…}>` | Runs that program once and shows its Output in the chat | A `Result`: the text to send next, or `null` when nothing is owed |
+
+When secret detection refuses a message, the message is neither saved nor sent.
+One sent from the message box stays there, and the error says why.
+
+The document has the components, project directory, access and mounts a Round of
+this session has. `<Sidekick.NextMessage>` and `<Sidekick.Evaluate>` exist only
+in this document. The public `<Evaluate>` is a different component and is
+unchanged.
+
+**Prompt.** A Prompt that names no session, and names no agent or names the
+conversation's own, is the next turn of the active Sidekick conversation. It
+runs under that conversation's model, effort, permissions and history, and its
+response streams into the chat as it arrives. A Prompt with another agent, or
+inside or naming a `<Session>`, resolves as it does in any document: it uses that
+agent and session, it is not a turn of the Sidekick conversation, and it does not
+stream into the chat. Its response can still be given to `<Sidekick.Evaluate>`,
+whose Output then appears in the chat after the person's message.
+
+The first Prompt after a message sends that message. A Prompt that contains the
+text `<Sidekick.Evaluate>` returned delivers those results, with any images they
+carry. A Prompt with other text is the document's own request: it is sent and
+saved, and the chat shows no message for it.
+
+A Prompt whose turn fails, is cancelled or runs past its `timeout` throws, with
+or without `throwOnError`. Its partial text never reaches a later step, so no
+part of an unfinished program runs. When secret detection withholds a response,
+Prompt returns an empty string and the following `<Sidekick.Evaluate>` runs
+nothing and returns `null`.
+
+**Evaluate.** Each response runs once. A second `<Sidekick.Evaluate>` with no
+new response to run is an error. The value is `null` when the response asked for
+nothing, when a Round finished with Follow off, and after the third refusal in a
+row. When a message is waiting as a Round finishes, the value is `null` and that
+message carries the Round's result.
+
+A Round that ran and failed is a completed step, so its receipt is an ordinary
+value. A program that was refused, or that stopped while running, returns an
+error. Its message is the correction the agent receives, including what already
+ran.
+
+**What the REPL keeps.** The document decides what to send and when to stop. The
+REPL keeps the queue and its order, permission decisions, recovery, the limit on
+refusals and the record of which inputs reached the agent. No document can turn
+these off.
+
+**Stopping and continuing.** Stop ends the turn or evaluation in progress and the
+document with it. An admitted Round keeps running. An error the document does not
+catch, including a failed Prompt, also ends it, and the message that was being
+answered reports the error.
+
+The session's chat history records each run of the document: its exact source,
+its journal and each point where it waited for a message. The next message, in
+the same process or after reopening, continues the run from the last point where
+it waited. Steps completed before that point are replayed, not run again, so a
+setup step written before the outer loop runs once. Nothing after that point is
+replayed or repeated. What the interrupted exchange did reaches the agent through
+the existing recovery account. A new run starts when there is no run to continue,
+when the document's source has changed, or when the saved run cannot return to the
+point where it waited.
+
+**Change** and **Ask** in the Round editor send one request straight to Sidekick
+and run none of the document's steps.
 
 ## Exclusions
 

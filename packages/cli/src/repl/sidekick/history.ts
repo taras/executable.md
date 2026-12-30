@@ -73,6 +73,8 @@ import { createHash } from "node:crypto";
 
 import { ReplHost } from "../host.ts";
 import { humanStop, recoveryDecision, recoveryReference } from "./recovery-record.ts";
+import { parseLoopRecord } from "./loop-record.ts";
+import type { LoopRecord } from "./loop-record.ts";
 import type {
   HumanStopRecord,
   RecoveryDecisionRecord,
@@ -153,6 +155,7 @@ export type SidekickRecord =
   | RecoveryDecisionRecord
   | RecoveryReferenceRecord
   | HumanStopRecord
+  | LoopRecord
   | OwnerRecord
   | ReadyRecord
   | ConversationRecord
@@ -284,7 +287,8 @@ export interface EventRecord {
 export interface ResponseRecord {
   readonly kind: "response";
   readonly conversation: string;
-  readonly turn: number;
+  /** The turn it answers, or `null` for a reply another session gave. */
+  readonly turn: number | null;
   readonly response: string;
   readonly outcome: RetainedOutcome;
   /** Whether the evaluated root selected person-facing chat. */
@@ -446,6 +450,10 @@ export function parseSidekickRecord(line: string): SidekickRecord | undefined {
       const parsed = humanStop.safeParse(value);
       return parsed.success ? parsed.data : undefined;
     }
+    case "loop-run":
+    case "loop-event":
+    case "loop-waiting":
+      return parseLoopRecord(value);
     case "owner":
       return ownerOf(value);
     case "ready":
@@ -742,7 +750,7 @@ function response(value: Record<string, unknown>): ResponseRecord | undefined {
     return undefined;
   }
   const held = str(value.conversation);
-  const turn = whole(value.turn);
+  const turn = value.turn === null ? null : whole(value.turn);
   const named = str(value.response);
   const outcome = outcomeOf(value.outcome);
   const output = str(value.output);

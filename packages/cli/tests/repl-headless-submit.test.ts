@@ -945,8 +945,9 @@ describe("direct headless submission", () => {
       const startup = gate();
       yield* ensure(startup.release);
       let armed = false;
-      yield* ReplEntryHost.set(function* () {
-        if (armed) {
+      yield* ReplEntryHost.set(function* (owner) {
+        // Sidekick's loop has this host too, before its Round takes the slot.
+        if (armed && !owner.includes("sidekick:")) {
           startup.enter();
           yield* startup.wait;
         }

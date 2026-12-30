@@ -112,9 +112,9 @@ function* clickLineText(
   yield* showRounds(page, size);
   const shown = yield* page.until(`document showing ${snippet}`, (one) => one.shows(snippet));
   const at = shown.locate(snippet);
-  const { index } = page.screen();
+  const line = /(?:^|│)\s*(\d+) /.exec(shown.rows[at.row] ?? "")?.[1];
   yield* page.click(at);
-  yield* page.after(index);
+  yield* page.until("the caret on that line", (one) => one.shows(`Copy #L${line}`));
   return shown;
 }
 

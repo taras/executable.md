@@ -2,6 +2,7 @@ import { SIDEKICK_TABS } from "./support/screen-journeys.ts";
 import type { PromptRecord } from "@executablemd/agent/host";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { PLACEMENT } from "../src/repl/entry-placement.ts";
+import { isLoopRecord } from "../src/repl/sidekick/loop-record.ts";
 import { useSidekickOwner } from "../src/repl/sidekick/owner.ts";
 import { rootReads } from "../src/repl/sidekick/requests.ts";
 import { attachChildUi } from "../src/headless/ui.ts";
@@ -5561,7 +5562,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
     expect(expanded.shows(summary.slice(0, -1))).toBe(true);
     expect(held.host.fake.prompts).toHaveLength(prompts);
     const records = yield* readSidekickRecords(held.chat.location.sidekick);
-    expect(records.at(-1)).toMatchObject({
+    expect(records.findLast((one) => !isLoopRecord(one))).toMatchObject({
       kind: "message",
       conversation: held.conversation,
       text,

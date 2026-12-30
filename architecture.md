@@ -156,6 +156,18 @@ Replay restores recorded results without restoring the whole host environment. N
 
 Entry execution and Sidekick conversations have separate histories and publishers. Their presentation can be composed without inventing one persisted execution order across them.
 
+### Sidekick's conversation
+
+One canonical execution of a packaged XMD document runs Sidekick's conversation. The document owns the order: when to take a message, prompt, evaluate a response and stop. The Sidekick owner starts that execution, continues it from its last wait and joins it when the person stops.
+
+The owner supplies three things to the document: the next message, the active conversation as the default provider of `<Prompt>`, and the restricted evaluator behind `<Sidekick.Evaluate>`. Every other Prompt resolves through the document's ordinary Agent installation. Each turn and evaluation runs in the scope of the message being answered, so stopping that message stops them, whatever the document is doing.
+
+The queue, permission decisions, recovery, refusal limit and delivery records stay with their existing owners. The document cannot replace or skip them. The conversation's own publisher drives the live response, so streaming does not depend on what the document renders.
+
+The execution journals through the same writer as the chat history, in records of its own. The chat projection does not read them. Editor requests use the same turn and evaluation operations without the document.
+
+The [conversation loop](specs/repl-spec.md#the-conversation-loop) contract owns the document, its components and how a run continues.
+
 The [REPL specification](specs/repl-spec.md) owns entry boundaries, retained operations, navigation, bindings, and Sidekick behavior.
 
 ## Authority

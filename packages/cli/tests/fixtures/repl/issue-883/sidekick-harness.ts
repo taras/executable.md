@@ -159,6 +159,9 @@ export function* useHarness(
     readonly agent?: string;
     /** The machine's session ownership and routes, stated to the stack as a command states them. */
     readonly sessions?: MachineSessionAssembly;
+    /** The exact source that runs the conversation, in place of the packaged document. */
+    readonly loop?: string;
+    readonly follow?: () => boolean;
   } = {},
 ): Operation<Harness> {
   // An entry's eval block compiles through a module this host has to supply, so
@@ -296,6 +299,11 @@ export function* useHarness(
     // servers, strict routing, denied permissions and no prompt
     // customization. Not the entry stack's, which is what the command does.
     ...(extra.workspace === false ? {} : { workspace }),
+    ...(extra.follow === undefined ? {} : { follow: extra.follow }),
+    loop: {
+      ...(extra.loop === undefined ? {} : { source: extra.loop }),
+      environment: profile,
+    },
     assembly: profile.sidekickAssembly,
     chat: execution.chat as PairedChatStorage,
     // deno-lint-ignore require-yield
