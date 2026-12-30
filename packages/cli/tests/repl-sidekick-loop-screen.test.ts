@@ -5,7 +5,7 @@ import { when } from "@effectionx/converge";
 import { exists, readTextFile } from "@effectionx/fs";
 import { API } from "@executablemd/runtime";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
-import { expect } from "expect";
+import { expect } from "@executablemd/test-support/expect";
 import { sleep, until } from "effection";
 import type { Operation } from "effection";
 import { join } from "node:path";

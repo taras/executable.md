@@ -5,7 +5,7 @@ import { isAbsolute, join, relative } from "node:path";
 import { exists, readTextFile } from "@effectionx/fs";
 import { API, useHostFiles } from "@executablemd/runtime";
 import { describe, it } from "@executablemd/test-support/bdd";
-import { expect } from "expect";
+import { expect } from "@executablemd/test-support/expect";
 import { createContext, ensure, spawn, until } from "effection";
 import type { Operation } from "effection";
 

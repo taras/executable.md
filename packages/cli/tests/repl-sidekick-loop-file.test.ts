@@ -19,7 +19,7 @@ import { timebox } from "@effectionx/timebox";
 import { Stdio } from "@effectionx/process";
 import { exists, readTextFile } from "@effectionx/fs";
 import { describe, it } from "@executablemd/test-support/bdd";
-import { expect } from "expect";
+import { expect } from "@executablemd/test-support/expect";
 import { ensure, run, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
 import type { Operation, Result } from "effection";
 
@@ -408,7 +408,7 @@ describe("reopening an interrupted exchange with another program", () => {
       expect(fake.prompts).toHaveLength(1);
       fake.script({ reply: DONE });
       valueOf(yield* held.owner.message("two"));
-      expect(yield* loop.logged()).toEqual(["up A", "down A", "up B"]);
+      yield* loop.logs(["up A", "down A", "up B"]);
       expect(fake.prompts.map(said)).toEqual(["one", "two"]);
       expect((yield* kept(held, "message")).map((one) => one.text)).toEqual(["one", "two"]);
       const runs = yield* kept(held, "loop-run");
@@ -460,29 +460,29 @@ describe("a loop that stops before it sends its message", () => {
     valueOf(yield* valueOf(yield* dispatch.send("one")).completion);
     yield* loop.logs(["up A"]);
 
-    yield* loop.replace(loop.source("B", '<Fail message="Not today." />\n\n'));
+    // A daemon block does not wait for its command, so B fails only once its service is up.
+    const up = `\`\`\`bash exec
+until grep -qx "up B" ${join(dirname(loop.path), "log")}; do sleep 0.02; done
+\`\`\``;
+    yield* loop.replace(loop.source("B", `${up}\n\n<Fail message="Not today." />\n\n`));
     yield* stopped(held, "Not today.");
+    yield* loop.logs(["up A", "down A", "up B", "down B"]);
     const two = valueOf(yield* dispatch.send("two"));
     expect(dispatch.queue.pending).toHaveLength(1);
 
     // The person can still ask Sidekick about it.
-    held.fake.script({ reply: "<Output>Remove line 7.</Output>\n" });
+    held.fake.script({ reply: "<Output>Remove line 11.</Output>\n" });
     const asked = valueOf(
       yield* dispatch.send("why?", undefined, { display: "why?", answerOnly: true }),
     );
-    expect(valueOf(yield* asked.completion).output).toBe("Remove line 7.");
+    expect(valueOf(yield* asked.completion).output).toBe("Remove line 11.");
     expect(dispatch.queue.pending.map((each) => each.text)).toEqual(["two"]);
 
     held.fake.script({ reply: DONE });
     yield* loop.replace(loop.source("C"));
     valueOf(yield* two.completion);
     expect(held.owner.loopStopped).toBeUndefined();
-    expect((yield* loop.logged()).filter((each) => each.startsWith("up"))).toEqual([
-      "up A",
-      "up B",
-      "up C",
-    ]);
-    expect((yield* loop.logged()).at(-1)).toBe("up C");
+    yield* loop.logs(["up A", "down A", "up B", "down B", "up C"]);
   });
 
   it("returns a message it took and never sent", function* () {
