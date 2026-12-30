@@ -276,11 +276,12 @@ Raw prepared instructions never appear in process arguments or environment
 variables. A provider uses its session API or an invocation-private file with
 restrictive permissions and removes any temporary during cleanup.
 
-Codex receives the layer through `model_instructions_file` on the native
+Codex receives a nonempty layer through `model_instructions_file` on the native
 resume command. XMD writes a mode-`0600` file for each handoff and removes
 it when the invocation settles. The prepared record identifies this channel
 as `codex.modelInstructionsFile`. The provider sends the fixed
-materialization turn before this file exists.
+materialization turn before this file exists. An empty layer uses Codex's
+plain resume command.
 
 ## Provider-native identity
 
