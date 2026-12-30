@@ -101,6 +101,7 @@ import {
   race,
   resource,
   scoped,
+  sleep,
   spawn,
   suspend,
   useScope,
@@ -201,6 +202,9 @@ export class SidekickOwnerError extends Error {
 
 /** A stopped exchange ends its wait without a refusal in the composer. */
 export class SidekickStopped extends SidekickOwnerError {}
+
+/** Stop came before the message was saved or given to any session, so nobody has it. */
+export class SidekickStoppedUnsent extends SidekickStopped {}
 
 /**
  * The loop stopped before it sent this message, so nobody has it yet.
@@ -406,6 +410,9 @@ interface Looping {
   readonly run: string;
   readonly continued: boolean;
 }
+
+/** How long Stop waits to learn whether the message it stopped was saved. */
+const MESSAGE_WRITE_MS = 1000;
 
 const BARE_LOOP: SidekickLoopEnvironment = { installations: [], includes: [] };
 
@@ -1035,6 +1042,8 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           readonly from: number;
         }
       | undefined;
+    /** The message in hand, until it is saved or another session may have it. */
+    let unsent: Pick<SendingMessage, "options" | "finished"> | undefined;
     let joined:
       | { readonly work: NonNullable<typeof working>; readonly frontier: string }
       | undefined;
@@ -2126,6 +2135,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       joined = undefined;
       busyStarted = started;
       busy = true;
+      unsent = { options };
       answeredWork = false;
       // Said before anything suspends, because busy is what the screen draws
       // while this runs: a notification sent only once the provider answered
@@ -2226,6 +2236,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         return;
       }
       const conversation = reading.ok ? reading.value.active : undefined;
+      const exchange = exchanging;
       // Halting cancels the generation, the controls and the wait wherever the
       // cycle is, and returns only once all of it has come down — so a person
       // who pressed Stop is not left with work still running behind a screen
@@ -2248,6 +2259,13 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       // what is on disk — including the intent of a submission that began and
       // whose result nobody knows, which is exactly the state Stop leaves.
       yield* refresh();
+      if (exchange?.passedOn === true && exchange.owed === exchange.message) {
+        // Another session may have acted on it, so it is saved rather than kept to send.
+        yield* saveMessage(exchange, exchange.message);
+      }
+      if (unsent?.finished !== undefined && conversation !== undefined) {
+        undelivered = { conversation, finished: unsent.finished };
+      }
       if (reason === "human" && storage !== undefined && conversation !== undefined) {
         // Still holding `working`, so nothing is admitted between the join and
         // the acknowledged record that says it joined.
@@ -2268,10 +2286,12 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       joined = undefined;
       held.answer.resolve(
         Err(
-          new SidekickStopped(
-            "the Sidekick was stopped. Nothing it had already done was undone, and an entry it " +
-              "admitted is still running.",
-          ),
+          unsent === undefined
+            ? new SidekickStopped(
+                "the Sidekick was stopped. Nothing it had already done was undone, and an entry it " +
+                  "admitted is still running.",
+              )
+            : new SidekickStoppedUnsent("The Sidekick was stopped before it sent this message."),
         ),
       );
     }
@@ -2688,7 +2708,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       if (!offered.ok || offered.value === undefined) {
         return offered.ok ? Ok(undefined) : offered;
       }
-      return Ok({
+      const queued: SendingMessage = {
         kind: "message",
         text: offered.value.text,
         options: offered.value.options,
@@ -2699,7 +2719,9 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           text: next,
           images: responded.images,
         },
-      });
+      };
+      unsent = queued;
+      return Ok(queued);
     }
 
     /**
@@ -3149,6 +3171,9 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
             text.includes(owed.text.trim())
           ) {
             exchanging.passedOn = true;
+            if (unsent?.options === exchanging.message.options) {
+              unsent = undefined;
+            }
           }
           return owed?.kind === "feedback" && text.includes(owed.text.trim())
             ? owed.images
@@ -3358,6 +3383,49 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       return `response:journal:${paired.writer.recordCount}`;
     }
 
+    /**
+     * Append the record of a message, and let a Stop during it learn whether it was saved.
+     *
+     * A record on its way to the file arrives whoever is still waiting. One that takes
+     * too long may still arrive, so its message counts as saved and is not sent again.
+     */
+    function appendMessage(
+      writer: SidekickWriter,
+      record: SidekickRecord,
+      sending: SendingMessage,
+    ): Operation<void> {
+      function saved(): void {
+        if (unsent?.options === sending.options) {
+          unsent = undefined;
+        }
+      }
+      return scoped(function* () {
+        const ended = withResolvers<void>();
+        const appending = yield* spawn(function* () {
+          try {
+            yield* writer.append(record);
+            saved();
+            if (undelivered !== undefined && undelivered.finished === sending.finished) {
+              undelivered = undefined;
+            }
+          } finally {
+            ended.resolve();
+          }
+        });
+        // Registered after the task, so this waits before the task is halted.
+        yield* ensure(function* () {
+          yield* race([
+            ended.operation,
+            (function* () {
+              yield* sleep(MESSAGE_WRITE_MS);
+              saved();
+            })(),
+          ]);
+        });
+        yield* appending;
+      });
+    }
+
     /** Write a message down, then clear the box it was typed in. */
     function* saveMessage(
       { paired, conversation }: Held,
@@ -3369,7 +3437,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       }
       const messageId =
         sending.options.recovery?.decision.message ?? (yield* ReplHost.operations.identify());
-      yield* paired.writer.append({
+      const record: SidekickRecord = {
         id: messageId,
         origin: sending.options.origin,
         kind: "message",
@@ -3379,7 +3447,8 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         text: sending.text,
         ...(sending.options.display === undefined ? {} : { display: sending.options.display }),
         ...(sending.options.answerOnly === true ? { answerOnly: true } : {}),
-      });
+      };
+      yield* appendMessage(paired.writer, record, sending);
       const began = (yield* paired.writer.readAll()).length - 1;
       // Now the message is in the file, and only now. The box it was typed
       // into is cleared because the history holds it — so this waits for the

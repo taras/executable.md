@@ -6,11 +6,23 @@
  * reports it here for the editor and the screen.
  */
 
+import { randomUUID } from "node:crypto";
+import { link, readlink, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 
 import { API, parseFilesFailure, parseFileWriteFailure, useHostFiles } from "@executablemd/runtime";
-import { createContext, createSignal, Err, Ok, scoped, sleep, spawn } from "effection";
-import type { Operation, Result, Stream } from "effection";
+import {
+  createContext,
+  createSignal,
+  ensure,
+  Err,
+  Ok,
+  scoped,
+  sleep,
+  spawn,
+  until,
+} from "effection";
+import type { Operation, Result, Stream, Task } from "effection";
 
 import { readPackagedDocument, SIDEKICK_LOOP_DOCUMENT } from "../../packaged-document.ts";
 import { TODO_WATCH_SETTLE_MS, useFileWatch } from "../todo/watch.ts";
@@ -109,6 +121,57 @@ function* writeAt(
   }
 }
 
+function errorCode(error: unknown): unknown {
+  return error instanceof Error && "code" in error ? error.code : undefined;
+}
+
+/** Create this file with its whole text, or leave whatever already has the name. */
+function createAt(path: string, content: string): Operation<Result<"saved" | "exists">> {
+  return scoped(function* (): Operation<Result<"saved" | "exists">> {
+    const temporary = `${path}.xmd-${randomUUID().slice(0, 8)}.tmp`;
+    yield* ensure(() => API.Fs.operations.remove(temporary, { force: true }));
+    const written = yield* writeAt(temporary, content, undefined);
+    if (!written.ok) {
+      return written;
+    }
+    try {
+      try {
+        yield* until(link(temporary, path));
+      } catch (error) {
+        if (errorCode(error) === "EEXIST") {
+          return Ok("exists");
+        }
+        // Some file systems have no links. This also fails on a name that is taken.
+        yield* until(writeFile(path, content, { flag: "wx" }));
+      }
+      return Ok("saved");
+    } catch (error) {
+      return errorCode(error) === "EEXIST"
+        ? Ok("exists")
+        : Err(error instanceof Error ? error : new Error(String(error)));
+    }
+  });
+}
+
+/** This name, and every file it leads to where it is a link. */
+function* namesOf(path: string): Operation<ReadonlySet<string>> {
+  const names = new Set([path]);
+  try {
+    let name = path;
+    while ((yield* API.Fs.operations.lstat(name)).isSymbolicLink) {
+      name = resolve(dirname(name), yield* until(readlink(name)));
+      if (names.has(name)) {
+        break;
+      }
+      names.add(name);
+    }
+    names.add((yield* API.Fs.operations.realpath(path)) ?? path);
+  } catch {
+    // It changed while it was followed, and that change is news of its own.
+  }
+  return names;
+}
+
 const UNREADABLE: ReadonlyMap<string, string> = new Map([
   ["missing", "The loop file does not exist."],
   ["directory", "The loop path is a directory."],
@@ -157,7 +220,8 @@ export function* useSidekickLoopFile(options: {
   const { environment, directory = "." } = options;
   const packaged = yield* readPackagedDocument(SIDEKICK_LOOP_DOCUMENT);
   const changes = createSignal<void, never>();
-  const selections = createSignal<void, never>();
+  /** Said after every look at the file, which may be another one by then. */
+  const looks = createSignal<void, never>();
   const ordered = turns();
   let file = options.path === undefined ? undefined : resolve(directory, options.path);
   let text = packaged;
@@ -248,6 +312,7 @@ export function* useSidekickLoopFile(options: {
       ordered(function* () {
         if (file !== undefined) {
           yield* take(yield* readAt(file), "outside");
+          looks.send();
         }
       }),
     *read() {
@@ -283,13 +348,20 @@ export function* useSidekickLoopFile(options: {
         } catch (error) {
           return Err(error instanceof Error ? error : new Error(String(error)));
         }
-        const written = yield* writeAt(target, content, undefined);
-        if (!written.ok) {
-          return written;
+        if (replace) {
+          const written = yield* writeAt(target, content, undefined);
+          if (!written.ok) {
+            return written;
+          }
+        } else {
+          const created = yield* createAt(target, content);
+          if (!created.ok || created.value === "exists") {
+            return created;
+          }
         }
         file = target;
         yield* take(Ok(content), "save");
-        selections.send();
+        looks.send();
         changes.send();
         return Ok("saved");
       }),
@@ -317,29 +389,23 @@ export function* useSidekickLoopFile(options: {
     }
   }
 
-  function* watchSelected(): Operation<void> {
-    if (file === undefined) {
-      return;
-    }
-    let real: string | undefined;
-    try {
-      real = yield* API.Fs.operations.realpath(file);
-    } catch {
-      real = undefined;
-    }
-    // A link is a file of its own, and its target another.
-    for (const path of new Set([file, real ?? file])) {
-      yield* spawn(() => watchAt(path));
-    }
-  }
-
-  const selected = yield* selections;
+  const looked = yield* looks;
   yield* spawn(function* () {
+    const watches = new Map<string, Task<void>>();
     while (true) {
-      yield* scoped(function* () {
-        yield* watchSelected();
-        yield* selected.next();
-      });
+      const names = file === undefined ? new Set<string>() : yield* namesOf(file);
+      for (const [name, watch] of watches) {
+        if (!names.has(name)) {
+          watches.delete(name);
+          yield* watch.halt();
+        }
+      }
+      for (const name of names) {
+        if (!watches.has(name)) {
+          watches.set(name, yield* spawn(() => watchAt(name)));
+        }
+      }
+      yield* looked.next();
     }
   });
   return Ok(service);

@@ -16,7 +16,7 @@ import type { MessageOrigin } from "./history.ts";
 import {
   SidekickLoopStopped,
   SidekickOwnerError,
-  SidekickStopped,
+  SidekickStoppedUnsent,
   WaitingAttachmentCancelled,
 } from "./owner.ts";
 import { loopProblemText } from "./loop.ts";
@@ -217,6 +217,8 @@ export function* useSidekickDispatch(options: {
   interface Running {
     task: Task<void> | undefined;
     stopped: boolean;
+    /** Whether the person's Stop ended it, which keeps a message nobody has. */
+    keepUnsent: boolean;
     holdRequested: boolean;
     finish(result: Result<SidekickTurn>): void;
     /** Return the message to the head of the queue, where it may wait there. */
@@ -539,7 +541,7 @@ export function* useSidekickDispatch(options: {
     ) {
       return Err(new Error("A Sidekick question must show 1 to 65536 UTF-8 bytes of text."));
     }
-    if (!recover && !retryWhileHeld && pending.length >= SIDEKICK_QUEUE_CAPACITY) {
+    if (!recover && !restoring && !retryWhileHeld && pending.length >= SIDEKICK_QUEUE_CAPACITY) {
       return Err(
         new Error("The Sidekick queue is full (16 waiting messages). Remove one before sending."),
       );
@@ -646,6 +648,7 @@ export function* useSidekickDispatch(options: {
           stopped = true;
           if (running !== undefined) {
             running.stopped = true;
+            running.keepUnsent = reason === "human";
           }
           yield* owner.stop(reason);
         }
@@ -710,11 +713,18 @@ export function* useSidekickDispatch(options: {
           if (origin.kind !== "ui" || recover || !live || closing) {
             return false;
           }
+          // The editor waits for its own request to end.
+          if (direct && family.stopped) {
+            return false;
+          }
           admission.releaseMessage(reserved.value);
           current = undefined;
           activeFamily = undefined;
           running = undefined;
+          stopped = false;
           state = "queued";
+          // A first message's conversation can have opened since it was accepted.
+          association ??= owner.reading.ok ? owner.reading.value.active : undefined;
           pending.unshift(entry);
           publish();
           moved();
@@ -854,6 +864,7 @@ export function* useSidekickDispatch(options: {
       const family: Running = {
         task: undefined,
         stopped: false,
+        keepUnsent: false,
         holdRequested: false,
         finish() {},
         putBack: () => false,
@@ -865,7 +876,7 @@ export function* useSidekickDispatch(options: {
       }
       family.task = root.run(function* (): Operation<void> {
         let result: Result<SidekickTurn> = Err(
-          new SidekickStopped("The Sidekick exchange was cancelled."),
+          new SidekickStoppedUnsent("The Sidekick exchange was cancelled."),
         );
         let returned = false;
         try {
@@ -961,8 +972,14 @@ export function* useSidekickDispatch(options: {
               }),
             );
           }
-          if (!loopStopped || family.stopped || !family.putBack()) {
+          const unsent =
+            loopStopped || (!result.ok && result.error instanceof SidekickStoppedUnsent);
+          const kept = unsent && (!family.stopped || family.keepUnsent) && family.putBack();
+          if (!kept) {
             family.finish(result);
+          } else if (family.stopped) {
+            setHeld(STOPPED);
+            updated();
           }
           advance();
         }

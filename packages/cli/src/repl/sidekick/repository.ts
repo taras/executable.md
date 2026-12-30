@@ -103,7 +103,8 @@ const savedSidekickQueue = z.object({
       ]),
     )
     .min(1)
-    .max(SIDEKICK_QUEUE_CAPACITY),
+    // A full queue, and the message that returned to its front unsent.
+    .max(SIDEKICK_QUEUE_CAPACITY + 1),
 });
 
 export type SavedSidekickQueue = z.infer<typeof savedSidekickQueue>;

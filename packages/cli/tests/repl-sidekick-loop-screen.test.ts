@@ -1,6 +1,7 @@
 /** Sidekick's loop as a person meets it: the Loop button, the editor, and what a failed step says. */
 
 import { rename, writeFile } from "node:fs/promises";
+import { when } from "@effectionx/converge";
 import { exists, readTextFile } from "@effectionx/fs";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "expect";
@@ -18,7 +19,13 @@ import { awaited, awaitedFact, useMountedHost } from "./support/mounted-repl.ts"
 import { settledReading } from "./support/mounted-history.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading, ScreenScope } from "./support/repl-page.ts";
-import { LOOP, REPLY_ONLY_LOOP, sidekickIdle, typed } from "./support/screen-journeys.ts";
+import {
+  LOOP,
+  REPLY_ONLY_LOOP,
+  sidekickIdle,
+  stopSidekick,
+  typed,
+} from "./support/screen-journeys.ts";
 
 const WIDE: ReplTerminalSize = { columns: 160, rows: 36 };
 const NARROW: ReplTerminalSize = { columns: 72, rows: 20 };
@@ -180,6 +187,35 @@ describe("Sidekick's loop on the screen", () => {
       );
       expect(page.screen().shows("× Loop stopped")).toBe(false);
       expect(page.screen().shows("Retry")).toBe(false);
+      expect(page.repl.fake.prompts).toHaveLength(1);
+    });
+  }
+
+  for (const size of [WIDE, NARROW]) {
+    it(`keeps a message at ${size.columns}x${size.rows} that Stop reached during setup, until the queue resumes`, function* () {
+      const directory = yield* useTemporary("xmd-loop-screen-stop-");
+      const [started, ready] = [join(directory, "started"), join(directory, "ready")];
+      const { page } = yield* useFilePage(
+        size,
+        `\`\`\`bash exec\ntouch ${started}\nwhile ! test -e ${ready}; do sleep 0.02; done\n\`\`\`\n\n${REPLY_ONLY_LOOP}`,
+      );
+      yield* toSidekick(page);
+      yield* say(page, "Keep this one.");
+      yield* when(function* () {
+        expect(yield* exists(started)).toBe(true);
+      });
+      yield* stopSidekick(page);
+      const kept = yield* page.until("the message kept", (one) => one.shows("Resume queue"));
+      expect(kept.occurrences("Keep this one.")).toBe(1);
+      expect(kept.shows("Held · Sidekick stopped")).toBe(true);
+      const { chat } = yield* settledReading(page.repl);
+      expect(chat.filter((one) => one.kind === "message")).toEqual([]);
+      expect(page.repl.fake.prompts).toEqual([]);
+
+      yield* until(writeFile(ready, ""));
+      page.repl.fake.script({ reply: "<Output>Got it.</Output>\n" });
+      yield* page.press("Resume queue");
+      yield* page.until("the reply", (one) => one.shows("Got it.") && !one.shows("Resume queue"));
       expect(page.repl.fake.prompts).toHaveLength(1);
     });
   }

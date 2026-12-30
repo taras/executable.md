@@ -75,8 +75,8 @@ export function stoppedRun(
 /**
  * The run a next message can continue, or none.
  *
- * None when there is no run, when the latest one never asked for a message, and
- * when its document has finished. Events after the last wait belong to an
+ * None when there is no run, when the latest one never asked for a message, when it
+ * stopped before it sent one, and when its document has finished. Events after the last wait belong to an
  * exchange that did not finish, and are left out.
  */
 export function continuableRun(
@@ -95,6 +95,8 @@ export function continuableRun(
       kept = undefined;
     } else if (record.kind === "loop-waiting") {
       kept = record.events;
+    } else if (record.kind === "loop-stopped") {
+      kept = undefined;
     } else if (record.kind === "loop-event") {
       const event = parseDurableEvent(record.event);
       if (!event.ok) {

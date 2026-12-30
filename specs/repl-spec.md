@@ -878,8 +878,8 @@ launch names the file again.
 
 The REPL watches the selected file as it watches the
 [bundled checklist](#editing-the-bundled-todo-list), including one an editor replaces
-with a rename and one named through a link. It also reads the file before it takes
-each message. Every change of the file that can run is used, whoever wrote it: the
+with a rename and one named through a link. When the link is pointed at another file,
+the REPL watches that one instead. It also reads the file before it takes each message. Every change of the file that can run is used, whoever wrote it: the
 person, another program or Sidekick's own tools. Text that is only in the editor is
 not used.
 
@@ -895,7 +895,13 @@ Replacing ends the running document and waits until everything it held is releas
 Then the new one starts from its beginning, so its setup runs once. Before the first
 message of a REPL no document is running, and a change starts nothing. **Stop
 Sidekick** ends the document with the exchange, and the next message uses the new
-program. Stop sends no message again.
+program.
+
+Stop sends no message again. A person's message that was neither saved in the chat nor
+given to an agent, because the document was still setting up or had not reached its
+Prompt, returns to the front of the queue. The queue is then held, and the message goes
+on only with **Resume queue**. A message from an ACP attachment ends as cancelled
+instead.
 
 Whether a program can run is checked without running it. A program with an unknown
 component, invalid syntax or text that secret detection refuses cannot run.
@@ -932,8 +938,9 @@ These things differ from a project document:
   `Sidekick loop, line 7`. There is no **Copy link** or **Copy #L**.
 - While the packaged document is selected, **Save** asks `Save the loop as` with
   `sidekick-loop.md` filled in. The path is relative to the project directory or
-  absolute, and missing directories are made. A file that is there is replaced only
-  after `Replace sidekick-loop.md?`. A path that cannot be written keeps the question
+  absolute, and missing directories are made. A file that is there, even one another
+  program creates during the save, is replaced only after `Replace sidekick-loop.md?`.
+  A path that cannot be written keeps the question
   and says why. **Cancel** writes nothing, selects nothing and keeps the edit.
 - Once a file is selected, **Save** writes that file, including one outside the
   project.
@@ -977,7 +984,8 @@ as the reason, and the history keeps every command's result.
 The loop stays stopped until the person presses **Retry**, or the file holds a
 different program that can run. New messages wait in the queue and start nothing, so
 no setup step repeats because of a message. **Retry** starts the same program from its
-beginning, which repeats its setup. When a program starts, the waiting messages go on
+beginning, which repeats its setup, also when the document had already taken the
+message and after reopening. When a program starts, the waiting messages go on
 in order. The editor and the watch keep working, and **Change** and **Ask** pass the
 messages that wait, so Sidekick can help repair the loop.
 
@@ -2686,7 +2694,7 @@ pending status. While Sidekick is working, you can compose the next message. Ent
 or clicking Enqueue appends the nonempty draft once to the waiting queue and
 clears the composer. The active turn continues and the queue keeps admission
 order. An unsent draft stays in the composer when the turn finishes. Stop
-joins only the Sidekick turn. An entry it already admitted belongs to the
+joins only the Sidekick turn, and [keeps a message nobody has yet](#the-file-in-use). An entry it already admitted belongs to the
 session and goes on running. See the
 [waiting messages journey](./sidekick.test.md#waiting-messages).
 
@@ -7143,7 +7151,7 @@ it waited. Steps completed before that point are replayed, not run again, so a
 setup step written before the outer loop runs once. Nothing after that point is
 replayed or repeated. What the interrupted exchange did reaches the agent through
 the existing recovery account. A new run starts when there is no run to continue,
-when [the file](#the-file-in-use) holds another program, or when the saved run cannot
+when the last one [stopped before it sent its message](#a-loop-that-stops), when [the file](#the-file-in-use) holds another program, or when the saved run cannot
 return to the point where it waited. A program never continues the journal of another
 one: it starts with new bindings, and an interrupted message is not sent again.
 

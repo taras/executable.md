@@ -48,9 +48,17 @@ step that fails before the loop asks for a message, and one that fails after tak
 message but before anything was sent. The message goes back to the front of the queue.
 The REPL shows the reason with **Retry** and **Open loop**, saves both facts in the
 history, and starts the loop again only on **Retry** or when the file holds a
-different program that can run. When it starts, the waiting messages go on by
+different program that can run. Either one starts from the beginning with a new
+journal, also after reopening. When it starts, the waiting messages go on by
 themselves. A loop that stops after the message was sent keeps decision 009's rule:
 the next message continues the run.
+
+**Stop keeps a message nobody has.** A person can press **Stop Sidekick** while the loop
+sets up or before it prompts. Their message then returns to the front of the queue, and
+the queue is held until they resume it. A message that was saved, or that any session
+may have been given, does not return. A message from an ACP attachment is cancelled,
+because its sender is told and can send it again. Stop is no failure of the loop, so
+decision 009's continuation still applies.
 
 **Change** and **Ask** do not need the loop. They pass the messages that wait for it, so
 Sidekick can help repair it.

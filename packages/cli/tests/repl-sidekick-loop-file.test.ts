@@ -3,21 +3,29 @@
  * what an unusable one leaves alone, and how a loop that stopped goes on.
  */
 
-import { rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { when } from "@effectionx/converge";
 import { Stdio } from "@effectionx/process";
 import { exists, readTextFile } from "@effectionx/fs";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "expect";
-import { scoped, sleep, spawn, until } from "effection";
+import { ensure, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
 import type { Operation, Result } from "effection";
 
+import { API } from "@executablemd/runtime";
+import { useTodoDirectory } from "../src/node-todo-watch.ts";
 import { readPackagedDocument, SIDEKICK_LOOP_DOCUMENT } from "../src/packaged-document.ts";
-import { createSidekickAdmission, useSidekickDispatch } from "../src/repl/sidekick/dispatch.ts";
+import { ReplHost } from "../src/repl/host.ts";
+import {
+  createSidekickAdmission,
+  SidekickOrigin,
+  useSidekickDispatch,
+} from "../src/repl/sidekick/dispatch.ts";
 import type { SidekickRecord } from "../src/repl/sidekick/history.ts";
 import { isLoopRecord } from "../src/repl/sidekick/loop-record.ts";
 import { useSidekickLoopFile } from "../src/repl/sidekick/loop-file.ts";
+import { TodoDirectoryWatch } from "../src/repl/todo/watch.ts";
 import { createFakeAcp, makeStore } from "./support/fake-acp.ts";
 import { records, useHarness, useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import type { Harness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
@@ -68,6 +76,13 @@ printf "tried\\n" >> ${log}
 
 \`\`\`bash exec
 test -e ${ready} || { echo "no database" >&2; exit 3; }
+\`\`\`
+
+${packaged}`,
+    /** A loop whose one setup step says it ran, and lasts until `ready` is there. */
+    waiting: (ready: string) => `\`\`\`bash exec
+printf "setup\\n" >> ${log}
+while ! test -e ${ready}; do sleep 0.02; done
 \`\`\`
 
 ${packaged}`,
@@ -403,6 +418,53 @@ describe("a loop that stops before it sends its message", () => {
     expect(held.fake.prompts.map(said)).toEqual(["one"]);
   });
 
+  it("repeats its setup on Retry where it had taken the message, also after reopening", function* () {
+    const dataRoot = yield* useTemporary("xmd-loop-retry-");
+    const fake = createFakeAcp();
+    const acp = { createRuntime: fake.create, sessionStore: makeStore() };
+    const loop = yield* useLoop();
+    const ready = join(dirname(loop.path), "ready");
+    yield* loop.write(`\`\`\`bash exec
+printf "setup\\n" >> ${join(dirname(loop.path), "log")}
+\`\`\`
+
+<Loop>
+  <Sidekick.NextMessage as="input" />
+  \`\`\`bash exec
+  test -e ${ready} || { echo "not ready" >&2; exit 3; }
+  \`\`\`
+  <Prompt as="code">{input}</Prompt>
+  <Sidekick.Evaluate code={code} as="result" />
+</Loop>
+`);
+    const reopen = yield* scoped(function* () {
+      const held = yield* useHarness(undefined, { dataRoot, acp, loopPath: loop.path });
+      const dispatch = yield* dispatchFor(held);
+      valueOf(yield* dispatch.send("one"));
+      yield* stopped(held, "not ready");
+      expect(yield* loop.logged()).toEqual(["setup"]);
+      yield* held.owner.retryLoop();
+      yield* loop.logs(["setup", "setup"]);
+      yield* when(function* () {
+        expect(yield* kept(held, "loop-stopped")).toHaveLength(2);
+      });
+      return held.execution.id;
+    });
+    const held = yield* useHarness(undefined, { dataRoot, acp, loopPath: loop.path, reopen });
+    yield* stopped(held, "not ready");
+    yield* until(writeFile(ready, ""));
+    yield* held.owner.retryLoop();
+    yield* loop.logs(["setup", "setup", "setup"]);
+    fake.script({ reply: DONE });
+    valueOf(yield* held.owner.message("one"));
+    fake.script({ reply: DONE });
+    valueOf(yield* held.owner.message("two"));
+    expect(yield* loop.logged()).toEqual(["setup", "setup", "setup"]);
+    const runs = yield* kept(held, "loop-run");
+    expect(new Set(runs.map((one) => one.run)).size).toBe(3);
+    expect(fake.prompts.map(said)).toEqual(["one", "two"]);
+  });
+
   it("says so for one that finishes without asking for a message", function* () {
     const held = yield* useHarness(undefined, { loop: "Nothing to do.\n" });
     const answered = yield* held.owner.message("one");
@@ -436,6 +498,216 @@ describe("a loop that stops before it sends its message", () => {
     fake.script({ reply: DONE });
     valueOf(yield* held.owner.message("one"));
     expect(fake.prompts.map(said)).toEqual(["one"]);
+  });
+});
+
+describe("Stop before the loop sends a message", () => {
+  const composer = { from: "composer", message: 1, draft: 0 } as const;
+
+  it("keeps it first in the held queue, and sends it once when the queue resumes", function* () {
+    const loop = yield* useLoop();
+    const ready = join(dirname(loop.path), "ready");
+    yield* loop.write(loop.waiting(ready));
+    const held = yield* useHarness(undefined, { loopPath: loop.path });
+    const dispatch = yield* dispatchFor(held);
+    const one = valueOf(yield* dispatch.send("one", composer));
+    yield* loop.logs(["setup"]);
+    const two = valueOf(yield* dispatch.send("two", composer));
+    dispatch.hold();
+    yield* one.cancel("human");
+
+    expect(dispatch.current).toBeUndefined();
+    expect(held.owner.busy).toBe(false);
+    expect(dispatch.queue.pending.map((each) => each.text)).toEqual(["one", "two"]);
+    expect(dispatch.queue.held?.kind).toBe("stopped");
+    expect(one.snapshot).toMatchObject({ state: "queued", message: undefined });
+    yield* sleep(100);
+    expect(yield* loop.logged()).toEqual(["setup"]);
+    expect(yield* kept(held, "message")).toEqual([]);
+
+    // Stopping it again keeps it again.
+    valueOf(yield* dispatch.resume());
+    yield* loop.logs(["setup", "setup"]);
+    yield* one.cancel("human");
+    expect(dispatch.queue.pending.map((each) => each.text)).toEqual(["one", "two"]);
+    expect(dispatch.queue.held?.kind).toBe("stopped");
+
+    yield* until(writeFile(ready, ""));
+    held.fake.script({ reply: DONE });
+    held.fake.script({ reply: DONE });
+    valueOf(yield* dispatch.resume());
+    valueOf(yield* one.completion);
+    valueOf(yield* two.completion);
+    expect(held.fake.prompts.map(said)).toEqual(["one", "two"]);
+    expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one", "two"]);
+  });
+
+  it("saves it with the queue when the session closes, for the conversation it opened", function* () {
+    const loop = yield* useLoop();
+    yield* loop.write(loop.waiting(join(dirname(loop.path), "ready")));
+    const held = yield* useHarness(undefined, { loopPath: loop.path });
+    const dispatch = yield* dispatchFor(held);
+    const one = valueOf(yield* dispatch.send("one", composer));
+    yield* loop.logs(["setup"]);
+    for (let index = 0; index < 16; index += 1) {
+      valueOf(yield* dispatch.send(`waiting ${index}`, composer));
+    }
+    yield* one.cancel("human");
+    const active = valueOf(held.owner.reading).active;
+    expect(active).toBeDefined();
+    const saved = dispatch.closeQueue();
+    expect(saved?.conversation).toBe(active);
+    expect(saved?.messages).toHaveLength(17);
+    expect(saved?.messages[0]).toBe("one");
+
+    const again = yield* dispatchFor(held);
+    if (saved !== undefined) {
+      yield* again.restoreQueue(saved);
+    }
+    expect(again.queue.pending).toHaveLength(17);
+    expect(again.queue.pending[0]?.text).toBe("one");
+  });
+
+  it("takes it back between the document and its Prompt, with the Round's result it carries", function* () {
+    const loop = yield* useLoop();
+    const hold = join(dirname(loop.path), "hold");
+    yield* loop.write(`\`\`\`bash exec
+printf "setup\\n" >> ${join(dirname(loop.path), "log")}
+\`\`\`
+
+<Loop>
+  <Sidekick.NextMessage as="input" />
+  \`\`\`bash exec
+  test -e ${hold} && touch ${hold}.reached
+  while test -e ${hold}; do sleep 0.02; done
+  \`\`\`
+  <Prompt as="code">{input}</Prompt>
+  <Sidekick.Evaluate code={code} as="result" />
+</Loop>
+`);
+    const held = yield* useHarness(undefined, { loopPath: loop.path });
+    const dispatch = yield* dispatchFor(held);
+    held.fake.script({
+      reply:
+        '<Let as="code" select="code">\n````xmd\nRan the work.\n````\n</Let>\n' +
+        "<REPL.EntryInput>{code}</REPL.EntryInput>\n<REPL.Submit />\n",
+      held: true,
+    });
+    const first = valueOf(yield* dispatch.send("run it"));
+    yield* held.fake.holdingTurns(1);
+    const second = valueOf(yield* dispatch.send("next"));
+    yield* until(writeFile(hold, ""));
+    held.fake.releaseTurn();
+    valueOf(yield* first.completion);
+    yield* when(function* () {
+      expect(yield* exists(`${hold}.reached`)).toBe(true);
+    });
+    yield* second.cancel("human");
+    expect(dispatch.queue.pending.map((each) => each.text)).toEqual(["next"]);
+    expect(held.fake.prompts).toHaveLength(1);
+
+    yield* until(rm(hold));
+    held.fake.script({ reply: DONE });
+    valueOf(yield* dispatch.resume());
+    valueOf(yield* second.completion);
+    expect(held.fake.prompts).toHaveLength(2);
+    expect(said(held.fake.prompts[1])).toBe("next");
+    expect(held.fake.prompts[1]?.split("Entry entry-1")).toHaveLength(2);
+    // Stop still leaves a run that can be continued, so its setup is not repeated.
+    expect(yield* loop.logged()).toEqual(["setup"]);
+
+    held.fake.script({ reply: DONE });
+    valueOf(yield* valueOf(yield* dispatch.send("last")).completion);
+    expect(held.fake.prompts[2]).not.toContain("Entry entry-1");
+  });
+
+  it("does not queue again a message whose record was being written", function* () {
+    const reached = withResolvers<void>();
+    const release = withResolvers<void>();
+    yield* ReplHost.around({
+      *appendRecord([path, record], next) {
+        if (record.includes('"kind":"message"')) {
+          reached.resolve();
+          yield* release.operation;
+        }
+        yield* next(path, record);
+      },
+    });
+    const held = yield* useHarness();
+    const dispatch = yield* dispatchFor(held);
+    const one = valueOf(yield* dispatch.send("one"));
+    yield* reached.operation;
+    const stopping = yield* spawn(() => one.cancel("human"));
+    yield* sleep(50);
+    release.resolve();
+    yield* stopping;
+    expect((yield* one.completion).ok).toBe(false);
+    expect(dispatch.queue.pending).toEqual([]);
+    expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one"]);
+    expect(held.fake.prompts).toEqual([]);
+  });
+
+  it("does not wait for ever for a record that never lands, nor queue its message again", function* () {
+    const reached = withResolvers<void>();
+    yield* ReplHost.around({
+      *appendRecord([path, record], next) {
+        if (record.includes('"kind":"message"')) {
+          reached.resolve();
+          yield* suspend();
+        }
+        yield* next(path, record);
+      },
+    });
+    const held = yield* useHarness();
+    const dispatch = yield* dispatchFor(held);
+    const one = valueOf(yield* dispatch.send("one"));
+    yield* reached.operation;
+    yield* one.cancel("human");
+    expect((yield* one.completion).ok).toBe(false);
+    expect(dispatch.queue.pending).toEqual([]);
+    expect(held.fake.prompts).toEqual([]);
+  });
+
+  it("does not queue again a message another session was given, and saves it", function* () {
+    const loop = yield* useLoop();
+    yield* loop.write(`<Loop>
+  <Sidekick.NextMessage as="input" />
+  <Session><Prompt as="code">{input}</Prompt></Session>
+  <Sidekick.Evaluate code={code} as="result" />
+</Loop>
+`);
+    const held = yield* useHarness(undefined, { loopPath: loop.path });
+    const dispatch = yield* dispatchFor(held);
+    held.fake.script({ reply: "", manual: true });
+    const one = valueOf(yield* dispatch.send("one"));
+    yield* held.fake.startedTurns(1);
+    yield* one.cancel("human");
+    expect((yield* one.completion).ok).toBe(false);
+    expect(dispatch.queue.pending).toEqual([]);
+    expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one"]);
+  });
+
+  it("ends an attachment's message, and one the REPL itself cancels", function* () {
+    const loop = yield* useLoop();
+    yield* loop.write(loop.waiting(join(dirname(loop.path), "ready")));
+    const held = yield* useHarness(undefined, { loopPath: loop.path });
+    const dispatch = yield* dispatchFor(held);
+    const attached = valueOf(
+      yield* SidekickOrigin.with({ kind: "acp", attachment: "editor" }, () =>
+        dispatch.send("theirs"),
+      ),
+    );
+    yield* loop.logs(["setup"]);
+    yield* attached.cancel("human");
+    expect((yield* attached.completion).ok).toBe(false);
+    expect(dispatch.queue.pending).toEqual([]);
+
+    const mine = valueOf(yield* dispatch.send("mine"));
+    yield* loop.logs(["setup", "setup"]);
+    yield* mine.cancel();
+    expect((yield* mine.completion).ok).toBe(false);
+    expect(dispatch.queue.pending).toEqual([]);
+    expect(held.fake.prompts).toEqual([]);
   });
 });
 
@@ -514,6 +786,88 @@ describe("selecting a loop file", () => {
       ok: false,
       error: { message: expect.stringContaining("The loop cannot run on line 3:") },
     });
+  });
+
+  it("asks about a file another program creates during the first save", function* () {
+    const directory = yield* until(realpath(yield* useTemporary("xmd-loop-save-race-")));
+    const loop = valueOf(yield* useSidekickLoopFile({ environment, directory }));
+    const path = join(directory, "loop.md");
+    let arrived = false;
+    yield* API.Fs.around({
+      *rename([from, to], next) {
+        yield* next(from, to);
+        // The whole text is ready beside the file, and only the name is left to take.
+        if (to.startsWith(`${path}.`) && !arrived) {
+          arrived = true;
+          yield* until(writeFile(path, "Theirs.\n"));
+        }
+      },
+    });
+    expect(valueOf(yield* loop.saveAs("loop.md", "Mine.\n", false))).toBe("exists");
+    expect(arrived).toBe(true);
+    expect(yield* readTextFile(path)).toBe("Theirs.\n");
+    expect(loop.path).toBeUndefined();
+    expect(yield* until(readdir(directory))).toEqual(["loop.md"]);
+
+    expect(valueOf(yield* loop.saveAs("loop.md", "Mine.\n", true))).toBe("saved");
+    expect(yield* readTextFile(path)).toBe("Mine.\n");
+    expect(loop.path).toBe("loop.md");
+  });
+
+  it("follows a link to the file it is pointed at, and lets go of the one before", function* () {
+    const directory = yield* until(realpath(yield* useTemporary("xmd-loop-link-")));
+    const at = (name: string) => join(directory, name, "loop.md");
+    for (const name of ["a", "b", "c"]) {
+      yield* until(mkdir(join(directory, name)));
+      yield* until(writeFile(at(name), `${name}.\n`));
+    }
+    const watched: string[] = [];
+    yield* TodoDirectoryWatch.set(function* (events) {
+      const key = join(events.base, events.name);
+      watched.push(key);
+      yield* ensure(() => {
+        watched.splice(watched.indexOf(key), 1);
+      });
+      yield* useTodoDirectory(events);
+    });
+    const path = join(directory, "loop.md");
+    const middle = join(directory, "middle.md");
+    function* point(from: string, to: string): Operation<void> {
+      yield* until(symlink(to, `${from}.new`));
+      yield* until(rename(`${from}.new`, from));
+    }
+    const files = () => [...new Set(watched.filter((one) => one.endsWith(".md")))].sort();
+    yield* scoped(function* () {
+      yield* point(path, at("a"));
+      const loop = valueOf(yield* useSidekickLoopFile({ environment, directory, path: "loop.md" }));
+      function* holds(text: string, names: string[]): Operation<void> {
+        yield* when(
+          // deno-lint-ignore require-yield
+          function* () {
+            expect(loop.latest).toBe(text);
+            expect(files()).toEqual(names.toSorted());
+          },
+          { timeout: 5000 },
+        );
+      }
+      yield* holds("a.\n", [path, at("a")]);
+      yield* point(path, at("b"));
+      yield* holds("b.\n", [path, at("b")]);
+      yield* until(writeFile(at("b"), "b again.\n"));
+      yield* holds("b again.\n", [path, at("b")]);
+      yield* until(writeFile(at("a"), "a again.\n"));
+      yield* sleep(300);
+      expect(loop.latest).toBe("b again.\n");
+
+      yield* point(middle, at("b"));
+      yield* point(path, middle);
+      yield* holds("b again.\n", [path, middle, at("b")]);
+      yield* point(middle, at("c"));
+      yield* holds("c.\n", [path, middle, at("c")]);
+      yield* until(writeFile(at("c"), "c again.\n"));
+      yield* holds("c again.\n", [path, middle, at("c")]);
+    });
+    expect(watched).toEqual([]);
   });
 
   it("selects the file a first save names, and asks before replacing one", function* () {
