@@ -162,12 +162,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/561",
   },
   {
-    path: "packages/runtime/tests/agent-session-coordinator.test.ts",
-    reason:
-      "the subject is the Deno agent-session coordinator: a non-blocking advisory lock through Deno.FsFile.tryLock, raced against real Deno child processes that are killed mid-ownership to leave a tombstone. Both the lock primitive and the children are Deno's; the provider-neutral half of the same contract — owner kinds, contention, quiescence and the record shape — runs on every runtime through packages/acp/tests/native-launch.test.ts and packages/cli/tests/agent-session-coordinator.test.ts",
-    issue: "https://github.com/taras/executable.md/issues/517",
-  },
-  {
     path: "packages/cli/tests/compiled-upgrade.test.ts",
     reason:
       "the subject is the compiled host's installation lock: a non-blocking exclusive advisory lock taken through the Deno runtime's own `openSync`/`tryLockSync`, raced against a real Deno child that holds it and is then killed so the kernel releases it. No other runtime exposes that primitive, so the acquisition refuses there and every case that depends on owning the installation would be asserting about a lock nothing took. The portable half — the whole of the policy the document owns — is packages/cli/tests/upgrade-command-document.test.ts, which runs under all three",
@@ -447,5 +441,11 @@ exclusions.node.push(
     reason:
       "the durable construction-route suite tests the production filesystem adapter and races independent processes; Node does not own durable sessions",
     issue: "https://github.com/taras/executable.md/issues/519",
+  },
+  {
+    path: "packages/runtime/tests/agent-session-coordinator.test.ts",
+    reason:
+      "the ownership coordinator races live host processes against production advisory locks, which the Node host cannot provide",
+    issue: "https://github.com/taras/executable.md/issues/517",
   },
 );
