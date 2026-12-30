@@ -56,7 +56,7 @@ if [ ! -f "$entry" ]; then
   exit 1
 fi
 
-XMD_REPL_LAUNCHER=$launcher XMD_REPL_DENO_PROFILE=allow-all exec "${XMD_DEV_DENO:-deno}" run --allow-all "$entry" "$@"
+XMD_REPL_LAUNCHER=$launcher XMD_REPL_DENO_PROFILE=allow-all exec "${XMD_DEV_DENO:-deno}" run --quiet --allow-all "$entry" "$@"
 LAUNCHER
 } > "$staging/xmd-dev"
 chmod 755 "$staging/xmd-dev"
