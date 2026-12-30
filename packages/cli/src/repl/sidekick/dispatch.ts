@@ -179,6 +179,8 @@ export interface SidekickDispatch {
   cancelWaitingAttachmentsOnExit(): void;
   hold(): void;
   restoreQueue(saved: SavedSidekickQueue): Operation<void>;
+  /** Return a message nobody has yet to the queue, for a clean Exit to save with it. */
+  keepUnsent(): Operation<void>;
   closeQueue(): SavedSidekickQueue | undefined;
   resume(): Operation<Result<void>>;
   follow(reference: SidekickMessageReference): Result<SidekickExchange>;
@@ -217,7 +219,7 @@ export function* useSidekickDispatch(options: {
   interface Running {
     task: Task<void> | undefined;
     stopped: boolean;
-    /** Whether the person's Stop ended it, which keeps a message nobody has. */
+    /** Whether a message nobody has returns to the queue when this is stopped. */
     keepUnsent: boolean;
     holdRequested: boolean;
     finish(result: Result<SidekickTurn>): void;
@@ -389,6 +391,16 @@ export function* useSidekickDispatch(options: {
           throw staged.error;
         }
       }
+    },
+    *keepUnsent(): Operation<void> {
+      const family = activeFamily;
+      if (family?.task === undefined || family.stopped || !owner.unsent) {
+        return;
+      }
+      family.stopped = true;
+      family.keepUnsent = true;
+      yield* owner.stop();
+      yield* family.task;
     },
     closeQueue() {
       live = false;
@@ -648,7 +660,8 @@ export function* useSidekickDispatch(options: {
           stopped = true;
           if (running !== undefined) {
             running.stopped = true;
-            running.keepUnsent = reason === "human";
+            // The editor waits for its own request to end.
+            running.keepUnsent = reason === "human" && !direct;
           }
           yield* owner.stop(reason);
         }
@@ -710,11 +723,7 @@ export function* useSidekickDispatch(options: {
         family.publishSnapshot = publishSnapshot;
         family.putBack = () => {
           // Another program is told now, and a recovery keeps its text in the message box.
-          if (origin.kind !== "ui" || recover || !live || closing) {
-            return false;
-          }
-          // The editor waits for its own request to end.
-          if (direct && family.stopped) {
+          if (origin.kind !== "ui" || recover || !live) {
             return false;
           }
           admission.releaseMessage(reserved.value);

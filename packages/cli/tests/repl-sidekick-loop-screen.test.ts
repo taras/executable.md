@@ -3,7 +3,8 @@
 import { rename, writeFile } from "node:fs/promises";
 import { when } from "@effectionx/converge";
 import { exists, readTextFile } from "@effectionx/fs";
-import { describe, it } from "@executablemd/test-support/bdd";
+import { API } from "@executablemd/runtime";
+import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "expect";
 import { sleep, until } from "effection";
 import type { Operation } from "effection";
@@ -89,6 +90,15 @@ function* useFilePage(size: ReplTerminalSize, text: string) {
 }
 
 describe("Sidekick's loop on the screen", () => {
+  // These cases read inks, which a run under NO_COLOR would leave out.
+  beforeEach(function* () {
+    yield* API.Env.around({
+      *env([name], next) {
+        return name === "NO_COLOR" ? "" : yield* next(name);
+      },
+    });
+  });
+
   for (const size of SIZES) {
     const at = `${size.columns}x${size.rows}`;
     it(`opens the default at ${at}, asks where to save it, and shows which loop is in use`, function* () {
@@ -219,6 +229,41 @@ describe("Sidekick's loop on the screen", () => {
       expect(page.repl.fake.prompts).toHaveLength(1);
     });
   }
+
+  it("keeps a message that Exit finds during setup, held in the queue of the reopened session", function* () {
+    const directory = yield* useTemporary("xmd-loop-screen-exit-");
+    const [path, started, ready] = ["loop.md", "started", "ready"].map((one) =>
+      join(directory, one),
+    );
+    yield* until(
+      writeFile(
+        path,
+        `\`\`\`bash exec\ntouch ${started}\nwhile ! test -e ${ready}; do sleep 0.02; done\n\`\`\`\n\n${REPLY_ONLY_LOOP}`,
+      ),
+    );
+    const host = yield* useMountedHost();
+    const page = yield* useReplPage({ host, size: WIDE, loopPath: path });
+    yield* say(page, "Keep this one.");
+    yield* when(function* () {
+      expect(yield* exists(started)).toBe(true);
+    });
+    page.repl.terminal.feed("\x03");
+    yield* awaited("the command over", () => page.repl.outcome() !== undefined);
+    const left = page.repl.outcome();
+    if (left === undefined || !left.ok) {
+      throw new Error("the first command failed");
+    }
+    yield* until(writeFile(ready, ""));
+    const { location } = left.value;
+    const again = yield* useReplPage({ host, size: WIDE, location, loopPath: path });
+    const kept = yield* again.until("the message kept", (one) => one.shows("Resume queue"));
+    expect(kept.occurrences("Keep this one.")).toBe(1);
+    expect(host.fake.prompts).toEqual([]);
+    host.fake.script({ reply: "<Output>Got it.</Output>\n" });
+    yield* again.press("Resume queue");
+    yield* again.until("the reply", (one) => one.shows("Got it.") && !one.shows("Resume queue"));
+    expect(host.fake.prompts).toHaveLength(1);
+  });
 
   it("asks before it replaces a file, and says why a path cannot be written", function* () {
     const { project, page } = yield* useProjectPage(WIDE);

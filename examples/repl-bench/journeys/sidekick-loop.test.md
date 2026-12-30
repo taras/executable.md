@@ -277,3 +277,47 @@
     <AssertEquals actual={sent[1].endsWith("Carry on.")} expected={true} />
   </TempDir>
 </Test>
+
+<Test name="A message that Exit finds while the loop sets up waits in the queue after a reopen, and is sent once" timeout="120s">
+  <TempDir>
+    <Let as="loop" select="code">
+      ~~~~xmd
+      ```bash exec
+      printf "tried\n" >> setup.log
+      while ! test -f ready; do sleep 0.05; done
+      ```
+
+      <Loop>
+        <Sidekick.NextMessage as="input" />
+        <Prompt as="code">{input}</Prompt>
+        <Sidekick.Evaluate code={code} as="result" />
+      </Loop>
+      ~~~~
+    </Let>
+    <File path="loop.md">{loop}</File>
+    <XMD.Repl columns={160} rows={36} sidekick-agent={"node " + checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs"} sidekick-loop="./loop.md" waitTimeout="15s" expectExit={true} as="closed">
+      <Repl.Focus.Message />
+      <Terminal.Type text="Keep this one." />
+      <Terminal.Key key="Enter" />
+      <Terminal.WaitForText text="Stop Sidekick" />
+      <Repl.Focus.Message />
+      <Terminal.Key key="Ctrl+C" />
+    </XMD.Repl>
+    <AssertEquals actual={closed.exitCode} expected={0} />
+    <File path="ready">ready</File>
+    <XMD.Repl columns={160} rows={36} resume={closed.resume} sidekick-agent={"node " + checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs"} sidekick-loop="./loop.md" waitTimeout="15s" expectExit={true} as="reopened">
+      <Terminal.WaitForText text="[U] Keep this one." count={1} />
+      <Terminal.WaitForText text="Resume queue" as="resume" />
+      <Terminal.Screenshot name="loop-exit-kept" />
+      <Terminal.Click at={resume} />
+      <Terminal.WaitForText text="[S] Checked." />
+      <Terminal.WaitForText text="Resume queue" present={false} />
+      <Terminal.WaitForText text="[U] Keep this one." count={1} />
+      <Repl.Focus.Message />
+      <Terminal.Key key="Ctrl+C" />
+    </XMD.Repl>
+    <AssertEquals actual={reopened.exitCode} expected={0} />
+    <File path="sidekick-prompts.jsonl" as="prompts" />
+    <AssertEquals actual={prompts.trim().split("\n").length} expected={1} msg="The message is sent once" />
+  </TempDir>
+</Test>

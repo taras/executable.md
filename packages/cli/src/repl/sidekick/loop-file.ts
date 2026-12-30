@@ -31,6 +31,8 @@ import { checkLoop } from "./loop.ts";
 import type { LoopProblem, SidekickLoopEnvironment } from "./loop.ts";
 
 const WATCH_RETRY_MS = 1000;
+/** How often the file is read anyway: a sandbox or a network drive may report nothing. */
+const LOOK_MS = 2000;
 
 /** Why the file's text is not the newest one that can run, and how it got there. */
 export interface LoopFileProblem extends LoopProblem {
@@ -406,6 +408,12 @@ export function* useSidekickLoopFile(options: {
         }
       }
       yield* looked.next();
+    }
+  });
+  yield* spawn(function* () {
+    while (true) {
+      yield* sleep(LOOK_MS);
+      yield* service.refresh();
     }
   });
   return Ok(service);

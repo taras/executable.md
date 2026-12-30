@@ -878,10 +878,11 @@ launch names the file again.
 
 The REPL watches the selected file as it watches the
 [bundled checklist](#editing-the-bundled-todo-list), including one an editor replaces
-with a rename and one named through a link. When the link is pointed at another file,
-the REPL watches that one instead. It also reads the file before it takes each message. Every change of the file that can run is used, whoever wrote it: the
-person, another program or Sidekick's own tools. Text that is only in the editor is
-not used.
+with a rename and one named through a link. When the link is pointed at another file, the REPL
+watches that one instead. It also reads the file every two seconds, because a sandbox or
+a network drive can report no change, and before it takes each message. Every change of
+the file that can run is used, whoever wrote it: the person, another program or
+Sidekick's own tools. Text that is only in the editor is not used.
 
 | The file | What happens |
 | --- | --- |
@@ -901,7 +902,8 @@ Stop sends no message again. A person's message that was neither saved in the ch
 given to an agent, because the document was still setting up or had not reached its
 Prompt, returns to the front of the queue. The queue is then held, and the message goes
 on only with **Resume queue**. A message from an ACP attachment ends as cancelled
-instead.
+instead. When the message is being written to the history, Stop waits until the write
+ends. If the write succeeded, the message counts as saved.
 
 Whether a program can run is checked without running it. A program with an unknown
 component, invalid syntax or text that secret detection refuses cannot run.
@@ -5959,7 +5961,8 @@ automatic retry. Fatal failures retain their authority. Pending work must be
 removed before ordinary agent replacement.
 
 Clean Exit saves waiting messages submitted through the local composer and
-questions submitted through the editor’s **Ask** action.
+questions submitted through the editor’s **Ask** action. One that has started but was
+neither saved nor given to an agent is still waiting, and is saved first.
 Reopening the same execution restores them in order, held until Resume queue.
 The interface does not announce that waiting messages are saved or restored.
 The snapshot is separate from the unsent composer draft and from the admission

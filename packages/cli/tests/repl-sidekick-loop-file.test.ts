@@ -3,14 +3,23 @@
  * what an unusable one leaves alone, and how a loop that stopped goes on.
  */
 
-import { mkdir, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { when } from "@effectionx/converge";
 import { Stdio } from "@effectionx/process";
 import { exists, readTextFile } from "@effectionx/fs";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "expect";
-import { ensure, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
+import { ensure, run, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
 import type { Operation, Result } from "effection";
 
 import { API } from "@executablemd/runtime";
@@ -22,6 +31,7 @@ import {
   SidekickOrigin,
   useSidekickDispatch,
 } from "../src/repl/sidekick/dispatch.ts";
+import { readSidekickRecords } from "../src/repl/sidekick/history.ts";
 import type { SidekickRecord } from "../src/repl/sidekick/history.ts";
 import { isLoopRecord } from "../src/repl/sidekick/loop-record.ts";
 import { useSidekickLoopFile } from "../src/repl/sidekick/loop-file.ts";
@@ -51,6 +61,39 @@ function* kept<K extends SidekickRecord["kind"]>(
   return (yield* records(held.execution)).filter(
     (one): one is Extract<SidekickRecord, { kind: K }> => one.kind === kind,
   );
+}
+
+/** A host whose first write of a record holding `text` waits for `release`. */
+function slowWrites(text: string, failure?: Error) {
+  const reached = withResolvers<void>();
+  const release = withResolvers<void>();
+  let waited = false;
+  return {
+    reached,
+    release,
+    append(path: string, record: string): Promise<void> {
+      if (waited || !record.includes(text)) {
+        return appendFile(path, record);
+      }
+      waited = true;
+      reached.resolve();
+      return run(() => release.operation).then(() => {
+        if (failure !== undefined) {
+          throw failure;
+        }
+        return appendFile(path, record);
+      });
+    },
+  };
+}
+
+/** What the writer remembers is what its file holds. */
+function* inStep(held: Harness): Operation<void> {
+  const { chat } = held.execution;
+  if (chat.form !== "paired") {
+    throw new Error("Expected a paired history.");
+  }
+  expect(yield* readSidekickRecords(chat.location.sidekick)).toEqual(yield* chat.writer.readAll());
 }
 
 /** One case's loop file, and the log its revisions write as they start and stop. */
@@ -156,6 +199,20 @@ describe("a changed loop file", () => {
       (yield* kept(held, "conversation")).filter((one) => one.phase === "activated").length,
     ).toBe(1);
     yield* loop.logs(["up A", "down A", "up B", "down B", "up C"]);
+  });
+
+  it("replaces an idle loop where the system reports no change to the file", function* () {
+    // deno-lint-ignore require-yield
+    yield* TodoDirectoryWatch.set(function* () {});
+    const loop = yield* useLoop();
+    yield* loop.write(loop.source("A"));
+    const held = yield* useHarness(undefined, { loopPath: loop.path });
+    held.fake.script({ reply: DONE });
+    valueOf(yield* held.owner.message("one"));
+    // Past the reads that starting the watch and finishing the message make.
+    yield* sleep(500);
+    yield* loop.replace(loop.source("B"));
+    yield* loop.logs(["up A", "down A", "up B"]);
   });
 
   it("does not restart for the same bytes", function* () {
@@ -621,51 +678,162 @@ printf "setup\\n" >> ${join(dirname(loop.path), "log")}
     expect(held.fake.prompts[2]).not.toContain("Entry entry-1");
   });
 
-  it("does not queue again a message whose record was being written", function* () {
-    const reached = withResolvers<void>();
-    const release = withResolvers<void>();
-    yield* ReplHost.around({
-      *appendRecord([path, record], next) {
-        if (record.includes('"kind":"message"')) {
-          reached.resolve();
-          yield* release.operation;
-        }
-        yield* next(path, record);
-      },
-    });
-    const held = yield* useHarness();
+  it("waits for a message's record that is being written, however long, and keeps it once", function* () {
+    const slow = slowWrites('"kind":"message"');
+    const held = yield* useHarness(undefined, { appendRecord: slow.append });
     const dispatch = yield* dispatchFor(held);
-    const one = valueOf(yield* dispatch.send("one"));
-    yield* reached.operation;
-    const stopping = yield* spawn(() => one.cancel("human"));
-    yield* sleep(50);
-    release.resolve();
+    const one = valueOf(yield* dispatch.send("one", composer));
+    yield* slow.reached.operation;
+    let stopped = false;
+    const stopping = yield* spawn(function* () {
+      yield* one.cancel("human");
+      stopped = true;
+    });
+    yield* sleep(1500);
+    expect(stopped).toBe(false);
+    slow.release.resolve();
     yield* stopping;
     expect((yield* one.completion).ok).toBe(false);
     expect(dispatch.queue.pending).toEqual([]);
     expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one"]);
+    yield* inStep(held);
+    expect(held.fake.prompts).toEqual([]);
+
+    held.fake.script({ reply: DONE });
+    valueOf(yield* valueOf(yield* dispatch.send("two", composer)).completion);
+    yield* inStep(held);
+    expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one", "two"]);
+  });
+
+  it("remembers any record it was writing, and returns the message that record was not", function* () {
+    const slow = slowWrites('"kind":"loop-event"');
+    const held = yield* useHarness(undefined, { appendRecord: slow.append });
+    const dispatch = yield* dispatchFor(held);
+    const one = valueOf(yield* dispatch.send("one", composer));
+    yield* slow.reached.operation;
+    const stopping = yield* spawn(() => one.cancel("human"));
+    yield* sleep(50);
+    slow.release.resolve();
+    yield* stopping;
+    yield* inStep(held);
+    expect(dispatch.queue.pending.map((each) => each.text)).toEqual(["one"]);
+
+    held.fake.script({ reply: DONE });
+    valueOf(yield* dispatch.resume());
+    valueOf(yield* one.completion);
+    yield* inStep(held);
+    expect(held.fake.prompts.map(said)).toEqual(["one"]);
+  });
+
+  it("cancels a record that waits for the file, and lets the one before it finish", function* () {
+    const slow = slowWrites("first in line");
+    const held = yield* useHarness(undefined, { appendRecord: slow.append });
+    const { chat } = held.execution;
+    if (chat.form !== "paired") {
+      throw new Error("Expected a paired history.");
+    }
+    const { writer } = chat;
+    const record = (text: string): SidekickRecord => ({
+      id: text,
+      origin: { kind: "ui" },
+      kind: "message",
+      conversation: "one",
+      turn: 1,
+      revision: 0,
+      text,
+    });
+    const first = yield* spawn(() => writer.append(record("first in line")));
+    yield* slow.reached.operation;
+    const remembered: string[] = [];
+    const second = yield* spawn(() =>
+      writer.append(record("second"), () => remembered.push("second")),
+    );
+    yield* sleep(20);
+    yield* second.halt();
+    slow.release.resolve();
+    yield* first;
+    yield* writer.append(record("third"), () => remembered.push("third"));
+    expect(remembered).toEqual(["third"]);
+    expect((yield* kept(held, "message")).map((each) => each.text)).toEqual([
+      "first in line",
+      "third",
+    ]);
+    yield* inStep(held);
+  });
+
+  it("remembers nothing of a write that failed after its caller was halted", function* () {
+    const slow = slowWrites("doomed", new Error("The disk is gone."));
+    const held = yield* useHarness(undefined, { appendRecord: slow.append });
+    const { chat } = held.execution;
+    if (chat.form !== "paired") {
+      throw new Error("Expected a paired history.");
+    }
+    const { writer } = chat;
+    const doomed = yield* spawn(() =>
+      writer.append({
+        kind: "loop-stopped",
+        run: "doomed",
+        reason: "never saved",
+      }),
+    );
+    yield* slow.reached.operation;
+    const halting = yield* spawn(() => doomed.halt());
+    yield* sleep(20);
+    slow.release.resolve();
+    yield* halting;
+    expect(yield* kept(held, "loop-stopped")).toEqual([]);
+    yield* writer.append({ kind: "loop-stopped", run: "next", reason: "saved" });
+    expect((yield* kept(held, "loop-stopped")).map((each) => each.run)).toEqual(["next"]);
+    yield* inStep(held);
+  });
+
+  it("returns a message that a clean Exit finds unsent to the saved queue", function* () {
+    const loop = yield* useLoop();
+    yield* loop.write(loop.waiting(join(dirname(loop.path), "ready")));
+    const held = yield* useHarness(undefined, { loopPath: loop.path });
+    const dispatch = yield* dispatchFor(held);
+    valueOf(yield* dispatch.send("one", composer));
+    yield* loop.logs(["setup"]);
+    valueOf(yield* dispatch.send("two", composer));
+    // An attachment's waiting prompts are ended first, and that must not lose it.
+    dispatch.cancelWaitingAttachmentsOnExit();
+    yield* dispatch.keepUnsent();
+    expect(dispatch.closeQueue()).toEqual({
+      conversation: valueOf(held.owner.reading).active,
+      messages: ["one", "two"],
+    });
     expect(held.fake.prompts).toEqual([]);
   });
 
-  it("does not wait for ever for a record that never lands, nor queue its message again", function* () {
+  it("returns an Ask that a clean Exit finds unsent to the saved queue", function* () {
     const reached = withResolvers<void>();
     yield* ReplHost.around({
       *appendRecord([path, record], next) {
-        if (record.includes('"kind":"message"')) {
+        if (record.includes('"kind":"reference"')) {
           reached.resolve();
           yield* suspend();
         }
         yield* next(path, record);
       },
     });
+    const asking = yield* useHarness();
+    const questions = yield* dispatchFor(asking);
+    const shown = { display: "why? shown", answerOnly: true } as const;
+    valueOf(yield* questions.send("why?", undefined, shown));
+    yield* reached.operation;
+    yield* questions.keepUnsent();
+    expect(questions.closeQueue()?.messages).toEqual([{ text: "why?", display: "why? shown" }]);
+  });
+
+  it("leaves a message that was sent to the conversation's recovery at a clean Exit", function* () {
     const held = yield* useHarness();
     const dispatch = yield* dispatchFor(held);
-    const one = valueOf(yield* dispatch.send("one"));
-    yield* reached.operation;
-    yield* one.cancel("human");
-    expect((yield* one.completion).ok).toBe(false);
-    expect(dispatch.queue.pending).toEqual([]);
-    expect(held.fake.prompts).toEqual([]);
+    held.fake.script({ reply: "", manual: true });
+    valueOf(yield* dispatch.send("one", composer));
+    yield* held.fake.startedTurns(1);
+    yield* dispatch.keepUnsent();
+    expect(dispatch.current).toBeDefined();
+    expect(dispatch.closeQueue()).toBeUndefined();
   });
 
   it("does not queue again a message another session was given, and saves it", function* () {

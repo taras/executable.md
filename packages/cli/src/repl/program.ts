@@ -5652,6 +5652,7 @@ function* drive(
         if (cancelWaitingOnExit !== undefined) {
           yield* cancelWaitingOnExit();
         }
+        yield* dispatch.keepUnsent();
         departingQueue = dispatch.closeQueue();
       }
 

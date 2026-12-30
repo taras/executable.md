@@ -57,7 +57,8 @@ the next message continues the run.
 sets up or before it prompts. Their message then returns to the front of the queue, and
 the queue is held until they resume it. A message that was saved, or that any session
 may have been given, does not return. A message from an ACP attachment is cancelled,
-because its sender is told and can send it again. Stop is no failure of the loop, so
+because its sender is told and can send it again. A clean Exit saves such a message with
+the waiting ones, as if it had not started. Stop is no failure of the loop, so
 decision 009's continuation still applies.
 
 **Change** and **Ask** do not need the loop. They pass the messages that wait for it, so
@@ -85,8 +86,9 @@ The [REPL specification](../repl-spec.md#sidekicks-loop) owns the rules.
 - A saved change is not used by the exchange it was saved during, even to repair it.
   **Stop Sidekick** ends that exchange, and the next message uses the change.
 - A directory notification can be lost ([#1975](https://github.com/taras/executable.md/issues/1975)).
-  The file is also read before each message is accepted, so a message never runs an
-  older program than the file held. An idle replacement can be late until then.
+  Some places, such as a sandbox or a network drive, report nothing at all. The file is
+  also read before each message is accepted, so a message never runs an older program
+  than the file held, and every two seconds, so an idle replacement is at most that late.
 - Two sessions can select one file. A save in either is used by both.
 - Follow is gone. A loop that does not prompt with the result leaves a finished Round
   with the person.

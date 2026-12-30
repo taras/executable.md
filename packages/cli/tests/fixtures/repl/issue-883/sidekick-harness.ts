@@ -166,6 +166,8 @@ export function* useHarness(
     readonly loop?: string;
     /** The loop file to select, which the case owns. */
     readonly loopPath?: string;
+    /** The host's own write of one record, for a case that slows it down. */
+    readonly appendRecord?: (path: string, record: string) => Promise<void>;
   } = {},
 ): Operation<Harness> {
   // An entry's eval block compiles through a module this host has to supply, so
@@ -185,7 +187,7 @@ export function* useHarness(
     ],
     identify: () => randomBytes(8).toString("hex"),
     createExclusive: (path) => openFile(path, "wx").then((handle) => handle.close()),
-    appendRecord: (path, record) => appendFile(path, record),
+    appendRecord: extra.appendRecord ?? ((path, record) => appendFile(path, record)),
   });
 
   const repository = pairedReplRepository(join(dataRoot, "repl"));
