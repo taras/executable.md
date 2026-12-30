@@ -55,6 +55,21 @@ jobs:
         run: |
           bun --no-install --no-env-file scripts/record-bun-host.ts x86_64-unknown-linux-gnu 1.5.0
           bun --no-install --no-env-file scripts/setup-bun.ts
+      - name: Pack and verify the npm rehearsal packages
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          bun --no-install --no-env-file scripts/build-npm-bun.ts "$VERSION" "$RUNNER_TEMP/rehearsal-npm"
+          bun --no-install --no-env-file scripts/verify-npm-bun.ts "$VERSION" "$RUNNER_TEMP/rehearsal-npm/tarballs"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: bun-npm-rehearsal
+          path: ${{ runner.temp }}/rehearsal-npm/tarballs
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
       - name: Package the verified transfers
         shell: bash
         run: |
