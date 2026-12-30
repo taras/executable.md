@@ -372,6 +372,7 @@
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="Parcel check 01. [north]" /><Prompt text="Parcel check 02. [north]" /><Prompt text="Parcel check 03. [north]" /><Prompt text="Parcel check 04. [north]" /><Prompt text="Parcel check 05. [north]" /><Prompt text="Parcel check 06. [north]" /><Prompt text="Parcel check 07. [north]" /><Prompt text="Parcel check 08. [north]" /><Prompt text="Parcel check 09. [north]" /><Prompt text="Parcel check 10. [north]" /><Prompt text="Parcel check 11. [north]" /><Prompt text="Parcel check 12. [north]" /></Session></AgentProvider><Output>Batch one settled.</Output>'} />
+        <Terminal.WaitForText text="Batch one settled.</Output>" />
         <Terminal.WaitForText text="Submit" as="submitBatch" />
         <Terminal.Click at={submitBatch} />
         <Terminal.WaitForText text="1 ✓" row={29} />
