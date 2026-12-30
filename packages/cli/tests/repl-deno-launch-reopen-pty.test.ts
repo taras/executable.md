@@ -27,7 +27,10 @@ function* exitAndRead(line: string, home: string): Operation<string> {
 }
 
 function printedCommand(output: string): string {
-  const command = output.split("Reopen this view with:\n")[1]?.split("\n")[0]?.trim();
+  const command = output
+    .split(/Reopen this view with:\r?\n/)[1]
+    ?.split(/\r?\n/)[0]
+    ?.trim();
   if (command === undefined || command === "") {
     throw new Error(`No printed reopen command: ${JSON.stringify(output)}`);
   }
