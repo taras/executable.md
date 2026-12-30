@@ -14,10 +14,9 @@
  * must be the candidate's and stay the candidate's. So each case reads them
  * back rather than reading a message about them.
  *
- * This file runs under Deno alone (`scripts/runtime-test-exclusions.ts`). The
- * installation lock is a real non-blocking advisory lock taken through the Deno
- * runtime and raced against a real Deno child, and no other runtime has one.
- * The portable half — every branch of the policy — is Tier UG.
+ * Bun and Deno exercise the compiled upgrade policy with their native file
+ * locks. The standalone Bun command gains an upgrade target when its release
+ * artifacts become available. Tier UG covers the host-independent policy.
  */
 import { beforeAll, beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/failure-journal";
@@ -43,7 +42,9 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import process from "node:process";
+import { fileURLToPath } from "node:url";
+import { cliRuntime, runtimeModuleBase, shellQuote } from "@executablemd/test-support/launch";
+import { bunManagedGitLockOpener } from "@executablemd/runtime/bun-managed-git-lock";
 
 import { runXmd } from "../src/cli.ts";
 import { refusedStandardInput } from "./support/standard-input.ts";
@@ -79,6 +80,17 @@ const DELIVERY = "https://release-assets.githubusercontent.com/xmd";
  */
 const PLATFORM = { platform: "linux", architecture: "x64" };
 const OWNER = "packages/cli/tests/compiled-upgrade.test.ts";
+/** Assemble the real upgrade policy with the runtime's descriptor opener. */
+function testUpgradeAssembly(
+  host: Parameters<typeof compiledUpgradeAssembly>[0],
+  dependencies: CompiledUpgradeDependencies = {},
+): UpgradeAssembly {
+  return compiledUpgradeAssembly(host, {
+    ...(cliRuntime() === "bun" ? { openLock: bunManagedGitLockOpener } : {}),
+    ...dependencies,
+  });
+}
+
 const TARGET = "x86_64-unknown-linux-gnu";
 const ASSET = `xmd-${TARGET}`;
 const INSTALLED = "0.10.2";
@@ -293,7 +305,7 @@ function* attempt(options: Attempt = {}): Operation<Outcome> {
 
 function* run(options: Attempt, dir: string, exe: string): Operation<Outcome> {
   const requested: string[] = [];
-  const assembly = compiledUpgradeAssembly(
+  const assembly = testUpgradeAssembly(
     { executablePath: exe, currentVersion: INSTALLED, ...PLATFORM },
     { transport: scripted(healthyRoutes(options), requested), ...options.dependencies },
   );
@@ -369,11 +381,11 @@ describe(
     it("UH2: only an eligible compiled host carries the components at all", function* () {
       const host = { executablePath: "/opt/xmd/bin/xmd", currentVersion: INSTALLED };
 
-      const eligible = compiledUpgradeAssembly({ ...host, ...PLATFORM });
+      const eligible = testUpgradeAssembly({ ...host, ...PLATFORM });
       expect(eligible.provenance).toBe("compiled");
       expect(typeof eligible.components).toBe("function");
 
-      const windows = compiledUpgradeAssembly({
+      const windows = testUpgradeAssembly({
         ...host,
         platform: "win32",
         architecture: "x64",
@@ -383,7 +395,7 @@ describe(
 
       // A compiled binary on a platform no release targets has nothing to ask
       // for, so it is handed no way to ask.
-      const untargeted = compiledUpgradeAssembly({
+      const untargeted = testUpgradeAssembly({
         ...host,
         platform: "linux",
         architecture: "riscv64",
@@ -784,7 +796,7 @@ describe(
         yield* until(symlink(exe, link));
 
         const requested: string[] = [];
-        const assembly = compiledUpgradeAssembly(
+        const assembly = testUpgradeAssembly(
           { executablePath: link, currentVersion: INSTALLED, ...PLATFORM },
           { transport: scripted(healthyRoutes({}), requested) },
         );
@@ -809,7 +821,7 @@ describe(
 
         const requested: string[] = [];
         const outcome = yield* upgradeWith(
-          compiledUpgradeAssembly(
+          testUpgradeAssembly(
             { executablePath: directory, currentVersion: INSTALLED, ...PLATFORM },
             { transport: scripted(healthyRoutes({}), requested) },
           ),
@@ -833,7 +845,7 @@ describe(
 
         const requested: string[] = [];
         const outcome = yield* upgradeWith(
-          compiledUpgradeAssembly(
+          testUpgradeAssembly(
             { executablePath: target, currentVersion: INSTALLED, ...PLATFORM },
             { transport: scripted(healthyRoutes({}), requested) },
           ),
@@ -856,20 +868,15 @@ describe(
         const lock = `${exe}.upgrade-lock`;
 
         const contended = yield* scoped(function* () {
-          const child = yield* exec(process.execPath, {
-            arguments: [
-              "eval",
-              [
-                `const file = Deno.openSync(${JSON.stringify(lock)},`,
-                "{ read: true, write: true, create: true });",
-                "if (!file.tryLockSync(true)) { Deno.exit(2); }",
-                'console.log("held");',
-                // A timer rather than a promise nothing settles: Deno detects the
-                // latter as a deadlock, exits, and releases the very lock this
-                // case needs held while the second attempt runs.
-                "await new Promise((resolve) => setTimeout(resolve, 60_000));",
-              ].join(" "),
-            ],
+          const fixture = fileURLToPath(
+            new URL("../../../scripts/tests/fixtures/advisory-lock-peer.ts", import.meta.url),
+          );
+          const [command, ...prefix] = runtimeModuleBase(fixture, true);
+          if (command === undefined) {
+            throw new Error("this runtime has no process launcher");
+          }
+          const child = yield* exec(shellQuote(command), {
+            arguments: [...prefix, lock, "exclusive"],
           });
           const output = yield* child.stdout;
           const first = yield* output.next();
@@ -879,7 +886,7 @@ describe(
           const requested: string[] = [];
           return {
             outcome: yield* upgradeWith(
-              compiledUpgradeAssembly(
+              testUpgradeAssembly(
                 { executablePath: exe, currentVersion: INSTALLED, ...PLATFORM },
                 { transport: scripted(healthyRoutes({}), requested) },
               ),
@@ -913,7 +920,7 @@ describe(
         yield* scoped(function* () {
           const upgrading = yield* spawn(() =>
             upgradeWith(
-              compiledUpgradeAssembly(
+              testUpgradeAssembly(
                 { executablePath: exe, currentVersion: INSTALLED, ...PLATFORM },
                 { transport: scripted(routes, requested) },
               ),
@@ -940,7 +947,7 @@ describe(
         yield* scoped(function* () {
           const upgrading = yield* spawn(() =>
             upgradeWith(
-              compiledUpgradeAssembly(
+              testUpgradeAssembly(
                 { executablePath: exe, currentVersion: INSTALLED, ...PLATFORM },
                 {
                   transport: scripted(healthyRoutes({}), requested),
@@ -975,7 +982,7 @@ describe(
       const seen: UpgradeRequest[] = [];
       yield* useInstallation(function* (_dir, exe) {
         const routes = healthyRoutes({});
-        const assembly = compiledUpgradeAssembly(
+        const assembly = testUpgradeAssembly(
           { executablePath: exe, currentVersion: INSTALLED, ...PLATFORM },
           {
             *transport(request) {
@@ -1001,7 +1008,7 @@ describe(
       // opaque string is not a capability: what authorizes a phase is being in
       // this invocation's private map, in the state that phase accepts.
       yield* useInstallation(function* (_dir, exe) {
-        const assembly = compiledUpgradeAssembly(
+        const assembly = testUpgradeAssembly(
           { executablePath: exe, currentVersion: INSTALLED, ...PLATFORM },
           { transport: scripted(healthyRoutes({}), []) },
         );
@@ -1171,7 +1178,7 @@ describe(
 
         const requested: string[] = [];
         const outcome = yield* upgradeWith(
-          compiledUpgradeAssembly(
+          testUpgradeAssembly(
             { executablePath: exe, currentVersion: INSTALLED, ...PLATFORM },
             { transport: scripted(healthyRoutes({}), requested) },
           ),
@@ -1197,7 +1204,7 @@ describe(
 
         const requested: string[] = [];
         const outcome = yield* upgradeWith(
-          compiledUpgradeAssembly(
+          testUpgradeAssembly(
             { executablePath: exe, currentVersion: INSTALLED, ...PLATFORM },
             {
               transport: scripted(healthyRoutes({}), requested),
@@ -1314,7 +1321,7 @@ describe(
 
           const requested: string[] = [];
           const outcome = yield* upgradeWith(
-            compiledUpgradeAssembly(
+            testUpgradeAssembly(
               { executablePath: exe, currentVersion: INSTALLED, ...PLATFORM },
               {
                 transport: scripted(healthyRoutes({}), requested),
@@ -1349,7 +1356,7 @@ describe(
       yield* useInstallation(function* (dir, exe) {
         const probe = join(dir, "probe-run");
         const outcome = yield* upgradeWith(
-          compiledUpgradeAssembly(
+          testUpgradeAssembly(
             { executablePath: exe, currentVersion: INSTALLED, ...PLATFORM },
             { transport: scripted(healthyRoutes({}), []), probeStage: () => probe },
           ),
@@ -1372,7 +1379,7 @@ describe(
         yield* scoped(function* () {
           const upgrading = yield* spawn(() =>
             upgradeWith(
-              compiledUpgradeAssembly(
+              testUpgradeAssembly(
                 { executablePath: exe, currentVersion: INSTALLED, ...PLATFORM },
                 {
                   transport: scripted(routes, requested),
@@ -1408,7 +1415,7 @@ describe(
       // the state machine refuses anyway, rather than trusting the caller.
       yield* useInstallation(function* (_dir, exe) {
         let committed = 0;
-        const assembly = compiledUpgradeAssembly(
+        const assembly = testUpgradeAssembly(
           { executablePath: exe, currentVersion: INSTALLED, ...PLATFORM },
           {
             transport: scripted(healthyRoutes({}), []),
@@ -1479,7 +1486,7 @@ describe(
       // what a caller's shell would see, which is a separate mapping and the
       // only part of it no case has exercised.
       yield* useInstallation(function* (_dir, exe) {
-        const assembly = compiledUpgradeAssembly(
+        const assembly = testUpgradeAssembly(
           { executablePath: exe, currentVersion: INSTALLED, ...PLATFORM },
           { transport: scripted(healthyRoutes({}), []) },
         );
