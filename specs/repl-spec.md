@@ -519,6 +519,13 @@ buffer with the on-disk text. If the file was deleted, the editor offers
 resumes editing. Other save failures report their reason and leave the buffer
 **Edited**.
 
+**Save** writes the text it captured when it began. Edits accepted during
+the write keep their text and undo history, even if they restore the previous
+saved copy. The file watcher waits for the save outcome before applying a
+reload. On success the editor compares the live text with the text just written.
+On failure the previous saved copy still applies. In either case the editor
+keeps any remaining difference as **Edited** and preserves it for recovery.
+
 When the open file changes on disk and the document holds no unsaved edits, the
 document takes the new text and keeps its caret. Unsaved edits are never replaced
 that way.
@@ -643,8 +650,10 @@ A Sidekick patch stays in the editor even when the document was saved before
 the patch. While the resulting text differs from the saved copy, the editor
 shows **Edited** and the reply receives
 `{ path, saved: false, lines, notice: "In the editor, not saved." }`.
-A patch that restores the saved text clears **Edited** and reports `saved: true`
-without writing the file. A patch that changes nothing preserves the save state.
+While **Save** is writing different text, a patch that restores the previous
+saved copy also reports `saved: false` with the same notice. Otherwise,
+restoring the saved copy clears **Edited** and reports `saved: true` without
+writing the file. A patch that changes nothing preserves the save state.
 If the file changes or disappears before the person saves, **Save** offers the
 ordinary conflict choices. Undoing the patch back to no unsaved edits loads
 the newer file if one exists.
