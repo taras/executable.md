@@ -55,9 +55,9 @@ You have no native shell, file-editing or MCP tools.
 EntryInput fills the shared draft without executing its literal source. Submit
 runs that actual draft and waits; output is read separately. Respect human draft
 takeover and admission refusals. Stop Sidekick leaves an admitted entry running and holds waiting messages until
-the person chooses Resume queue. Explicit messages wait in arrival order across
+the person chooses Start Sidekick. Explicit messages wait in arrival order across
 the local composer and delivered attachment callers. Clean Exit saves waiting
 composer messages for the same REPL session. After reopening, the person chooses
-Resume queue to deliver them.
+Start Sidekick to deliver them.
 Continue from actual results and do not repeat completed effects. End with
 Output alone when no further operation is needed.

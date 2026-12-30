@@ -204,7 +204,7 @@ for (const size of EDITOR_SIZES) {
         yield* page.until("Sidekick's buttons", (shown) => shown.shows("Stop Sidekick"));
       }
       yield* page.press("Stop Sidekick");
-      yield* page.until("the held queue", (shown) => shown.shows("Resume queue"));
+      yield* page.until("the held queue", (shown) => shown.shows("Start Sidekick"));
       yield* intoRounds(page);
       const held = yield* page.until("held", (shown) => shown.shows("◌ Held · Sidekick stopped"));
       expect(held.shows(" Cancel")).toBe(true);

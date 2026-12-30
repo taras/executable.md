@@ -4293,7 +4293,7 @@ function* drive(
               yield* ensure(function* () {
                 admissions.releaseConfiguration(job);
                 if (switched && dispatch.queue.pending.length === 0) {
-                  yield* dispatch.resume();
+                  yield* dispatch.start();
                 }
                 referenceWait = undefined;
                 wakes.send({ kind: "session" });
@@ -7425,7 +7425,9 @@ function* perform(
       wakes.send({ kind: "session" });
       return {};
     case "send-message": {
-      if (chat.owner.recoveryPending) {
+      // A stopped or reopened queue takes this message in its FIFO turn; Start
+      // is what lets it end an exchange whose feedback receipt is unknown.
+      if (chat.owner.recoveryPending && !chat.dispatch.stopped) {
         chat.sendRecovery(intent.text, intent.held);
         return { remounted: true };
       }
@@ -7454,11 +7456,11 @@ function* perform(
       yield* spawn(chat.retryLoop);
       return { remounted: true };
     }
-    case "resume-sidekick-queue": {
+    case "start-sidekick": {
       yield* spawn(function* (): Operation<void> {
-        const resumed = yield* chat.dispatch.resume();
-        if (!resumed.ok) {
-          chat.refuse(resumed.error.message);
+        const started = yield* chat.dispatch.start();
+        if (!started.ok) {
+          chat.refuse(started.error.message);
         }
         wakes.send({ kind: "session" });
       });
@@ -7486,7 +7488,7 @@ function* perform(
       // down. A person who pressed it keeps a usable keyboard while it does.
       const exchange = chat.dispatch.current;
       if (exchange !== undefined) {
-        chat.dispatch.hold();
+        chat.dispatch.stop();
       }
       yield* spawn(function* (): Operation<void> {
         if (exchange !== undefined) {

@@ -161,7 +161,7 @@ export type ReplAction =
   | { readonly kind: "close-details" }
   | { readonly kind: "stop-sidekick" }
   | { readonly kind: "remove-sidekick-message"; readonly message: string }
-  | { readonly kind: "resume-sidekick-queue" }
+  | { readonly kind: "start-sidekick" }
   /**
    * Stop this exact entry's execution, and join everything it owned.
    *

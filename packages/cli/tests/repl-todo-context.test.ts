@@ -227,14 +227,14 @@ describe("TODO context on independently admitted prompts", () => {
     yield* writeTextFile(`${host.workspace}/todo.md`, "- [x] current outside\n");
     yield* todo.refresh();
     expect(host.fake.prompts).toHaveLength(1);
-    expect((yield* dispatch.resume()).ok).toBe(true);
+    expect((yield* dispatch.start()).ok).toBe(true);
     host.fake.script({ reply: "another incomplete", stopReason: "max_tokens" });
     const failedAgain = yield* send(dispatch, "explicit recovery failure");
     expect((yield* failedAgain.completion).ok).toBe(false);
     expect(host.fake.prompts[1]).toContain("Current TODO checklist (fresh recovery state)");
     expect(host.fake.prompts[1]).toContain('"text":"current outside"');
     yield* writeTextFile(`${host.workspace}/todo.md`, "- [ ] newer outside\n");
-    expect((yield* dispatch.resume()).ok).toBe(true);
+    expect((yield* dispatch.start()).ok).toBe(true);
     host.fake.script({ reply: "<Output>recovered</Output>" });
     const recovered = yield* send(dispatch, "explicit recovery success");
     expect((yield* recovered.completion).ok).toBe(true);
@@ -511,7 +511,7 @@ describe("TODO context on independently admitted prompts", () => {
     const asked = yield* send(dispatch, "Report this session's bindings.");
     yield* host.fake.streamingTurns(1);
     expect(host.fake.prompts).toHaveLength(2);
-    dispatch.hold();
+    dispatch.stop();
     yield* asked.cancel("human");
     expect((yield* asked.completion).ok).toBe(false);
 
@@ -551,7 +551,7 @@ describe("TODO context on independently admitted prompts", () => {
     );
     yield* todo.refresh();
     host.fake.script({ reply: "<Output>The current checklist.</Output>", held: true });
-    expect((yield* dispatch.resume()).ok).toBe(true);
+    expect((yield* dispatch.start()).ok).toBe(true);
     yield* host.fake.holdingTurns(1);
     expect(host.fake.prompts).toHaveLength(3);
     const input = host.fake.prompts[2];

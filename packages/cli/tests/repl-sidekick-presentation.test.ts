@@ -1833,7 +1833,7 @@ function* twoChats(page: ReplPage, withOlderFailure = false): Operation<void> {
   }
   yield* newConversation(page);
   if (withOlderFailure) {
-    yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("Start Sidekick"));
   }
   yield* sendMessage(page, "newer ask");
   yield* page.until("the newer answer", (one) => sidekickShows(one, "Newer answer."));

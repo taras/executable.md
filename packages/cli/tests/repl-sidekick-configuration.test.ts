@@ -2093,7 +2093,7 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
     const retry = failed.locate("Retry");
     expect(retry.row).toBeGreaterThan(title.row + 1);
     expect(failed.rows[retry.row - 1]?.slice(title.column).trim()).toBe("");
-    yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("Start Sidekick"));
     yield* intoComposer(page);
 
     // Unrelated newer text in the box, and a newer draft edit: neither is what
@@ -2152,7 +2152,7 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
     // rather than a control that was never there.
     yield* page.until("the failed attempt and its retry", (one) => retryOffered(one));
 
-    yield* page.until("the empty queue is unheld", (one) => !one.shows("Resume queue"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("Start Sidekick"));
     yield* intoComposer(page);
 
     yield* sendMessage(page, "try this");

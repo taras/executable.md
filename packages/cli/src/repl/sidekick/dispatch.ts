@@ -13,13 +13,13 @@ import type { Operation, Result, Subscription, Task } from "effection";
 import { API } from "@executablemd/runtime";
 import type { Instruction } from "./gate.ts";
 import type { MessageOrigin } from "./history.ts";
+import { loopProblemText } from "./loop.ts";
 import {
   SidekickLoopStopped,
   SidekickOwnerError,
   SidekickStoppedUnsent,
   WaitingAttachmentCancelled,
 } from "./owner.ts";
-import { loopProblemText } from "./loop.ts";
 import type {
   SidekickMessageOptions,
   SidekickOwner,
@@ -29,6 +29,10 @@ import type {
 import { SIDEKICK_QUEUE_CAPACITY, SIDEKICK_MESSAGE_BYTES } from "./repository.ts";
 import type { SavedSidekickQueue } from "./repository.ts";
 import type { RecoveryDecisionRecord } from "./recovery-record.ts";
+
+/** Why only a local message may start past feedback whose receipt is unknown. */
+const UNKNOWN_RECEIPT =
+  "Feedback receipt is unknown in this conversation. Send a new message from Message, or choose Start Sidekick for a waiting one.";
 
 export const SidekickIdleSend = createContext<(text: string) => Operation<void>>(
   "executablemd.cli.repl.sidekick-idle-send",
@@ -176,13 +180,25 @@ export interface SidekickDispatch {
   sendWhenIdle(text: string): Operation<Result<SidekickExchange>>;
   readonly current: SidekickExchange | undefined;
   readonly queue: SidekickQueueSnapshot;
+  /** Whether Sidekick waits for Start: after a human Stop, or with a reopened saved queue. */
+  readonly stopped: boolean;
   cancelWaitingAttachmentsOnExit(): void;
   hold(): void;
+  /**
+   * Human Stop Sidekick: hold the queue as stopped, even with nothing waiting,
+   * so that no admission starts an exchange until {@link SidekickDispatch.start}.
+   */
+  stop(): void;
   restoreQueue(saved: SavedSidekickQueue): Operation<void>;
   /** Return a message nobody has yet to the queue, for a clean Exit to save with it. */
   keepUnsent(): Operation<void>;
   closeQueue(): SavedSidekickQueue | undefined;
-  resume(): Operation<Result<void>>;
+  /**
+   * Start Sidekick: release the hold and start the next waiting message once,
+   * or wait for one. A local message started past feedback whose receipt is
+   * unknown ends that interrupted exchange through a recovery decision.
+   */
+  start(): Operation<Result<void>>;
   follow(reference: SidekickMessageReference): Result<SidekickExchange>;
 }
 
@@ -233,7 +249,8 @@ export function* useSidekickDispatch(options: {
   }
   interface Pending {
     readonly row: SidekickPendingMessage;
-    readonly stop: number | undefined;
+    /** Whether starting this message may end an exchange whose feedback receipt is unknown. */
+    readonly continues: boolean;
     /** Answered without the loop, so a stopped one does not hold it. */
     readonly direct: boolean;
     readonly saved?: SavedSidekickQueue["messages"][number];
@@ -249,6 +266,12 @@ export function* useSidekickDispatch(options: {
     reason: "Held · Sidekick stopped",
   });
   let held: SidekickQueueSnapshot["held"];
+  /** A human Stop holds until Start, whether or not anything waits. */
+  let humanStopped = false;
+  /** True only while Start advances the queue. */
+  let consented = false;
+  /** Whether Start has been chosen in this owner's lifetime. */
+  let started = false;
   let preparing:
     | { readonly entry: Pending; task: Task<void> | undefined; withdraw(): void }
     | undefined;
@@ -280,10 +303,10 @@ export function* useSidekickDispatch(options: {
       one.publishSnapshot();
     }
   }
-  function eligible(item: { readonly stop: number | undefined } | undefined): boolean {
-    return item?.stop !== undefined && owner.humanStop?.at === item.stop;
+  function continues(item: { readonly continues: boolean } | undefined): boolean {
+    return item?.continues === true;
   }
-  function guard(head?: { readonly stop: number | undefined }): Result<void> {
+  function guard(head?: { readonly continues: boolean }): Result<void> {
     if (!live) {
       return Err(new Error("The Sidekick dispatch owner has ended."));
     }
@@ -291,10 +314,8 @@ export function* useSidekickDispatch(options: {
     if (!reading.ok) {
       return reading;
     }
-    if (!eligible(head) && owner.recoveryPending) {
-      return Err(
-        new Error("This conversation holds feedback whose acceptance cannot be established."),
-      );
+    if (!continues(head) && owner.recoveryPending) {
+      return Err(new Error(UNKNOWN_RECEIPT));
     }
     if (admission.configuration !== undefined) {
       return Err(new Error("the Sidekick is already doing something you asked for."));
@@ -316,11 +337,11 @@ export function* useSidekickDispatch(options: {
     const next =
       owner.loopStopped === undefined
         ? pending[0]
-        : pending.find((one) => one.direct && (one === pending[0] || !eligible(one)));
+        : pending.find((one) => one.direct && (one === pending[0] || !owner.recoveryPending));
     if (next === undefined) {
       return;
     }
-    const ready = guard(next);
+    const ready = guard(consented ? next : undefined);
     if (!ready.ok) {
       setHeld(Object.freeze({ kind: "failure", reason: ready.error.message }));
       updated();
@@ -372,6 +393,9 @@ export function* useSidekickDispatch(options: {
     },
     get queue() {
       return Object.freeze({ pending: Object.freeze(pending.map((one) => one.row)), held });
+    },
+    get stopped() {
+      return humanStopped || held?.kind === "paused";
     },
     *restoreQueue(saved: SavedSidekickQueue): Operation<void> {
       if (!owner.reading.ok || saved.conversation !== (owner.reading.value.active ?? null)) {
@@ -431,23 +455,42 @@ export function* useSidekickDispatch(options: {
       setHeld(pending.length === 0 ? undefined : STOPPED);
       updated();
     },
-    *resume() {
+    stop() {
+      if (activeFamily !== undefined) {
+        activeFamily.holdRequested = true;
+      }
+      humanStopped = true;
+      setHeld(STOPPED);
+      updated();
+    },
+    *start() {
       if (closing) {
         return Err(new Error("The Sidekick dispatch is closing."));
       }
       if (explicitRecovery) {
         return Err(new Error("The Sidekick is preparing a recovery message."));
       }
-      const ready = guard(pending[0]);
-      if (!ready.ok) {
-        return ready;
+      if (pending.length > 0) {
+        const ready = guard(pending[0]);
+        if (!ready.ok) {
+          return ready;
+        }
       }
       if (activeFamily !== undefined) {
         activeFamily.holdRequested = false;
       }
+      humanStopped = false;
       setHeld(undefined);
       updated();
-      advance();
+      // Start is the deliberate act that lets a local head end an exchange
+      // whose feedback receipt is unknown; automatic advancement is not.
+      started = true;
+      consented = true;
+      try {
+        advance();
+      } finally {
+        consented = false;
+      }
       return Ok(undefined);
     },
     follow(reference): Result<SidekickExchange> {
@@ -510,18 +553,25 @@ export function* useSidekickDispatch(options: {
       return Err(new Error("The recovery message is no longer current."));
     }
     const direct = replyPolicy !== undefined || answerOnly === true;
+    // While stopped, even a recovery instruction waits its turn for Start.
     const recover =
       origin.kind === "ui" &&
       instruction?.from === "composer" &&
       recoveryCurrent !== undefined &&
+      !humanStopped &&
+      held?.kind !== "paused" &&
       owner.recoveryPending;
-    const stop =
-      origin.kind === "ui" &&
-      instruction?.from !== "saved" &&
-      (held?.kind === "stopped" ||
-        (held === undefined && pending.length === 0 && owner.recoveryPending))
-        ? owner.humanStop?.at
-        : undefined;
+    const local = origin.kind === "ui" && instruction?.from !== "saved";
+    // A Stop retained by an earlier owner still means stopped: the first local
+    // message waits for Start rather than starting past its unknown feedback.
+    const restopped =
+      local &&
+      !recover &&
+      !started &&
+      held === undefined &&
+      pending.length === 0 &&
+      owner.recoveryPending &&
+      owner.humanStop !== undefined;
     const retry = instruction?.from === "saved" ? instruction : undefined;
     const retryWhileHeld =
       origin.kind === "ui" &&
@@ -531,7 +581,9 @@ export function* useSidekickDispatch(options: {
       preparing === undefined &&
       !owner.busy;
     if (!recover && !restoring) {
-      const ready = guard({ stop });
+      // A local message may wait in a held queue for Start; it never starts
+      // past unknown feedback on admission alone.
+      const ready = guard({ continues: local && (held !== undefined || restopped) });
       if (!ready.ok) {
         return ready;
       }
@@ -615,7 +667,7 @@ export function* useSidekickDispatch(options: {
       const index = pending.indexOf(entry);
       if (index !== -1) {
         pending.splice(index, 1);
-        if (pending.length === 0) {
+        if (pending.length === 0 && !humanStopped) {
           setHeld(undefined);
         }
         moved();
@@ -672,7 +724,7 @@ export function* useSidekickDispatch(options: {
     };
     const entry: Pending = {
       row: Object.freeze({ key: `pending-${++sequence}`, text: display ?? text, exchange }),
-      stop,
+      continues: local,
       direct,
       saved:
         answerOnly === true && display !== undefined
@@ -773,7 +825,7 @@ export function* useSidekickDispatch(options: {
         });
       },
       start(): void {
-        if (eligible(entry)) {
+        if (owner.recoveryPending && consented && continues(entry)) {
           prepare();
         } else {
           launch(undefined);
@@ -790,7 +842,8 @@ export function* useSidekickDispatch(options: {
         return;
       }
       let withdrawn = false;
-      const bound = () => live && !closing && !withdrawn && pending[0] === entry && eligible(entry);
+      const bound = () =>
+        live && !closing && !withdrawn && pending[0] === entry && owner.recoveryPending;
       const marker: NonNullable<typeof preparing> = {
         entry,
         task: undefined,
@@ -937,7 +990,7 @@ export function* useSidekickDispatch(options: {
                   held !== undefined ||
                   owner.loopStopped !== undefined ||
                   pending.length === 0 ||
-                  eligible(pending[0])
+                  owner.recoveryPending
                 ) {
                   return Ok(undefined);
                 }
@@ -1059,7 +1112,10 @@ export function* useSidekickDispatch(options: {
     if (pending.length === 0 && current === undefined) {
       association = owner.reading.ok ? owner.reading.value.active : association;
     }
-    if (held === undefined && (activeFamily?.holdRequested === true || stop !== undefined)) {
+    if (restopped) {
+      humanStopped = true;
+      setHeld(STOPPED);
+    } else if (held === undefined && activeFamily?.holdRequested === true) {
       setHeld(STOPPED);
     }
     pending.push(entry);
