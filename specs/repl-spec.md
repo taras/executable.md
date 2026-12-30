@@ -3417,8 +3417,10 @@ form when the first executable on the host's absolute PATH search resolves to
 the running binary. This form uses the caller's PATH when pasted.
 
 The installed `xmd-dev` launcher supplies its absolute invocation path and
-fixed Deno launch profile. The installation example records the default
-checkout in the launcher. `XMD_DEV_ROOT` selects another checkout. The reopen
+fixed Deno launch profile. It and the repository's `deno task xmd` pass `--quiet`
+to Deno, suppressing Deno's progress writer while the REPL owns the terminal.
+The installation example records the default checkout in the launcher.
+`XMD_DEV_ROOT` selects another checkout. The reopen
 command pins the checkout and Deno executable used for the original launch. The
 repository's `deno task xmd` declares its fixed Deno profile in the task
 definition. Its reopen command preserves the task's runtime flags and
