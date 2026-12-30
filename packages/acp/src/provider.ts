@@ -2895,8 +2895,7 @@ function* useAcpxProviderState(
   /**
    * The prepared instructions, in a file only this invocation can read.
    *
-   * Claude takes its instruction layer from a file rather than argv, which is
-   * what keeps prepared text out of the process table. Mode `0600` and a
+   * A file keeps prepared text out of the process table. Mode `0600` and a
    * per-launch name; removed on success, failure and cancellation alike, while
    * session ownership is still held — a file that outlived the ownership would
    * outlive the only thing that knows it exists.
@@ -4337,7 +4336,7 @@ function* useAcpxProviderState(
       provider: ACPX_PROVIDER,
       nativeSessionId,
       sessionState,
-      instructionChannel: INSTRUCTION_CHANNEL,
+      instructionChannel: adapter.resumeInstructions?.channel ?? INSTRUCTION_CHANNEL,
       instructionReconciliation: reconciliation,
       // ACP created this session and reported what it is called.
       identityProvenance: "provider-returned",
@@ -5166,15 +5165,19 @@ function* useAcpxProviderState(
         return Err(new RetainedRefusal(refused));
       }
     }
-    // Creation is a question only for an identity XMD chose. A session the
-    // provider named already exists — ACP made it — so there is nothing here to
-    // create and no instruction layer to install through argv.
+    // A provider-returned session already exists. Its native command can
+    // attach an instruction file while resuming the same identity.
     const creating =
       allocatesIdentity(adapter) &&
       (publishedHere ?? invocation.detachedLive.has(prepared.sessionKey));
     let argv: string[];
     if (creating) {
       argv = adapter.create(
+        prepared.nativeSessionId,
+        yield* privateInstructionFile(prepared.instructions),
+      );
+    } else if (!allocatesIdentity(adapter) && adapter.resumeInstructions !== undefined) {
+      argv = adapter.resumeInstructions.command(
         prepared.nativeSessionId,
         yield* privateInstructionFile(prepared.instructions),
       );

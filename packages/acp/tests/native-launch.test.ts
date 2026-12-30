@@ -1059,6 +1059,16 @@ describe("Tier NL — native session launch", () => {
     expect(claude?.resume("abc-123")).toEqual(["claude", "--resume", "abc-123"]);
     expect(codex?.launcher).toBe("codex");
     expect(codex?.resume("abc-123")).toEqual(["codex", "resume", "abc-123"]);
+    if (codex === undefined || allocatesIdentity(codex)) {
+      throw new Error("Codex must use its provider-returned identity");
+    }
+    expect(codex.resumeInstructions?.command("abc-123", "/private folder/layer.md")).toEqual([
+      "codex",
+      "--config",
+      'model_instructions_file="/private folder/layer.md"',
+      "resume",
+      "abc-123",
+    ]);
     expect(nativeAdapterFor("gemini")).toBe(undefined);
   });
 

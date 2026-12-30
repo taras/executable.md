@@ -374,7 +374,7 @@ stopped being the one this document describes.
 <AssertEquals actual={proof.journal.nativeSessionId} expected={proof.nativeSessionId} />
 <Assert expr={proof.journal.cwdIsProject} />
 <Assert expr={proof.journal.instructionsDigestPresent} />
-<AssertEquals actual={proof.instructionChannel} expected={"acp.session.systemPrompt"} />
+<AssertEquals actual={proof.instructionChannel} expected={"codex.modelInstructionsFile"} />
 
 The phases are the whole story. The first invocation materializes; the second,
 finding a conversation that is already openable, does not.
