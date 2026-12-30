@@ -16,7 +16,7 @@ const CONSUMER = `
 import { execute } from "@executablemd/core";
 import { API } from "@executablemd/runtime";
 
-if (typeof execute !== "function" || typeof API !== "object") {
+if (typeof execute !== "function" || typeof API !== "object" || API === null) {
 throw new Error("Installed packages did not expose the consumer API");
 }
 `;
@@ -27,7 +27,12 @@ function* runBun(cwd: string, args: string[], env?: Record<string, string>): Ope
     cwd,
     arguments: ["--no-env-file", ...args],
     ...(env === undefined ? {} : { env }),
-  }).expect();
+  }).join();
+  if (result.code !== 0) {
+    throw new Error(
+      result.stdout + result.stderr || `Bun exited with ${result.code ?? result.signal}`,
+    );
+  }
   return result.stdout.trim();
 }
 
@@ -37,7 +42,7 @@ function* verify(version: string, tarballs: string): Operation<void> {
     const archive = `${name.slice(1).replace("/", "-")}-${version}.tgz`;
     return { name, archive };
   });
-  const actual = (yield* until(readdir(tarballs))).filter((name) => name.endsWith(".tgz")).sort();
+  const actual = (yield* until(readdir(tarballs))).sort();
   const expected = paths.map(({ archive }) => archive).sort();
   if (expected.length === 0 || JSON.stringify(actual) !== JSON.stringify(expected)) {
     throw new Error(`Expected ${expected.join(", ")} in ${tarballs}; found ${actual.join(", ")}`);
