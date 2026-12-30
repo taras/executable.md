@@ -1,3 +1,4 @@
+import { testManagedGitLockOptions } from "../../../git/tests/support/managed-lock.ts";
 import { ensure, resource, scoped, until } from "effection";
 import type { Operation, Result } from "effection";
 import { rm } from "@effectionx/fs";
@@ -99,7 +100,11 @@ export function* useCountedRecording(counted: Counted, root: string): Operation<
   });
   yield* Execution.around({
     *init(_args, next): Operation<void> {
-      yield* useReplRepositoryRecording({ helper: SUITE_HELPER, root });
+      yield* useReplRepositoryRecording({
+        ...testManagedGitLockOptions(),
+        helper: SUITE_HELPER,
+        root,
+      });
       yield* next();
     },
   });
