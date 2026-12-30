@@ -28,8 +28,8 @@
  * ## Why the assembly is injected
  *
  * A host knows what it is; a library guessing from an executable's name does
- * not. The runtime entrypoints state whether they are Deno source or a compiled
- * binary, and which platform's launcher to write, because both are facts about
+ * not. The runtime entrypoints state whether they are Deno source, Bun source or
+ * a compiled binary, and which platform's launcher to write, because these are facts about
  * the program that is running rather than something to infer at the moment a
  * credential is needed.
  */
@@ -55,7 +55,7 @@ export const HELPER_VARIABLES: Readonly<Record<string, string>> = Object.freeze(
 export const HELPER_MODE: string = "__xmd-credential-helper";
 
 /** What a host is, said by the host rather than inferred. */
-export type HelperRuntime = "source" | "compiled";
+export type HelperRuntime = "source" | "bun-source" | "compiled" | "bun-compiled";
 export type HelperPlatform = "unix" | "windows";
 
 export interface HelperAssembly {
@@ -79,9 +79,19 @@ export interface HelperAssembly {
 
 /** What the launcher this assembly writes will execute. */
 export function helperCommand(assembly: HelperAssembly): readonly string[] {
-  return assembly.runtime === "compiled"
-    ? [assembly.execPath, HELPER_MODE]
-    : [assembly.execPath, "run", "--allow-all", assembly.modulePath ?? "", HELPER_MODE];
+  if (assembly.runtime === "compiled" || assembly.runtime === "bun-compiled") {
+    return [assembly.execPath, HELPER_MODE];
+  }
+  if (assembly.runtime === "bun-source") {
+    return [
+      assembly.execPath,
+      "--no-install",
+      "--no-env-file",
+      assembly.modulePath ?? "",
+      HELPER_MODE,
+    ];
+  }
+  return [assembly.execPath, "run", "--allow-all", assembly.modulePath ?? "", HELPER_MODE];
 }
 
 /** What a launcher file is called on this platform. */
@@ -103,16 +113,21 @@ export function launcherName(assembly: HelperAssembly): string {
  */
 export function launcherProgram(assembly: HelperAssembly): string {
   const words = helperCommand(assembly);
+  // Git launches helpers from the checkout. Bun reads configuration from its
+  // startup directory, so start it beside the invocation-owned launcher.
+  const bun = assembly.runtime === "bun-source" || assembly.runtime === "bun-compiled";
   const carried = Object.entries(assembly.launcherEnvironment ?? {});
   if (assembly.platform === "windows") {
+    const directory = bun ? 'cd /d "%~dp0" || exit /b 1\r\n' : "";
     const sets = carried.map(([name, value]) => `set "${name}=${value}"\r\n`).join("");
-    return `@echo off\r\n${sets}${words.map((word) => `"${word}"`).join(" ")} %*\r\n`;
+    return `@echo off\r\n${directory}${sets}${words.map((word) => `"${word}"`).join(" ")} %*\r\n`;
   }
+  const directory = bun ? 'CDPATH= cd -P -- "${0%/*}" || exit 1\n' : "";
   const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
   const exports = carried
     .map(([name, value]) => `${name}=${quote(value)}\nexport ${name}\n`)
     .join("");
-  return `#!/bin/sh\n${exports}exec ${words.map(quote).join(" ")} "$@"\n`;
+  return `#!/bin/sh\n${directory}${exports}exec ${words.map(quote).join(" ")} "$@"\n`;
 }
 
 /** The fields Git wrote, as far as they can be read. */

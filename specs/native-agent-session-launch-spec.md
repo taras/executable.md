@@ -276,6 +276,13 @@ Raw prepared instructions never appear in process arguments or environment
 variables. A provider uses its session API or an invocation-private file with
 restrictive permissions and removes any temporary during cleanup.
 
+Codex receives a nonempty layer through `model_instructions_file` on the native
+resume command. XMD writes a mode-`0600` file for each handoff and removes
+it when the invocation settles. The prepared record identifies this channel
+as `codex.modelInstructionsFile`. The provider sends the fixed
+materialization turn before this file exists. An empty layer uses Codex's
+plain resume command.
+
 ## Provider-native identity
 
 The retained Claude adapter confirms the backend conversation on response
@@ -540,8 +547,10 @@ that turn is accepted:
    route is unbound V1; an existing route is never rewritten. An executable that
    cannot run ends the launch here with nothing durable written about a
    session.
-10. The provider creates or resumes the durable provider session through ACPX,
-    applying the prepared instruction layer and contextual cwd configuration.
+10. The provider creates or resumes the durable provider session through ACPX
+    with the contextual cwd configuration. An adapter that uses ACP to
+    apply its prepared instruction layer receives it here. Codex receives
+    the layer when the native UI opens.
         An **already-established** session has an identity of its own: the provider
     reopens its exact retained loading target with `expectedAgentSessionId`
     equal to the retained native assertion, under exclusive ownership and

@@ -412,7 +412,7 @@ stopped being the one this document describes.
 <AssertEquals actual={proof.journal.nativeSessionId} expected={proof.nativeSessionId} />
 <Assert expr={proof.journal.cwdIsProject} />
 <Assert expr={proof.journal.instructionsDigestPresent} />
-<AssertEquals actual={proof.instructionChannel} expected={"acp.session.systemPrompt"} />
+<AssertEquals actual={proof.instructionChannel} expected={"codex.modelInstructionsFile"} />
 
 One launch, one materialization, one detachment, one exit. The ACP reattachment
 is not a launch, so it adds no phases of its own.

@@ -22,8 +22,8 @@ what it replays — and nothing a document can see.
 
 ### 1.1 `xmd run`
 
-Repository operations are part of that environment under Deno and inside the
-compiled binary. The ordinary provider operates over the caller's own
+Repository operations are part of that environment under Deno and Bun, in
+source and compiled hosts. The ordinary provider operates over the caller's own
 filesystem:
 
 - The **ambient Repository** is the Git checkout the command was run in,
@@ -57,7 +57,7 @@ filesystem:
   snapshots reach the configured transports under the same host ceilings and
   retain nothing.
 
-Node and Bun register the same twenty-one declarations and install no operational
+Node registers the same twenty-one declarations and installs no operational
 repository provider, so `xmd syntax` describes one language everywhere and
 every repository operation there reports an absent provider before a lock, a
 credential, a subprocess or a request exists. `<Dir>` is canonical core's
@@ -1517,8 +1517,9 @@ restart; and raising `limit` between pages is safe. `<Git.File>` needs no
 cursor, because its input is already immutable.
 
 Availability is the installed provider's. The shipped Deno and compiled `xmd
-run` and `xmd repl` providers answer; a host that installs no
-selected-repository provider refuses, as Node and Bun do, and nothing falls back
+run` and `xmd repl` providers answer, as do Bun source and standalone `xmd
+run` providers. Bun's retained REPL keeps its existing selection; Node and any
+execution without a selected-repository provider refuse, and nothing falls back
 to the caller's own filesystem. The vocabulary itself is never hidden or banned
 by profile.
 
@@ -1994,7 +1995,7 @@ property of the machine the run is standing on, not of the run: authentication
 is a live host input and is never retained.
 
 **The credential belongs to one invocation, and to the adapter alone.** The
-trusted Deno host adapter retains one HTTP credential in memory for one live
+trusted native host adapter retains one HTTP credential in memory for one live
 provider invocation, acquired lazily after the Repository, locator, checkout and
 ceiling checks that operation requires. It is exposed only to that invocation's
 own Git and helper children, through private child-process environment, and the
@@ -2016,6 +2017,9 @@ Transport Git resets ambient credential helpers and installs only the
 provider-owned one. No ambient `credential.*` definition or value is copied into
 its arguments, and neither the credential nor the locator nor the marker appears
 in a launcher, a command line, a URL or retained configuration.
+
+On Bun, the launcher starts the credential helper in its private directory.
+The checkout cannot supply the helper’s startup configuration.
 
 Only what the adapter directly observes is infrastructure: an acquisition
 process that could not be started, a launcher that could not be installed, a
@@ -2041,12 +2045,13 @@ package a document loaded must have no way to install one, and no way to reach
 the options that would accept one. Those remain reachable only from inside the
 package, where the suites that need them live.
 
-The helper contract is assembled the same way for Deno source, compiled and
-Windows hosts. Which one applies is stated by the runtime entrypoint rather than
-inferred from an executable's name, and the mode it dispatches is internal: it
-runs before any public parsing and appears in no help or public grammar.
+The helper contract is assembled for Deno source, Bun source, compiled Deno,
+and standalone Bun hosts. Which one applies is stated by the runtime entrypoint
+rather than inferred from an executable's name, and the mode it dispatches is
+internal: it runs before any public parsing and appears in no help or public
+grammar.
 
-**What is borrowed.** The first Deno host guarantees the equivalent local
+**What is borrowed.** The shipped ordinary hosts guarantee the equivalent local
 operation only when that operation can authenticate non-interactively through
 one of three host-owned mechanisms:
 

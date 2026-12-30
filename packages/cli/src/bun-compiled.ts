@@ -10,6 +10,13 @@ import { runClaudeBridge, runCodexBridge } from "@executablemd/acp/embedded-adap
 import { BRIDGE_PROGRAM } from "./bridge-program.ts";
 import { runBunHost } from "./bun-host.ts";
 import { XMD_VERSION } from "./cli.ts";
+import type { HelperAssembly } from "@executablemd/git/credential-helper";
+
+const HELPER: HelperAssembly = {
+  runtime: "bun-compiled",
+  platform: process.platform === "win32" ? "windows" : "unix",
+  execPath: process.execPath,
+};
 
 /**
  * No release publishes this executable, so the upgrade assembly names no
@@ -18,6 +25,7 @@ import { XMD_VERSION } from "./cli.ts";
  * here would silently replace this executable with a different product.
  */
 await runBunHost({
+  helper: HELPER,
   command: [process.execPath],
   binary: process.execPath,
   // This executable carries no Node, so a carried adapter archive has nothing to

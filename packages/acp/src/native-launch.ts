@@ -174,6 +174,11 @@ export interface ClientAllocatedAdapter extends AdapterCommands {
 
 export interface ProviderReturnedAdapter extends AdapterCommands {
   identity: "provider-returned";
+  /** Instructions the native process reads after ACP has released the session. */
+  resumeInstructions?: {
+    channel: string;
+    command(nativeSessionId: string, instructionFile: string): string[];
+  };
 }
 
 /**
@@ -274,6 +279,16 @@ const ADAPTERS: Readonly<Record<string, NativeAdapter>> = {
         "brief acknowledgement only.",
     },
     resume: (nativeSessionId) => ["codex", "resume", nativeSessionId],
+    resumeInstructions: {
+      channel: "codex.modelInstructionsFile",
+      command: (nativeSessionId, instructionFile) => [
+        "codex",
+        "--config",
+        "model_instructions_file=" + JSON.stringify(instructionFile),
+        "resume",
+        nativeSessionId,
+      ],
+    },
   },
 };
 
