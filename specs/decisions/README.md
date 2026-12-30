@@ -22,3 +22,4 @@ do not govern behavior.
 - [005 — Sessions continue on the current executable](005-current-executable-session-continuation.md)
 - [006 — Structural indentation is not content](006-structural-indentation.md)
 - [007 — Glob reads only directories an include can reach](007-glob-prefix-pruning.md)
+- [008 — An authored loop may omit its bound](008-optional-loop-bound.md)
