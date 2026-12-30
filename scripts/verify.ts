@@ -306,9 +306,26 @@ export function descendants(pid: number, snapshot: string): number[] {
   return found;
 }
 
+class ProcessListError extends Error {
+  override name = "ProcessListError";
+  readonly code: string | undefined;
+
+  constructor(error: unknown) {
+    super();
+    this.code =
+      typeof error === "object" && error !== null && "code" in error && error.code === "EPERM"
+        ? "EPERM"
+        : undefined;
+  }
+}
+
 function processTable(): string {
-  const listed = new Deno.Command("ps", { args: ["-A", "-o", "pid=,ppid="] }).outputSync();
-  return new TextDecoder().decode(listed.stdout);
+  try {
+    const listed = new Deno.Command("ps", { args: ["-A", "-o", "pid=,ppid="] }).outputSync();
+    return new TextDecoder().decode(listed.stdout);
+  } catch (error) {
+    throw new ProcessListError(error);
+  }
 }
 
 /** Signal what the group signal missed. A process already gone is the goal, not an error. */
