@@ -17,14 +17,13 @@
  * carries a native addon no bundler can inline. A regression there fails here
  * as a bundling error rather than as a mysterious CI break.
  *
- * Deno-only: `deno bundle` is Deno's.
  */
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { ensure, Err, Ok, resource, scoped, until } from "effection";
 import type { Operation, Result } from "effection";
-import { exec } from "@effectionx/process";
+import { bundleTestModule } from "@executablemd/test-support/launch";
 import { rm } from "@effectionx/fs";
 import {
   FILES_ERROR,
@@ -43,10 +42,8 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import process from "node:process";
 
 const FILES_MODULE = fileURLToPath(new URL("../../runtime/files.ts", import.meta.url));
-const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
 
 /** What a separately loaded copy of the module exposes to this test. */
 interface LoadedCopy {
@@ -86,24 +83,7 @@ function useSeparateCopy(): Operation<LoadedCopy> {
     yield* ensure(() => rm(directory, { recursive: true, force: true }));
     const bundle = join(directory, "files.js");
 
-    // `process.execPath` under Deno is the deno binary, so the driver stays
-    // typed against node:process rather than a runtime global.
-    const built = yield* exec(process.execPath, {
-      arguments: [
-        "bundle",
-        "--frozen",
-        "--node-modules-dir=none",
-        FILES_MODULE,
-        "--output",
-        bundle,
-      ],
-      cwd: REPOSITORY,
-    }).join();
-    if (built.code !== 0) {
-      throw new Error(
-        `could not bundle the runtime's Files module:\n${built.stdout}${built.stderr}`,
-      );
-    }
+    yield* bundleTestModule(FILES_MODULE, bundle);
 
     const loaded: unknown = yield* until(import(`file://${bundle}`));
     if (!isLoadedCopy(loaded)) {

@@ -18,12 +18,9 @@
  * installation created. That half is what makes the refusal above a boundary
  * rather than a single check.
  *
- * The separate copy is built with `deno bundle`, which is Deno's, so this file
- * runs under Deno alone and is registered in the runtime exclusions. What it is
- * about — the witness comparison and the private body table — is proved under
- * all three runtimes by `syntax-component.test.ts` against handler-built
- * answers; what is only provable here is that a *real* second copy is one of
- * those answers.
+ * The runtime's bundler builds a second copy, so this suite runs on Bun and
+ * Deno. The handler-built answers in `syntax-component.test.ts` exercise the
+ * witness comparison and private body table on every runtime.
  *
  * Tier FE14 in the middle asks the positive form of the same question about
  * *provider* code: a module loaded with no access to canonical core at all
@@ -48,14 +45,13 @@ import { ensure, resource, scoped, until } from "effection";
 import type { Operation } from "effection";
 import { useSelection } from "./support/generated-selection.ts";
 import { rm, writeTextFile } from "@effectionx/fs";
-import { exec } from "@effectionx/process";
+import { bundleTestModule } from "@executablemd/test-support/launch";
 import { API, Files, useHostFiles } from "@executablemd/runtime";
 import type { InMemoryStream } from "@executablemd/durable-streams";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import process from "node:process";
 
 import { Component } from "../src/component-api.ts";
 import { collect } from "../src/collect.ts";
@@ -74,7 +70,6 @@ import {
 } from "@executablemd/test-support/failure-journal";
 
 const PROTECTION_MODULE = fileURLToPath(new URL("../src/invocation-identity.ts", import.meta.url));
-const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
 
 /** What the bundled copy exposes: its own installation, with its own tables. */
 interface LoadedCopy {
@@ -119,22 +114,7 @@ function useSeparateCopy(): Operation<LoadedCopy> {
     yield* ensure(() => rm(directory, { recursive: true, force: true }));
     const bundle = join(directory, "protection.js");
 
-    // `process.execPath` under Deno is the deno binary, so the driver stays
-    // typed against node:process rather than a runtime global.
-    const built = yield* exec(process.execPath, {
-      arguments: [
-        "bundle",
-        "--frozen",
-        "--node-modules-dir=none",
-        PROTECTION_MODULE,
-        "--output",
-        bundle,
-      ],
-      cwd: REPOSITORY,
-    }).join();
-    if (built.code !== 0) {
-      throw new Error(`could not bundle the identity module:\n${built.stdout}${built.stderr}`);
-    }
+    yield* bundleTestModule(PROTECTION_MODULE, bundle);
 
     const loaded: unknown = yield* until(import(`file://${bundle}`));
     if (!isLoadedCopy(loaded)) {
