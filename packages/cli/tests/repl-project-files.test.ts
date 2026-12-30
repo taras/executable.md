@@ -34,7 +34,6 @@ import {
   pasteDraft,
   entrySettles,
   intoComposer,
-  composerFocused,
   COMPOSER_VALUE,
   trayFound,
   SEND,
@@ -464,15 +463,10 @@ describe("1113: session scopes retain their restrictions", () => {
  * sent, so a page whose instruction repeated an earlier one would be confirmed
  * by that earlier row before these keystrokes arrived.
  *
- * Then one Enter, from the field the committed frame says holds focus. Enter in
- * this field and the pane's own Send ask for the same submission through the
- * same gate, so what this gives up is not the submission but the coordinate
- * press that used to perform it: this loop's rail is still filling, so the
- * control's coordinates can belong to a frame the program has already replaced,
- * and such a press is dropped with no action and no trace. Send's presence is
- * still required before the key, because it is this pane's own statement that a
- * submission is offered at all — eligibility, not acceptance, which is why the
- * provider request below is what settles that the message went.
+ * Then one Enter. The pane's own Send must be offered before that key; the
+ * provider request carrying this exact instruction establishes admission. The
+ * focus edge is not an admission witness here: it can remain muted while Enter
+ * sends the text already visible in the composer.
  */
 function* sendInstruction(page: ReplPage, text: string): Operation<void> {
   yield* intoComposer(page);
@@ -482,10 +476,6 @@ function* sendInstruction(page: ReplPage, text: string): Operation<void> {
     (one) => one.found(text, COMPOSER_VALUE) === 1,
   );
   yield* page.until("the Sidekick offering its own Send", (one) => trayFound(one, SEND) === 1);
-  yield* page.until(
-    "the Message field holding focus in the committed frame",
-    (one) => one.found(text, COMPOSER_VALUE) === 1 && composerFocused(one),
-  );
   // This instruction is still unsent, by the only thing that could say
   // otherwise: no request the provider has received carries it. So the request
   // that carries it after the key below is this message's own, rather than an
