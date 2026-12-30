@@ -51,7 +51,7 @@ function* fail(claim: string): Operation<void> {
 
 function* ask(binary: string, args: string[], cwd: string): Operation<ProcessResult> {
   // exec parses the command as shell words even when it starts the binary directly.
-  const command = `'${binary.replaceAll("'", `'\\''`)}'`;
+  const command = '"' + binary.replace(/[\\"]/g, "\\$&") + '"';
   return yield* exec(command, { arguments: args, cwd }).join();
 }
 
