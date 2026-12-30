@@ -684,6 +684,12 @@ describe("Tier GR — the root context admits one construct more, and no others"
       {},
     ],
     [
+      "a <Loop> that states no bound",
+      "<Output>\n<Loop>\n<Break />\n</Loop>\n</Output>\n",
+      "structural construct",
+      {},
+    ],
+    [
       "a paired-only identity written self-closing",
       "<Output>\n<Nest />\n</Output>\n",
       "self-closing a component",

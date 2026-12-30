@@ -1,10 +1,10 @@
-<Section title="Bounded repetition">
+<Section title="Repetition">
 
-`<Loop>` expands a region of a document more than once, under a bound the
-document states. `max` is required and must be a positive integer — there is no
-unbounded form. Reaching `max` completes the loop normally: exhaustion is not a
-failure, and whether it means the work succeeded is a decision the surrounding
-document writes as an ordinary `<If>`.
+`<Loop>` expands a region of a document more than once. Without a `max` it
+repeats until a `<Break />`, a failure or the end of the run. With one, a
+positive integer, it repeats at most that many times. Reaching `max` completes
+the loop normally: exhaustion is not a failure, and whether it means the work
+succeeded is a decision the surrounding document writes as an ordinary `<If>`.
 
 `<Loop>` opens no binding scope. Each iteration expands in the enclosing
 environment, so it reads what earlier iterations bound and the final values
@@ -23,6 +23,12 @@ component-written `<Break>` with no loop of its own is stray.
 <Test name="Loop expands its body once per iteration">
 <Let as="loopThrice"><Loop max={3}>x</Loop></Let>
 <AssertEquals actual={loopThrice} expected={"xxx"} />
+</Test>
+
+<Test name="Loop with no bound repeats until its Break">
+<Let as="loopCount" value={0} />
+<Let as="loopOpen"><Loop><Let as="loopCount" value={loopCount + 1} />x<If condition={loopCount === 4}><Break /></If></Loop></Let>
+<AssertEquals actual={loopOpen} expected={"xxxx"} />
 </Test>
 
 <Test name="Loop resolves its bound from an existing binding">

@@ -1,11 +1,19 @@
 # Loop
 
-`<Loop>` repeats a region of a document a bounded number of times. It is a
-directive the expansion engine handles itself, so there is no `Loop.md` to
-import and nothing to install before using it.
+`<Loop>` repeats a region of a document. It is a directive the expansion engine
+handles itself, so there is no `Loop.md` to import and nothing to install before
+using it.
 
-`max` is required, and it is the whole bound: the body expands in document
-order at most that many times.
+Without a `max`, the body repeats until a `<Break>` ends it. A loop that never
+reaches one keeps going until something in it fails or the document is stopped.
+
+<Test name="A loop with no bound repeats until its Break">
+<Let as="waited" value={0} />
+<Let as="messages"><Loop><Let as="waited" value={waited + 1} />m<If condition={waited === 4}><Break /></If></Loop></Let>
+<AssertEquals actual={messages} expected={"mmmm"} />
+</Test>
+
+`max` limits how many times the body expands, in document order.
 
 <Test name="The body expands exactly max times">
 <Let as="thrice"><Loop max={3}>x</Loop></Let>
