@@ -174,24 +174,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: DERIVED_SCOPE,
   },
   {
-    path: "packages/cli/tests/github-zero-effect.test.ts",
-    reason:
-      "renders the syntax catalog and validates a Plan draft through the CLI's own surfaces, which reach the native Git provider in `@executablemd/git/deno` that only Deno and the compiled binary install. The adapters' own activation ordering, and every refusal before configuration, are proven portably in packages/git/tests/github-activation.test.ts",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/git/tests/public-entrypoint.test.ts",
-    reason:
-      "both of its cases import `@executablemd/git` and `@executablemd/git/deno` to read what the entrypoint actually publishes, and that entrypoint is the Deno provider. What is lost is only the runtime-namespace reading: the same two entrypoints are read as source by module-partition.test.ts, which also reads both manifest export maps and runs on all three runtimes",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/git/tests/credential-helper.test.ts",
-    reason:
-      "runs the provider-owned credential helper through the Deno source launcher and drives `git credential fill` against isolated fixture homes; the helper mode is dispatched by the Deno entrypoints and has no Node or Bun assembly yet",
-    issue: "https://github.com/taras/executable.md/issues/522",
-  },
-  {
     path: "packages/acp/tests/session-route.test.ts",
     reason:
       "the subject is the durable construction-route store: create-once publication by hard link, mode 0700/0600, a flushed staging file, and one real two-process race through Deno child processes. The store is built only where `Deno.link`, `Deno.open().sync()` and those APIs exist, and the strict reader and memory-store parity it shares with every runtime are asserted in the same file's parser cases, which the Deno suite runs",
@@ -285,6 +267,12 @@ const NODE_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     reason:
       "the shipped command must install the native GitHub projects provider to exercise project reads, which the Node host does not install",
     issue: "https://github.com/taras/executable.md/issues/1552",
+  },
+  {
+    path: "packages/git/tests/credential-helper.test.ts",
+    reason:
+      "the suite drives the source credential helper through Git, using the Deno or Bun launcher supported by the native repository host",
+    issue: "https://github.com/taras/executable.md/issues/522",
   },
 ];
 
