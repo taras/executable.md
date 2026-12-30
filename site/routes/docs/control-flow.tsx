@@ -300,16 +300,16 @@ export default define.page(function ControlFlow() {
 
       <h2>Repeating with Loop</h2>
       <p>
-        <code>&lt;Loop&gt;</code>{" "}
-        expands a region more than once. With <code>max</code>, a positive
-        integer, it repeats at most that many times:
+        <code>&lt;Loop&gt;</code> expands a region more than once. With{" "}
+        <code>max</code>, a positive integer, it repeats at most that many
+        times:
       </p>
       <CodeBlock>{FIXED_LOOP}</CodeBlock>
       <p>
-        Without <code>max</code>{" "}
-        it repeats until a <code>&lt;Break /&gt;</code>, a failure, or the end
-        of the run. That is how a document waits for work until it is stopped.
-        XMD that a running document generates must set <code>max</code>.
+        Without <code>max</code> it repeats until a{" "}
+        <code>&lt;Break /&gt;</code>, a failure, or the end of the run. That is
+        how a document waits for work until it is stopped. XMD that a running
+        document generates must set <code>max</code>.
       </p>
 
       <h2>Bindings carry across iterations</h2>

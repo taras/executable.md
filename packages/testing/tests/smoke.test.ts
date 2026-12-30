@@ -83,6 +83,7 @@ const EMBEDDED_TESTS = [
   "Nested conditionals select independently",
   "The unselected branch never runs",
   "Loop expands its body once per iteration",
+  "Loop with no bound repeats until its Break",
   "Loop resolves its bound from an existing binding",
   "A binding carries from one iteration to the next",
   "The final binding stays available after the loop",
