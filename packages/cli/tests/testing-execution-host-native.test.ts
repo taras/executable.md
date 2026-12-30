@@ -1,14 +1,4 @@
-/**
- * Why this proof is its own file.
- *
- * It imports the configured native Plugin, which comes from
- * `@executablemd/git/deno` — a graph that reaches `node:sqlite`. A runtime
- * without that module cannot load this module at all, and one that could load
- * it still has no Deno adapter to initialize. The runtime exclusions keep this
- * file out of the Node and Bun suites, which is why it is not one more row in
- * `testing-execution-host.test.ts`: every row there is host-neutral and runs
- * everywhere.
- */
+/** A run child initializes the repository plugin selected by its native host. */
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
@@ -22,14 +12,17 @@ import { fileURLToPath } from "node:url";
 import { Execution } from "@executablemd/core/api";
 import type { Plugin, PluginInstallation } from "@executablemd/core/api";
 import { cwd } from "@executablemd/runtime";
-import { cliBase } from "@executablemd/test-support/launch";
+import { cliBase, cliRuntime } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import type { HelperAssembly } from "@executablemd/git/credential-helper";
 import { planComponentDeclaration } from "../src/plan-component.ts";
 import { testingExecutionHost } from "../src/testing-host.ts";
 import type { TestingHostSettings } from "../src/testing-host.ts";
 import { BundledRunPlugin } from "../src/run-profile.ts";
-import { denoRunRepositories } from "../src/deno-repositories.ts";
+import { nativeRunRepositories } from "../src/deno-repositories.ts";
+import { gitPluginWithIssueOptions } from "@executablemd/git/deno";
+import { replRepositoryPlugin } from "../src/repl/repositories/plugin.ts";
+import { testManagedGitLockOptions } from "../../git/tests/support/managed-lock.ts";
 
 /**
  * C1 — the native host an isolated run child actually initializes.
@@ -61,7 +54,10 @@ describe("C1 — the native host a run child initializes", () => {
 
   /** The configured native Plugin, with each execution it initializes recorded. */
   function observedNative(initialized: string[], root: string): Plugin {
-    const native = denoRunRepositories(HELPER, root);
+    const native = nativeRunRepositories(replRepositoryPlugin(gitPluginWithIssueOptions), HELPER, {
+      root,
+      ...testManagedGitLockOptions(),
+    });
     return {
       name: native.name,
       *install(request): Operation<PluginInstallation | undefined> {
@@ -148,15 +144,9 @@ describe("C1 — the native host a run child initializes", () => {
   });
 });
 
-/**
- * What this suite's host is, stated the way the Deno entrypoint states it.
- *
- * The same shape `deno.ts` builds, because what the configured Plugin holds is
- * host configuration: a fixture that invented a different one would be
- * measuring its own invention.
- */
+/** The credential-helper assembly selected by the runtime's source command. */
 const HELPER: HelperAssembly = {
-  runtime: "source",
+  runtime: cliRuntime() === "bun" ? "bun-source" : "source",
   platform: process.platform === "win32" ? "windows" : "unix",
   execPath: process.execPath,
   modulePath: fileURLToPath(new URL("../src/credential-helper-entry.ts", import.meta.url)),
