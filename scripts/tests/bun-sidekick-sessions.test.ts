@@ -405,7 +405,7 @@ describe("a retained Sidekick chat across xmd builds", () => {
       expect(yield* prompts(machine)).toHaveLength(2);
 
       process.kill(holder, "SIGKILL");
-      yield* ended(held);
+      expect(yield* ended(held)).toBe(137);
     });
     yield* machine.hold(false);
 
