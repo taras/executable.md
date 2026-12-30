@@ -183,12 +183,37 @@ function* expiry(milliseconds: number): Operation<Settled> {
   return { code: 1, milliseconds, timedOut: true };
 }
 
+function participantException(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return "exception";
+  }
+  if (error.name === "ProcessListError" || error.name === "PermissionDenied") {
+    const code = "code" in error && error.code === "EPERM" ? ": EPERM" : "";
+    return `${error.name}${code}`;
+  }
+  if (error.name === "ExecError") {
+    const status = "status" in error ? error.status : undefined;
+    const exit =
+      typeof status === "object" &&
+      status !== null &&
+      "code" in status &&
+      typeof status.code === "number" &&
+      Number.isInteger(status.code) &&
+      status.code >= 0 &&
+      status.code <= 255
+        ? `: exit ${status.code}`
+        : "";
+    return `ExecError${exit}`;
+  }
+  return error.name === "Error" ? "Error" : "exception";
+}
+
 /** A participant that never started still failed, and still reports. */
 function* attempt(work: () => Operation<Settled>): Operation<Settled> {
   try {
     return yield* work();
   } catch (error) {
-    const cause = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    const cause = participantException(error);
     return { code: 1, milliseconds: 0, cause };
   }
 }
