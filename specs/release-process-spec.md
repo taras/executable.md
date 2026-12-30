@@ -761,7 +761,8 @@ bun --no-install --no-env-file scripts/build-npm-bun.ts 0.16.0 /path/to/new-dire
 Use the version declared by the workspace. The command checks both manifests
 for every publishable member before emitting packages. The destination must
 be a new directory outside the checkout with an existing parent. It receives
-the complete set of tarballs after all packages build and pack successfully.
+the complete set in its tarballs/ subdirectory after all packages build and pack
+successfully.
 
 TypeScript runs under Bun and emits ESM and declarations from each member's
 public exports and Node bin entry. The package includes the runtime modules
