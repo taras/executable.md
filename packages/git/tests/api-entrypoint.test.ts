@@ -14,7 +14,7 @@
  * holds the exact operation set of every Api as well as the exact set of Apis,
  * because a renamed method is a consumer that can no longer answer the seam.
  *
- * Portable on purpose. The Deno-only companion in `public-entrypoint.test.ts`
+ * Portable on purpose. The companion in `public-entrypoint.test.ts`
  * reads `@executablemd/git/deno`, which reaches Workflow's storage adapter and
  * so `node:sqlite`; nothing here does, so all three runtimes can ask the
  * question that matters — does the export map admit this subpath — and answer

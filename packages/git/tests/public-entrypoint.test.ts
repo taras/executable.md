@@ -13,13 +13,8 @@
  * session, and publishing it would turn a package-local capability into
  * something a consumer could hold and hand somebody else.
  *
- * Read through the bare specifiers rather than by relative path, because what
- * a consumer can reach is what the export map admits, not what the source tree
- * contains — which is also why this suite is Deno-only: importing
- * `@executablemd/git/deno` reaches Workflow's storage adapter and so
- * `node:sqlite`. The two readings that need no import — the entrypoints as
- * source, and the manifest export maps — live in `module-partition.test.ts`
- * and run on every runtime.
+ * Bare specifiers exercise what the export map admits for consumers. The
+ * source and manifest checks live in `module-partition.test.ts`.
  */
 
 import { describe, it } from "@executablemd/test-support/bdd";
