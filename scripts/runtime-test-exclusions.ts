@@ -286,7 +286,7 @@ const BUN_STANDALONE: RuntimeExclusion[] = [
 const RELEASE_REHEARSAL: RuntimeExclusion = {
   path: "scripts/tests/bun-retained-release.test.ts",
   reason:
-    "the release rehearsal supplies two verified native executables and exercises retained REPL state across them on macOS and Linux",
+    "the release rehearsal supplies published native executables and a Bun candidate to exercise retained REPL state and installation replacement on macOS and Linux",
   issue: "https://github.com/taras/executable.md/issues/1834",
 };
 

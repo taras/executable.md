@@ -196,30 +196,33 @@ jobs:
             Pop-Location
             Remove-Item -Recurse -Force $scratch
           }
-      - name: Reopen a managed REPL entry created by the previous release
+      - name: Rehearse retained sessions and installation replacement
         if: runner.os != 'Windows'
         shell: bash
-        env:
-          PREVIOUS_RELEASE: v0.16.0
         run: |
           set -euo pipefail
-          previous="$RUNNER_TEMP/rehearsal-previous"
-          mkdir "$previous"
-          release="https://github.com/taras/executable.md/releases/download/$PREVIOUS_RELEASE"
-          curl --fail --silent --show-error --location --retry 3 "$release/$ARTIFACT" --output "$previous/$ARTIFACT"
-          curl --fail --silent --show-error --location --retry 3 "$release/checksums.txt" --output "$previous/checksums.txt"
-          (
-            cd "$previous"
-            awk -v name="$ARTIFACT" '$2 == name { print; found++ } END { if (found != 1) exit 1 }' checksums.txt > native.sha256
-            if command -v sha256sum >/dev/null; then
-              sha256sum --check native.sha256
-            else
-              shasum -a 256 --check native.sha256
-            fi
-          )
-          chmod +x "$previous/$ARTIFACT"
-          test "$("$previous/$ARTIFACT" --version)" = "${PREVIOUS_RELEASE#v}"
-          export XMD_REHEARSAL_PREVIOUS="$previous/$ARTIFACT"
+          download_release() {
+            local tag="$1" previous="$2" release
+            release="https://github.com/taras/executable.md/releases/download/$tag"
+            mkdir "$previous"
+            curl --fail --silent --show-error --location --retry 3 "$release/$ARTIFACT" --output "$previous/$ARTIFACT"
+            curl --fail --silent --show-error --location --retry 3 "$release/checksums.txt" --output "$previous/checksums.txt"
+            (
+              cd "$previous"
+              awk -v name="$ARTIFACT" '$2 == name { print; found++ } END { if (found != 1) exit 1 }' checksums.txt > native.sha256
+              if command -v sha256sum >/dev/null; then
+                sha256sum --check native.sha256
+              else
+                shasum -a 256 --check native.sha256
+              fi
+            )
+            chmod +x "$previous/$ARTIFACT"
+            test "$("$previous/$ARTIFACT" --version)" = "${tag#v}"
+          }
+          download_release v0.16.0 "$RUNNER_TEMP/rehearsal-previous"
+          download_release v0.15.0 "$RUNNER_TEMP/rehearsal-upgrade-from"
+          export XMD_REHEARSAL_UPGRADE_FROM="$RUNNER_TEMP/rehearsal-upgrade-from/$ARTIFACT"
+          export XMD_REHEARSAL_PREVIOUS="$RUNNER_TEMP/rehearsal-previous/$ARTIFACT"
           export XMD_REHEARSAL_CANDIDATE="$RUNNER_TEMP/rehearsal-native/$ARTIFACT"
           bun test --timeout=300000 scripts/tests/bun-retained-release.test.ts
       - name: Record the native build's checksum
