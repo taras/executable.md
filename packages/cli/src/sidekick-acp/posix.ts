@@ -10,6 +10,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import process from "node:process";
+import { z } from "zod";
 import {
   Descriptor,
   MAILBOX,
@@ -300,9 +301,20 @@ function useWire(socket: Socket, journalReply?: JournalReplyAllowance): Operatio
             throw new Error("The attachment observer exceeded its output bound.");
           }
           yield* action<void>((resolve, reject) => {
-            socket.write(text, (error) =>
-              error ? reject(new Error("The attachment write failed.")) : resolve(),
-            );
+            socket.write(text, (error) => {
+              if (error == null) {
+                resolve();
+                return;
+              }
+              const code = z
+                .enum(["EPIPE", "ECONNRESET", "ERR_STREAM_DESTROYED", "ERR_STREAM_WRITE_AFTER_END"])
+                .safeParse("code" in error ? error.code : undefined);
+              reject(
+                new Error("The attachment write failed.", {
+                  cause: new Error(code.success ? code.data : "UNKNOWN"),
+                }),
+              );
+            });
             return () => {};
           });
         },
