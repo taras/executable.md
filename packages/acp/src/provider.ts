@@ -702,6 +702,11 @@ const ACPX_PROVIDER = "acpx";
 
 /** Where this provider puts prepared instructions on a session it creates. */
 const INSTRUCTION_CHANNEL = "acp.session.systemPrompt";
+
+/** Match the whitespace the native CLI trims from an instruction file. */
+function hasPreparedInstructions(instructions: string): boolean {
+  return /\P{White_Space}/u.test(instructions);
+}
 /**
  * Where a client-native session's instruction layer comes from.
  *
@@ -4336,10 +4341,9 @@ function* useAcpxProviderState(
       provider: ACPX_PROVIDER,
       nativeSessionId,
       sessionState,
-      instructionChannel:
-        instructions.trim() === ""
-          ? INSTRUCTION_CHANNEL
-          : (adapter.resumeInstructions?.channel ?? INSTRUCTION_CHANNEL),
+      instructionChannel: !hasPreparedInstructions(instructions)
+        ? INSTRUCTION_CHANNEL
+        : (adapter.resumeInstructions?.channel ?? INSTRUCTION_CHANNEL),
       instructionReconciliation: reconciliation,
       // ACP created this session and reported what it is called.
       identityProvenance: "provider-returned",
@@ -5182,7 +5186,7 @@ function* useAcpxProviderState(
     } else if (
       !allocatesIdentity(adapter) &&
       adapter.resumeInstructions !== undefined &&
-      prepared.instructions.trim() !== ""
+      hasPreparedInstructions(prepared.instructions)
     ) {
       argv = adapter.resumeInstructions.command(
         prepared.nativeSessionId,
