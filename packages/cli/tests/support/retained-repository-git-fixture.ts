@@ -1,3 +1,4 @@
+import { testManagedGitLockOptions } from "../../../git/tests/support/managed-lock.ts";
 import {
   ensure,
   race,
@@ -321,6 +322,7 @@ export function run(
     yield* Execution.around({
       *init(_args, next): Operation<void> {
         yield* useReplRepositoryRecording({
+          ...testManagedGitLockOptions(),
           operations: countingOperations(counted, options.barrier, options.refuse),
           identity: identityReader(
             counted,

@@ -1,3 +1,4 @@
+import { testManagedGitLockOptions } from "../../../git/tests/support/managed-lock.ts";
 import { ensure, race, resource, scoped, suspend, until } from "effection";
 import type { Operation, Result } from "effection";
 import { rm } from "@effectionx/fs";
@@ -251,6 +252,7 @@ function running(
         generated: ordinaryGeneratedSelection(),
         entryInstallation: (owner) =>
           replRepositoryInstallation(owner, {
+            ...testManagedGitLockOptions(),
             root: join(place.root, "repositories"),
             operations: noting(place),
           }),
