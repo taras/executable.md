@@ -21,6 +21,7 @@
  * delivery-4 matrix.
  */
 
+import { testManagedGitLockOptions } from "../../git/tests/support/managed-lock.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -335,6 +336,7 @@ function run(
     // Built the way the session builds it: one per-entry factory, called in the
     // entry's own task, for the owner the CLI derived.
     const installation = yield* replRepositoryInstallation(options.owner ?? OWNER, {
+      ...testManagedGitLockOptions(),
       operations: countingOperations(counted, options.barrier, options.gate),
       identity: statedIdentity,
       ...(managed === undefined ? {} : { root: managed }),
@@ -482,7 +484,7 @@ function* commitThere(checkout: string, name: string): Operation<string> {
 /** Hold one managed slot's own lock from outside, as another entry would. */
 function useForeignSlot(root: string, slot: string, kind: SlotKind): Operation<void> {
   return resource<void>(function* (provide) {
-    const leases = yield* useLeases(root);
+    const leases = yield* useLeases(root, testManagedGitLockOptions().lockOpener);
     yield* leases.hold(kind, slot, "another entry");
     yield* provide();
   });
