@@ -10,13 +10,8 @@
  * the host runtime on a pty, against a bare remote it seeded, and reads the
  * answer off the screen, off the checkout and off that remote.
  *
- * ## One suite, two behaviors, by runtime
- *
- * Deno is where the entry capability exists, so the Deno branch runs the
- * journey. Node and Bun assemble none — the Deno adapter's module graph reaches
- * `node:sqlite`, which Bun has not — so their branch runs the other behavior
- * that matters, which is that `<Git.Push />` there refuses before it contacts
- * anything. Neither branch silently skips its own behavior.
+ * Deno and Bun run the retained repository journeys. Node exercises its
+ * provider-absence behavior.
  *
  * The journeys themselves are `support/repl-push-journey.ts` and
  * `support/repl-pull-request-journey.ts`, each shared with its compiled row so
@@ -32,7 +27,7 @@ import {
   replUnsupportedPullRequest,
 } from "./support/repl-pull-request-journey.ts";
 
-const JOURNEY = cliRuntime() === "deno";
+const JOURNEY = cliRuntime() !== "node";
 
 /** How this suite invokes `xmd`: the production entrypoint for this runtime. */
 function sourceCommand(args: readonly string[]): string {
