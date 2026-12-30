@@ -5,7 +5,9 @@ import { useTempDirectory } from "@executablemd/test-support/temp";
 import { readTextFile } from "@effectionx/fs";
 import { scoped, until } from "effection";
 import type { Operation } from "effection";
+import { realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { allocate, replOpened } from "./support/pty.ts";
 import { ended } from "./support/repl-files-journey.ts";
@@ -44,7 +46,7 @@ describe("Deno source launchers reopen with their progress writer suppressed", (
     expect(installed.code).toBe(0);
     const launcher = join(home, ".local/xmd-dev/bin/xmd-dev");
     expect(yield* readTextFile(launcher)).toContain('run --quiet --allow-all "$entry" "$@"');
-    const deno = yield* until(Deno.realPath(Deno.execPath()));
+    const deno = yield* until(realpath(process.execPath));
 
     const launchers = [
       {
@@ -53,7 +55,7 @@ describe("Deno source launchers reopen with their progress writer suppressed", (
       },
       {
         line: `${shellQuote(launcher)} repl --deny-all`,
-        expected: `XMD_DEV_ROOT=${shellQuote(resolve(ROOT))} XMD_DEV_DENO=${shellQuote(Deno.execPath())}`,
+        expected: `XMD_DEV_ROOT=${shellQuote(resolve(ROOT))} XMD_DEV_DENO=${shellQuote(process.execPath)}`,
       },
     ];
 
