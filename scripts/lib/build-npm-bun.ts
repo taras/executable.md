@@ -2,7 +2,9 @@ import { copyFile, ensureDir, exists, readTextFile, writeTextFile } from "@effec
 import { exec } from "@effectionx/process";
 import { until } from "effection";
 import type { Operation } from "effection";
-import { chmod, readdir, realpath, rename } from "node:fs/promises";
+import { mkdirSync, renameSync, rmdirSync } from "node:fs";
+import { chmod, readdir, realpath } from "node:fs/promises";
+import { isBuiltin } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -12,13 +14,11 @@ import { validateDocumentation } from "../validate-documentation.ts";
 import { NOTICES, packagedDocuments } from "./npm-package-assets.ts";
 import { verifyBunPrepared } from "./prepared-bun.ts";
 import { useTempDirectory } from "./temp-directory.ts";
-import { listWorkspacePaths } from "./workspace.ts";
+import { publishableMembers, SCOPE } from "./publishable-members.ts";
 
 const StringMap = z.record(z.string(), z.string());
 const PackageManifest = z.object({
-  name: z.string(),
   version: z.string(),
-  private: z.boolean().optional(),
   description: z.string().optional(),
   dependencies: StringMap.optional(),
   bin: StringMap.optional(),
@@ -29,8 +29,7 @@ const DenoManifest = z.object({
   version: z.string(),
   exports: z.union([z.string(), StringMap]),
 });
-const Workspace = z.object({ workspace: z.array(z.string()) });
-const SCOPE = "@executablemd/";
+const RootImports = z.object({ imports: StringMap });
 
 interface Member {
   readonly path: URL;
@@ -39,25 +38,18 @@ interface Member {
 }
 
 function* readMembers(root: URL, version: string): Operation<Map<string, Member>> {
-  const config = Workspace.parse(JSON.parse(yield* readTextFile(new URL("deno.json", root))));
   const members = new Map<string, Member>();
-  for (const entry of yield* listWorkspacePaths(config.workspace, root)) {
-    const path = new URL(entry + "/", root);
-    const denoPath = new URL("deno.json", path);
-    const npmPath = new URL("package.json", path);
-    if (!(yield* exists(denoPath)) || !(yield* exists(npmPath))) {
-      continue;
-    }
-    const deno = DenoManifest.parse(JSON.parse(yield* readTextFile(denoPath)));
-    const npm = PackageManifest.parse(JSON.parse(yield* readTextFile(npmPath)));
-    if (!deno.name.startsWith(SCOPE) || npm.private) {
-      continue;
-    }
-    if (npm.name !== deno.name || members.has(deno.name)) {
-      throw new Error(entry + " has a mismatched or duplicate package name");
+  for (const { dir, name } of yield* publishableMembers(root)) {
+    const path = new URL(dir + "/", root);
+    const deno = DenoManifest.parse(JSON.parse(yield* readTextFile(new URL("deno.json", path))));
+    const npm = PackageManifest.parse(
+      JSON.parse(yield* readTextFile(new URL("package.json", path))),
+    );
+    if (members.has(name)) {
+      throw new Error(dir + " has a duplicate package name");
     }
     if (npm.version !== version || deno.version !== version) {
-      throw new Error(entry + " must declare version " + version + " in both manifests");
+      throw new Error(dir + " must declare version " + version + " in both manifests");
     }
     members.set(deno.name, { path, deno, npm });
   }
@@ -92,7 +84,10 @@ function moduleSpecifiers(file: string, text: string): ts.StringLiteralLike[] {
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       specifier = node.arguments[0];
     }
-    if (specifier && ts.isStringLiteralLike(specifier) && /^\.{1,2}\//.test(specifier.text)) {
+    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+      specifier = node.argument.literal;
+    }
+    if (specifier && ts.isStringLiteralLike(specifier)) {
       imports.push(specifier);
     }
     ts.forEachChild(node, visit);
@@ -108,6 +103,9 @@ function* completeRuntimeGraph(source: string, esm: string): Operation<void> {
   for (const file of pending) {
     const text = yield* readTextFile(join(esm, file));
     for (const specifier of moduleSpecifiers(file, text)) {
+      if (!/^\.{1,2}\//.test(specifier.text)) {
+        continue;
+      }
       const target = resolve(esm, dirname(file), specifier.text);
       const module = relative(esm, target);
       if (module.startsWith(".." + sep) || isAbsolute(module)) {
@@ -147,7 +145,9 @@ function* finishDeclarations(source: string, esm: string, types: string): Operat
     }
     const path = join(types, file);
     const text = yield* readTextFile(path);
-    const direct = moduleSpecifiers(file, text).filter((node) => node.text.endsWith(".d.ts"));
+    const direct = moduleSpecifiers(file, text).filter((node) =>
+      /^\.{1,2}\/.*\.d\.ts$/.test(node.text),
+    );
     if (direct.length === 0) {
       continue;
     }
@@ -160,12 +160,43 @@ function* finishDeclarations(source: string, esm: string, types: string): Operat
   }
 }
 
+/** The emitted graph can use npm imports declared only in the Deno import map. */
+function* externalPackages(folder: string): Operation<Set<string>> {
+  const packages = new Set<string>();
+  for (const file of yield* until(readdir(folder, { recursive: true }))) {
+    if (!/\.(?:[cm]?js|d\.ts)$/.test(file)) {
+      continue;
+    }
+    for (const { text } of moduleSpecifiers(file, yield* readTextFile(join(folder, file)))) {
+      if (/^\.{1,2}\//.test(text) || isBuiltin(text)) {
+        continue;
+      }
+      const name = /^(?:@[^/]+\/)?[^/:]+/.exec(text)?.[0];
+      if (!name || text.includes(":") || text.startsWith("/") || text.startsWith("#")) {
+        throw new Error(file + " contains a nonportable npm import " + text);
+      }
+      packages.add(name);
+    }
+  }
+  return packages;
+}
+
+function npmRange(name: string, imports: Record<string, string>): string {
+  const prefix = "npm:" + name + "@";
+  const entry = imports[name];
+  if (!entry?.startsWith(prefix) || entry.length === prefix.length) {
+    throw new Error("no npm dependency range declared for " + name);
+  }
+  return entry.slice(prefix.length);
+}
+
 type ExportEntry = { import: { types: string; default: string }; default?: string };
 
 function* packMember(
   root: string,
   member: Member,
   versions: ReadonlyMap<string, Member>,
+  imports: Record<string, string>,
   scratch: string,
   tarballs: string,
 ): Operation<void> {
@@ -256,8 +287,15 @@ function* packMember(
     entry.default = entry.import.default;
   }
 
+  const declared = npm.dependencies ?? {};
+  const packages = new Set([
+    ...Object.keys(declared),
+    ...(yield* externalPackages(esm)),
+    ...(yield* externalPackages(types)),
+  ]);
+  packages.delete(deno.name);
   const dependencies: Record<string, string> = {};
-  for (const [name, range] of Object.entries(npm.dependencies ?? {})) {
+  for (const name of [...packages].toSorted()) {
     if (name.startsWith(SCOPE)) {
       const dependency = versions.get(name);
       if (!dependency) {
@@ -265,6 +303,7 @@ function* packMember(
       }
       dependencies[name] = "^" + dependency.deno.version;
     } else {
+      const range = declared[name] ?? npmRange(name, imports);
       if (/^(?:workspace|file|link):/.test(range)) {
         throw new Error(deno.name + " declares a local dependency " + name);
       }
@@ -311,17 +350,28 @@ export function* buildNpmBun(root: URL, version: string, destination: string): O
     throw new Error("npm rehearsal output already exists: " + target);
   }
   const members = yield* readMembers(root, version);
+  const { imports } = RootImports.parse(
+    JSON.parse(yield* readTextFile(new URL("deno.json", root))),
+  );
   yield* validateDocumentation();
   const scratch = yield* useTempDirectory("xmd-npm-", { dir: parent });
   const tarballs = join(scratch, "tarballs");
   yield* ensureDir(tarballs);
   for (const member of members.values()) {
-    yield* packMember(repo, member, members, scratch, tarballs);
+    yield* packMember(repo, member, members, imports, scratch, tarballs);
   }
   verifyBunPrepared({ root: repo });
-  if (yield* exists(target)) {
-    throw new Error("npm rehearsal output already exists: " + target);
+  // Exclusive claim and promotion cannot suspend between acquiring and releasing ownership.
+  // oxlint-disable-next-line local/no-sync-filesystem
+  mkdirSync(target);
+  const published = join(target, "tarballs");
+  try {
+    // oxlint-disable-next-line local/no-sync-filesystem
+    renameSync(tarballs, published);
+  } catch (error) {
+    // oxlint-disable-next-line local/no-sync-filesystem
+    rmdirSync(target);
+    throw error;
   }
-  yield* until(rename(tarballs, target));
-  console.log("Packed " + members.size + " workspace packages into " + target);
+  console.log("Packed " + members.size + " workspace packages into " + published);
 }
