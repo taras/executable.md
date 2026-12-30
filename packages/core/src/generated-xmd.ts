@@ -181,6 +181,7 @@ import {
   isBlankText,
   letBindingName,
   letViolations,
+  loopStatesBound,
   loopViolations,
   printErrorsViolations,
   switchStructure,
@@ -2192,6 +2193,12 @@ function* structural(
 
   if (name === "Loop") {
     refuseStructure(loopViolations(segment));
+    // An authored loop may omit its bound. Generated source may not: it runs
+    // where it was produced, before anybody could decide it should run until
+    // stopped.
+    if (!loopStatesBound(segment)) {
+      throw new Refusal("structure");
+    }
     // Inside for the body alone: a `<Break>` after the loop is as stray as one
     // written where no loop ever was.
     yield* transparent(segment.children, table, named, scope, {

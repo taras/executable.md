@@ -1,9 +1,14 @@
 # Break
 
 `<Break>` ends the loop it is written in. It is self-closing, takes no props and
-no content, and is only meaningful inside a `<Loop>` — a document that reaches
-its bound and one that breaks out early are the two ways a bounded repetition
-finishes.
+no content, and is only meaningful inside a `<Loop>`. A loop with a bound
+finishes at the bound or at its `<Break>`; a loop without one finishes at its
+`<Break>`.
+
+<Test name="A loop with no bound ends at its Break">
+<Let as="single"><Loop>a<Break /></Loop></Let>
+<AssertEquals actual={single} expected={"a"} />
+</Test>
 
 A `<Break>` in the body stops the remaining iterations, so a bound of five can
 run exactly once.
@@ -54,6 +59,11 @@ outer one running.
 <Test name="Break exits only the nearest loop">
 <Let as="nested"><Loop max={2}>(<Loop max={3}>i<Break /></Loop>)</Loop></Let>
 <AssertEquals actual={nested} expected={"(i)(i)"} />
+</Test>
+
+<Test name="Break exits only the nearest loop when neither has a bound">
+<Let as="unbounded"><Loop>(<Loop>i<Break /></Loop>)<Break />never</Loop></Let>
+<AssertEquals actual={unbounded} expected={"(i)"} />
 </Test>
 
 Content handed to a component is still the caller's text, written where the

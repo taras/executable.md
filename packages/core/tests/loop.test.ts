@@ -1,18 +1,23 @@
 import { beforeAll, beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { useTempFileCompiler } from "../src/temp-file-compiler.ts";
 import { expect } from "@executablemd/test-support/expect";
-import { ensure, scoped, spawn, suspend, withResolvers } from "effection";
+import { ensure, race, scoped, sleep, spawn, suspend, withResolvers } from "effection";
 import type { Operation } from "effection";
-import { expandSegments } from "../src/expand.ts";
+import { createBlockCounter, expandBody, expandSegments } from "../src/expand.ts";
 import { registerComponents } from "../src/components/registration.ts";
-import { Component } from "../src/component-api.ts";
+import { Component, content } from "../src/component-api.ts";
 import { DocumentationError, ErrorMode } from "../src/errors.ts";
 import { scanSegments } from "../src/scanner.ts";
 import type { SourceOrigin } from "../src/scanner.ts";
 import { renderSegments } from "../src/render.ts";
-import { DivergenceError, InMemoryStream, StaleInputError } from "@executablemd/durable-streams";
+import {
+  DivergenceError,
+  durableCall,
+  InMemoryStream,
+  StaleInputError,
+} from "@executablemd/durable-streams";
 import type { DurableEvent, Json, Result } from "@executablemd/durable-streams";
-import { useHostFiles } from "@executablemd/runtime";
+import { API, useHostFiles } from "@executablemd/runtime";
 import { useEchoExec, useStubFs } from "@executablemd/runtime/test";
 import { execute } from "../src/execute.ts";
 import { collect } from "../src/collect.ts";
@@ -271,10 +276,30 @@ describe("Tier LOOP — bindings", () => {
 });
 
 describe("Tier LOOP — bound validation", () => {
-  it("LOOP14: a missing max is rejected", function* () {
-    const run = yield* runLoop("<Loop>body</Loop>");
-    expect(errorMessages(run.segments)[0]).toContain('requires a "max" prop');
-    expect(run.output).not.toContain("body");
+  it("LOOP14: an omitted max repeats until a <Break>", function* () {
+    const run = yield* runLoop(
+      '<Loop><Let as="tally">{tally}.</Let>x<If condition={tally.length === 5}><Break /></If>|</Loop>',
+      { env: { tally: "" } },
+    );
+    expect(errorMessages(run.segments)).toEqual([]);
+    expect(run.output).toBe("x|x|x|x|x");
+    expect(run.env?.tally).toBe(".....");
+  });
+
+  it("LOOP14b: an omitted max and an immediate <Break> run the body once", function* () {
+    const run = yield* runLoop("<Loop>\n<Break />\n</Loop>");
+    expect(run.segments).toEqual([]);
+  });
+
+  it("LOOP14c: a computed max that produces no value is invalid, not omitted", function* () {
+    for (const source of [
+      "<Loop max={policy.attempts}>BODY</Loop>",
+      "<Loop max={undefined}>BODY</Loop>",
+    ]) {
+      const run = yield* runLoop(source, { env: { policy: {} } });
+      expect(errorMessages(run.segments)[0]).toContain("must be a positive integer");
+      expect(run.output).not.toContain("BODY");
+    }
   });
 
   it("LOOP15: zero, negative and fractional bounds are rejected", function* () {
@@ -358,7 +383,7 @@ describe("Tier LOOP — the optional name", () => {
   });
 
   it("LOOP23: a name appears in the loop's own printed errors", function* () {
-    const run = yield* runLoop('<Loop name="planning">x</Loop>');
+    const run = yield* runLoop('<Loop name="planning" max={0}>x</Loop>');
     expect(errorMessages(run.segments)[0]).toContain('<Loop name="planning">');
   });
 
@@ -411,6 +436,15 @@ describe("Tier BREAK — exiting the loop", () => {
   it("BREAK6: a <Break> exits only the nearest loop", function* () {
     const run = yield* runLoop("<Loop max={2}>(<Loop max={3}>i<Break /></Loop>)</Loop>");
     expect(run.output).toBe("(i)(i)");
+  });
+
+  it("BREAK6b: nested loops with no bound each end at their own <Break>", function* () {
+    const run = yield* runLoop(
+      '<Loop>(<Loop>i<Break />never</Loop>)<Let as="tally">{tally}.</Let>' +
+        "<If condition={tally.length === 3}><Break /></If></Loop>",
+      { env: { tally: "" } },
+    );
+    expect(run.output).toBe("(i)(i)(i)");
   });
 
   it("BREAK7: an outer <Break> after an inner loop exits the outer loop", function* () {
@@ -605,6 +639,359 @@ describe("Tier LOOP — errors and cancellation stop further iterations", () => 
   });
 });
 
+/** Longer than any of these loops needs, so one that never stops fails by name. */
+function* settles<T>(work: Operation<T>): Operation<T> {
+  return yield* race([
+    work,
+    (function* (): Operation<T> {
+      yield* sleep(20_000);
+      throw new Error("the loop did not stop");
+    })(),
+  ]);
+}
+
+describe("Tier LOOP — a loop with no bound", () => {
+  beforeEach(journalBeforeEach("packages/core/tests/loop.test.ts"));
+  beforeAll(() => useTempFileCompiler());
+
+  function useDocument(doc: string): Operation<void> {
+    return (function* () {
+      yield* useHostFiles();
+      yield* useStubFs({ "test.md": doc });
+      yield* useEchoExec();
+    })();
+  }
+
+  function component(name: string, fn: FunctionComponent) {
+    return {
+      name,
+      origin: "packages/core/tests/loop.test.ts",
+      props: OBJECT_SCHEMA,
+      fn,
+    };
+  }
+
+  it("LOOP58: a propagated failure ends the loop and records it", function* () {
+    const stream = yield* useJournalStream("test.md");
+    let calls = 0;
+    const result = yield* settles(
+      scoped(function* () {
+        yield* useDocument("<Loop>\n<Work />\n</Loop>");
+        yield* registerComponents([
+          // deno-lint-ignore require-yield
+          component("Work", function* () {
+            calls += 1;
+            if (calls === 3) {
+              throw new Error("the third message failed");
+            }
+            return "";
+          }),
+        ]);
+        return yield* yield* execute({ path: "test.md", stream });
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(calls).toBe(3);
+    expect(outcomeRecords(stream.snapshot())).toEqual([
+      { name: "loop:0", status: "ok", iterations: 3, outcome: "error" },
+    ]);
+  });
+
+  it("LOOP59: a checked command failure nothing throws still ends the loop", function* () {
+    // `<Keep>` answers the failure instead of throwing it. The run has failed
+    // all the same, and none of its later work starts.
+    const stream = yield* useJournalStream("test.md");
+    let commands = 0;
+    const result = yield* settles(
+      scoped(function* () {
+        yield* useHostFiles();
+        yield* useStubFs({
+          "test.md": "<Keep>\n<Loop>\n```sh exec\nexit 4\n```\n</Loop>\n</Keep>",
+        });
+        yield* registerComponents([
+          component("Keep", function* () {
+            yield* Component.around({
+              // deno-lint-ignore require-yield
+              *raise([error]) {
+                return error;
+              },
+            });
+            return yield* content();
+          }),
+        ]);
+        yield* API.Process.around({
+          // deno-lint-ignore require-yield
+          *exec() {
+            commands += 1;
+            return { exitCode: 4, stdout: "", stderr: "" };
+          },
+        });
+        return yield* yield* execute({ path: "test.md", stream });
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(String(result.ok === false && result.error)).toContain("Command failed (exit 4)");
+    expect(commands).toBe(1);
+    expect(outcomeRecords(stream.snapshot())).toEqual([
+      { name: "loop:0", status: "ok", iterations: 1, outcome: "error" },
+    ]);
+  });
+
+  for (const [what, body] of [
+    ["an empty body", ""],
+    ["a body that never waits", "<Work />"],
+    ["a nested loop that breaks at once", "<Loop><Work /><Break /></Loop>"],
+  ]) {
+    it(`LOOP60: cancellation reaches ${what}`, function* () {
+      const stream = yield* useJournalStream("test.md");
+      let acquired = 0;
+      let released = 0;
+      yield* scoped(function* () {
+        yield* useDocument(`<Loop>${body}</Loop>`);
+        yield* registerComponents([
+          component("Work", function* () {
+            acquired += 1;
+            yield* ensure(() => {
+              released += 1;
+            });
+            return "";
+          }),
+        ]);
+        const task = yield* spawn(function* () {
+          yield* yield* execute({ path: "test.md", stream });
+        });
+        yield* sleep(100);
+        yield* task.halt();
+      });
+
+      const events = stream.snapshot();
+      const entered = iterationRecords(events).length;
+      expect(entered).toBeGreaterThan(1);
+      expect(released).toBe(acquired);
+      // Interrupted, like any other cancelled loop: the outer loop recorded no
+      // end and the execution did not close.
+      expect(outcomeRecords(events).filter(({ outcome }) => outcome !== "break")).toEqual([]);
+      expect(closeResults(events)).toEqual([]);
+
+      yield* sleep(20);
+      expect(stream.snapshot()).toHaveLength(events.length);
+    });
+  }
+
+  it("LOOP61: a resource acquired outside the loop lives across its iterations", function* () {
+    const order: string[] = [];
+    const run = yield* runLoop(
+      '<Connection><Loop><Message /><Let as="tally">{tally}.</Let>' +
+        "<If condition={tally.length === 3}><Break /></If></Loop></Connection>",
+      {
+        env: { tally: "" },
+        components: {
+          Connection: function* () {
+            order.push("open");
+            yield* ensure(() => {
+              order.push("close");
+            });
+            return yield* content();
+          },
+          Message: function* () {
+            order.push("acquire");
+            yield* ensure(() => {
+              order.push("release");
+            });
+            return "m";
+          },
+        },
+      },
+    );
+
+    expect(run.output).toBe("mmm");
+    expect(order).toEqual([
+      "open",
+      ...["acquire", "release"],
+      ...["acquire", "release"],
+      ...["acquire", "release"],
+      "close",
+    ]);
+  });
+
+  it("LOOP62: an interrupted iteration resumes without repeating its completed effect", function* () {
+    const DOC = [
+      '<Loop name="messages">',
+      "<Effect />",
+      '<Message as="message" />',
+      '<If condition={message === "stop"}>',
+      "<Break />",
+      "</If>",
+      "</Loop>",
+    ].join("\n");
+    const effects: number[] = [];
+
+    function attempt(stream: InMemoryStream, messages: string[], waiting?: () => void) {
+      return scoped(function* () {
+        yield* useDocument(DOC);
+        yield* registerComponents([
+          component("Effect", function* () {
+            const ran = yield* durableCall("effect", function* () {
+              effects.push(effects.length);
+              return effects.length;
+            });
+            return `effect ${ran}\n`;
+          }),
+          component("Message", function* () {
+            return yield* durableCall("message", function* () {
+              const next = messages.shift();
+              if (next === undefined) {
+                waiting?.();
+                yield* suspend();
+                return "";
+              }
+              return next;
+            });
+          }),
+        ]);
+        return asText(yield* collect(yield* execute({ path: "test.md", stream })));
+      });
+    }
+
+    const first = new InMemoryStream();
+    yield* scoped(function* () {
+      const waiting = withResolvers<void>();
+      const task = yield* spawn(() => attempt(first, ["one", "two"], waiting.resolve));
+      yield* waiting.operation;
+      yield* task.halt();
+    });
+    const interrupted = first.snapshot();
+    expect(effects).toEqual([0, 1, 2]);
+    expect(iterationRecords(interrupted).map(({ iteration }) => iteration)).toEqual([0, 1, 2]);
+    expect(outcomeRecords(interrupted)).toEqual([]);
+
+    const second = new InMemoryStream(interrupted);
+    const output = yield* settles(attempt(second, ["three", "stop"]));
+
+    // The third iteration keeps its recorded effect and reruns only the wait.
+    expect(effects).toEqual([0, 1, 2, 3]);
+    expect(output.match(/effect \d/g)).toEqual(["effect 1", "effect 2", "effect 3", "effect 4"]);
+    const resumed = second.snapshot();
+    expect(resumed.slice(0, interrupted.length)).toEqual(interrupted);
+    const id = iterationRecords(interrupted)[0]?.name.replace(":iteration:0", "");
+    expect(iterationRecords(resumed).map(({ name }) => name)).toEqual(
+      [0, 1, 2, 3].map((n) => `${id}:iteration:${n}`),
+    );
+    expect(outcomeRecords(resumed)).toEqual([
+      { name: id, status: "ok", iterations: 4, outcome: "break" },
+    ]);
+  });
+
+  /**
+   * What a long loop holds, read from the region it renders into while it runs.
+   *
+   * `<Beat />` renders text on every fiftieth pass and nothing on the others,
+   * so what is kept can be told apart from what is only passing through.
+   */
+  function sustain(source: string, iterations: number): Operation<{ held: number; text: string }> {
+    return scoped(function* () {
+      const owner: Segment[] = [];
+      const beats = { count: 0 };
+      let held = 0;
+      yield* Component.around(
+        {
+          // deno-lint-ignore require-yield
+          *importComponent([name], _next) {
+            if (name === "Quiet") {
+              return {
+                kind: "markdown",
+                name,
+                path: "Quiet.md",
+                meta: {},
+                props: OBJECT_SCHEMA,
+                bodySegments: scanSegments("dropped<Output><Beat /></Output>"),
+              };
+            }
+            return {
+              kind: "function",
+              name,
+              props: OBJECT_SCHEMA,
+              // deno-lint-ignore require-yield
+              *fn() {
+                beats.count += 1;
+                held = Math.max(held, owner.length);
+                return beats.count % 50 === 0 ? `beat ${beats.count};` : "";
+              },
+            };
+          },
+        },
+        { at: "min" },
+      );
+      yield* Component.around({ env: () => ({ values: { beats, empty: "" } }) }, { at: "min" });
+      yield* expandBody(
+        scanSegments(source.replace("STOP", `beats.count === ${iterations}`)),
+        [],
+        {},
+        {},
+        new Set(),
+        createBlockCounter(),
+        undefined,
+        undefined,
+        owner,
+        "",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
+      return { held, text: renderSegments(owner) };
+    });
+  }
+
+  for (const [what, body] of [
+    ["a component that renders nothing", "<Beat />"],
+    ["an empty interpolation", "{empty}<Beat />"],
+    ["a component that selects its own output", "<Quiet />"],
+  ]) {
+    for (const [where, wrap] of [
+      ["in a document", (loop: string) => loop],
+      ["in an <Output> region", (loop: string) => `<Output>${loop}</Output>`],
+    ] as const) {
+      it(`LOOP63: ${what} ${where} leaves nothing behind across 200 iterations`, function* () {
+        const { held, text } = yield* settles(
+          sustain(wrap(`<Loop>${body}<If condition={STOP}><Break /></If></Loop>`), 200),
+        );
+        // Everything that rendered is still there, in order.
+        expect(text).toBe("beat 50;beat 100;beat 150;beat 200;");
+        // Four beats, and room for the pass in progress.
+        expect(held).toBeLessThan(12);
+      });
+    }
+  }
+
+  it("LOOP64: a selected region that rendered nothing in the loop still counts as reached", function* () {
+    // `<Frame>` is kept because its content reached the document's <Output>,
+    // and the region's empty text is the only thing that says so.
+    for (const bound of [" max={5}", ""]) {
+      const output = yield* settles(
+        scoped(function* () {
+          yield* useDocument(
+            `<Let as="tally" value={0} />outside<Frame><Loop${bound}><Output></Output>` +
+              '<Let as="tally" value={tally + 1} />' +
+              "<If condition={tally === 5}><Break /></If></Loop></Frame>",
+          );
+          yield* registerComponents([
+            component("Frame", function* () {
+              return `kept${yield* content()}`;
+            }),
+          ]);
+          return asText(
+            yield* collect(yield* execute({ path: "test.md", stream: new InMemoryStream() })),
+          );
+        }),
+      );
+      expect(output).toBe("kept");
+    }
+  });
+});
+
 describe("Tier LOOP — resource teardown", () => {
   it("LOOP29: each iteration releases its resources before the next begins", function* () {
     const order: string[] = [];
@@ -650,7 +1037,7 @@ describe("Tier LOOP — resource teardown", () => {
 
 describe("Tier LOOP — printed errors carry source positions", () => {
   it("LOOP31: a local position anchors the loop printed error", function* () {
-    const run = yield* runLoop("line one\n<Loop>body</Loop>\n");
+    const run = yield* runLoop("line one\n<Loop max={0}>body</Loop>\n");
     expect(errorMessages(run.segments)[0]).toContain("(2:1)");
   });
 
@@ -672,7 +1059,7 @@ describe("Tier LOOP — printed errors carry source positions", () => {
     const element: ComponentElement = {
       type: "component",
       name: "Loop",
-      props: {},
+      props: { max: 0 },
       expressions: {},
       children: [{ type: "text", content: "body" }],
       selfClosing: false,
@@ -682,8 +1069,7 @@ describe("Tier LOOP — printed errors carry source positions", () => {
       return yield* expandSegments([element], {}, {}, new Set());
     });
     expect(errorMessages(segments)[0]).toBe(
-      '<Loop> requires a "max" prop (a positive integer). Repetition is always bounded — ' +
-        "there is no unbounded loop.",
+      'Prop "max" on <Loop> must be a positive integer. Got: 0.',
     );
   });
 });

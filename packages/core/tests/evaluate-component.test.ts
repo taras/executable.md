@@ -1621,6 +1621,40 @@ describe("Tier FE35 — structural constructs in a generated fragment", () => {
     expect(files.performed).toEqual(["read notes.md"]);
   });
 
+  it("FE35: a Loop that states no bound refuses the fragment before any effect", function* () {
+    const files = recordedFiles({ "notes.md": NOTE });
+    const cases = [
+      `<File path="notes.md" />\\n<Loop>\\n<Break />\\n</Loop>\\n`,
+      // The bound of the outer loop says nothing about the inner one.
+      `<File path="notes.md" />\\n<Loop max={2}>\\n<Loop name="inner">\\n<Break />\\n</Loop>\\n</Loop>\\n`,
+      // A path this run would never take.
+      `<File path="notes.md" />\\n<If condition={false}>\\n<Loop>\\n<Break />\\n</Loop>\\n</If>\\n`,
+      `<File path="notes.md" />\\n<Loop max={0}>\\nx\\n</Loop>\\n`,
+    ];
+    for (const fragment of cases) {
+      const failed = yield* refusal(
+        run(
+          `<Evaluate text={'${fragment}'} allow={["read"]} />\n`,
+          [reading(files)],
+          yield* useJournalStream(ROOT_PATH),
+        ),
+      );
+      expect(failed).toContain("structural construct");
+    }
+    expect(files.performed).toEqual([]);
+
+    // A bound the fragment computes is admitted, and what it computes is checked
+    // where it is reached: one that is not a count never becomes no bound.
+    const failed = yield* refusal(
+      run(
+        `<Evaluate text={'<Let as="count" value={{ of: "none" }} />\\n<Loop max={count}>\\nx\\n</Loop>\\n'} />\n`,
+        [reading(files)],
+        yield* useJournalStream(ROOT_PATH),
+      ),
+    );
+    expect(failed).toContain("must be a positive integer");
+  });
+
   it("FE35: an Each item does not escape, and its capture does", function* () {
     const files = recordedFiles({ "notes.md": NOTE });
     // The item binding belongs to the body.

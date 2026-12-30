@@ -153,11 +153,11 @@ export const STRUCTURAL_DECLARATIONS: readonly EngineStructuralDeclaration[] = [
   },
   {
     name: "Loop",
-    syntax: ["<Loop max={count}>…</Loop>"],
+    syntax: ["<Loop>…</Loop>", "<Loop max={count}>…</Loop>"],
     description:
-      "Repeat content up to `max` times. `<Loop max={5}>…</Loop>` expands its content " +
-      "again and again until a `<Break>` inside it, or until `max` is reached. `max` is " +
-      "required.",
+      "Repeat content until a `<Break>` in it. `<Loop>…</Loop>` keeps going until then, " +
+      "or until something in it fails or the run is stopped; `<Loop max={5}>…</Loop>` also " +
+      "ends after 5 times. Generated XMD must set `max`.",
     as: null,
     context: "Markdown expanded once per iteration.",
   },
