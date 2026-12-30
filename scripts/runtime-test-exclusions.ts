@@ -144,12 +144,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/414",
   },
   {
-    path: "packages/acp/tests/loaded-copy.test.ts",
-    reason:
-      "builds the second copy of the Agent package's session setup machinery with `deno bundle`, which is Deno's, and drives the real ACP provider against it; the classification it proves — a resolved Session is recognized by its public data and everything else is handed to the delivered coordinator — is runtime-neutral and the same dispatch is exercised on every runtime by packages/acp/tests/provider.test.ts",
-    issue: DERIVED_SCOPE,
-  },
-  {
     path: "packages/agent/tests/package-graph.test.ts",
     reason:
       "reads each public Core entry's resolved module graph through `deno info --json`, which is Deno's resolver; the namespace, manifest and Core-only execution halves of the same boundary run under all three in package-boundary.test.ts",
@@ -446,6 +440,12 @@ exclusions.node.push(
     path: "packages/agent/tests/agent-session-use-loaded-copy.test.ts",
     reason:
       "a separately bundled module exercises the identity boundary; the test uses the invoking runtime’s bundler, which Node does not ship",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/acp/tests/loaded-copy.test.ts",
+    reason:
+      "the suite runs the ACP provider against independent bundles of Agent and Core built by the invoking runtime, which Node does not provide",
     issue: DERIVED_SCOPE,
   },
 );
