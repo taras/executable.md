@@ -579,6 +579,9 @@ script is not a proof silently withdrawn.
 UUID, then renamed over it — so a concurrent preparation cannot delete another's
 staging, a cancelled one waits for its own in-flight write before removing it,
 and a reader sees either every old byte or every new one.
+If publication fails and removing its staging fails too, the first failure
+remains the reported error. Cleanup names the staging path without printing
+command options or the environment.
 
 `@executablemd/web` carries no generated browser bundle; callers supply their
 own HTML and declared same-origin assets to `livePage()` or `usePageServer()`
