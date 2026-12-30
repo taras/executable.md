@@ -42,7 +42,7 @@ import type { ChildProcess } from "node:child_process";
 import { cp, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { delimiter, isAbsolute, join, relative } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { fetch } from "@effectionx/fetch";
 import { copyFile, ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
@@ -643,6 +643,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const xmd = yield* useElsewhere(binary);
     const seed = join(xmd.directory, "seed");
     const remote = join(xmd.directory, "remote.git");
+    const locator = pathToFileURL(remote).href;
     gitFixture(["init", "--initial-branch=main", seed], xmd.directory);
     yield* writeTextFile(join(seed, "tracked.md"), "tracked\n");
     gitFixture(["add", "tracked.md"], seed);
@@ -651,7 +652,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const document = join(xmd.directory, "probe.md");
     yield* writeTextFile(
       document,
-      `<Repository name="managed" url=${JSON.stringify(remote)} as="selected" />\n`,
+      `<Repository name="managed" url=${JSON.stringify(locator)} as="selected" />\n`,
     );
 
     const result = yield* xmd.run(["run", document, "--raw"], {
@@ -660,7 +661,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
 
     expect(result.code).toBe(0);
     const root = join(xmd.directory, ".xmd", "repositories");
-    const slot = repositorySlot(root, remote, "managed");
+    const slot = repositorySlot(root, locator, "managed");
     const checkout = checkoutOf(slot);
     expect(gitFixture(["show", "HEAD:tracked.md"], checkout)).toBe("tracked");
     expect((yield* until(readdir(join(root, "locks", "repository")))).length > 0).toBe(true);

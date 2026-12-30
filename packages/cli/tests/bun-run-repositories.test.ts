@@ -6,7 +6,7 @@ import { cliRuntime, runCli } from "@executablemd/test-support/launch";
 import { exists, readdir, writeTextFile } from "@effectionx/fs";
 import { join } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { git, useAmbient, useRemote } from "./support/run-composition-fixtures.ts";
 import { verifyBunCredentialLauncher } from "./support/bun-credential-launcher.ts";
 import { checkoutOf, repositorySlot } from "@executablemd/git/deno";
@@ -17,6 +17,7 @@ describe("Bun source ordinary repository host", () => {
   itOnBun("runs real ambient and managed Git work with an isolated HOME", function* () {
     const fixture = yield* useAmbient();
     const remote = yield* useRemote();
+    const locator = pathToFileURL(remote).href;
     git(["config", "user.name", "Fixture"], fixture.checkout, fixture.home);
     git(["config", "user.email", "fixture@example.invalid"], fixture.checkout, fixture.home);
     yield* writeTextFile(join(fixture.checkout, "tracked.md"), "tracked\n");
@@ -27,7 +28,7 @@ describe("Bun source ordinary repository host", () => {
       document,
       [
         '<Git.Files as="files" /><Output><Json value={files} /></Output>',
-        `<Repository name="managed" url=${JSON.stringify(remote)} as="selected" />`,
+        `<Repository name="managed" url=${JSON.stringify(locator)} as="selected" />`,
         "",
       ].join("\n"),
     );
@@ -40,7 +41,7 @@ describe("Bun source ordinary repository host", () => {
     expect(result.code).toBe(0);
     expect(result.stdout.includes("tracked.md")).toBe(true);
     const root = join(fixture.home, ".xmd", "repositories");
-    const slot = repositorySlot(root, remote, "managed");
+    const slot = repositorySlot(root, locator, "managed");
     const checkout = checkoutOf(slot);
     expect(yield* exists(checkout)).toBe(true);
     expect(git(["rev-parse", "HEAD"], checkout, fixture.home).length > 0).toBe(true);
