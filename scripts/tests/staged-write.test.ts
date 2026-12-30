@@ -2,7 +2,7 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { all, race, scoped, sleep, spawn, suspend, until } from "effection";
 import type { Operation } from "effection";
-import { ensureDir, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
+import { ensureDir, readdir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,6 +12,7 @@ import type { BunBuildInvoker } from "../lib/compile-bun.ts";
 import {
   FileRenames,
   FileWrites,
+  StagedCleanupReports,
   replaceDirectoryThroughStaging,
   replaceThroughStaging,
 } from "../lib/staged-write.ts";
@@ -63,6 +64,51 @@ describe("replaceThroughStaging", () => {
     expect(observed).toBe(fullSpace);
     expect(yield* readTextFile(file)).toBe("before");
     expect((yield* directoryOf(file)).filter((name) => name !== "package.json")).toHaveLength(1);
+  });
+
+  it("keeps the publication failure when cleanup reporting throws", function* () {
+    const file = yield* target("before");
+    const publication = new Error("controlled publication failure");
+    const reporting = new Error("controlled reporting failure");
+    let observed: unknown;
+    yield* StagedCleanupReports.with(
+      () => {
+        throw reporting;
+      },
+      () =>
+        FileWrites.with(
+          (staged) => mkdir(staged).then(() => Promise.reject(publication)),
+          function* () {
+            try {
+              yield* replaceThroughStaging(file, "after");
+            } catch (error) {
+              observed = error;
+            }
+          },
+        ),
+    );
+    expect(observed).toBe(publication);
+    expect(yield* readTextFile(file)).toBe("before");
+  });
+
+  it("propagates cleanup failure after publication succeeds", function* () {
+    const file = yield* target("before");
+    let observed: unknown;
+    try {
+      yield* FileRenames.with(
+        (from, to) => rename(from, to).then(() => mkdir(from)),
+        () => scoped(() => replaceThroughStaging(file, "after")),
+      );
+    } catch (error) {
+      observed = error;
+    }
+    const staged = (yield* directoryOf(file)).find((name) => name !== "package.json");
+    if (staged === undefined) {
+      throw new Error("expected a staging directory after cleanup failed");
+    }
+    yield* rm(new URL(staged, file), { recursive: true });
+    expect(observed).toBeInstanceOf(Error);
+    expect(yield* readTextFile(file)).toBe("after");
   });
 
   it("replaces the file and leaves no staging behind", function* () {

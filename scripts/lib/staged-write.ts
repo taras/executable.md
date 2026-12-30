@@ -42,6 +42,11 @@ export const FileRenames: Context<RenameFile> = createContext<RenameFile>(
   (from, to) => rename(from, to),
 );
 
+export const StagedCleanupReports: Context<(message: string) => void> = createContext(
+  "staged-write.cleanup-reports",
+  (message) => console.error(message),
+);
+
 /** Settles when `promise` does, whether it resolves or rejects. */
 function settled(promise: Promise<unknown>): Operation<void> {
   return until(promise.then(ignore, ignore));
@@ -63,6 +68,7 @@ function stagedPath(path: URL): URL {
 export function* replaceThroughStaging(path: URL, contents: string): Operation<void> {
   const write = yield* FileWrites.expect();
   const replace = yield* FileRenames.expect();
+  const reportCleanup = yield* StagedCleanupReports.expect();
   const staged = stagedPath(path);
 
   let pending: Promise<unknown> = Promise.resolve();
@@ -75,7 +81,11 @@ export function* replaceThroughStaging(path: URL, contents: string): Operation<v
       if (!failed) {
         throw error;
       }
-      console.error(`staged publication cleanup failed at ${fileURLToPath(staged)}`);
+      try {
+        reportCleanup(`staged publication cleanup failed at ${fileURLToPath(staged)}`);
+      } catch {
+        // Reporting is secondary to the publication failure already in flight.
+      }
     }
   });
 
