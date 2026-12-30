@@ -421,8 +421,8 @@ function* relayedPty(
     }),
   );
   return {
-    // deno-lint-ignore require-yield
     *finalOutput(): Operation<string> {
+      yield* owned.closing;
       return owned.written().split("\x1b[?1049l").at(-1) ?? "";
     },
     // deno-lint-ignore require-yield
