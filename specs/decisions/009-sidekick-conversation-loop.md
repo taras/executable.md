@@ -56,8 +56,11 @@ The [REPL specification](../repl-spec.md#the-conversation-loop) owns the rules.
 - Stop and an uncaught failure end the running document. Resources it held before
   the outer loop are released and acquired again with the next message.
 - Continuing a run replays every earlier exchange, so it takes longer as the
-  conversation grows. Sidekick's history also holds each input twice, once for the
-  conversation and once for the document.
+  conversation grows. The history grows faster too. Beside what the conversation
+  saves, the packaged document's journal holds each message twice, as what
+  `<Sidekick.NextMessage>` returned and as what `<Prompt>` sent. It holds each
+  result `<Sidekick.Evaluate>` returned twice in the same way, and each response
+  once.
 - A document can stop using a result, prompt again after `null` or never ask for
   another message. The REPL still limits refused programs, records deliveries and
   holds uncertain ones, whatever the document does.

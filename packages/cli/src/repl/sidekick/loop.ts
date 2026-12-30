@@ -7,7 +7,12 @@
  * active conversation as the default of the ordinary `<Prompt>`.
  */
 
-import { inlineSource, parseJson } from "@executablemd/core";
+import {
+  createSecretScanner,
+  inlineSource,
+  parseJson,
+  SecretDetectedError,
+} from "@executablemd/core";
 import type { Json, JsonObject } from "@executablemd/core";
 import { Execution } from "@executablemd/core/api";
 import type { GeneratedSelection } from "@executablemd/core/api";
@@ -24,7 +29,7 @@ import {
 import type { DurableEvent, DurableStream } from "@executablemd/durable-streams";
 import { API, useHostFiles } from "@executablemd/runtime";
 import type { HostFilesAccess } from "@executablemd/runtime";
-import { Err, race, resource, scoped, sleep } from "effection";
+import { Err, Ok, race, resource, scoped, sleep } from "effection";
 import type { Operation, Result, Stream } from "effection";
 
 import { useGeneratedFallback } from "../../evaluation-profile.ts";
@@ -103,8 +108,34 @@ const EVALUATE_RETURNS: JsonObject = {
   ],
 };
 
+const STEP = "sidekick_loop";
+const NEXT_STEP = "next-message";
+
 function* retained(name: string, live: () => Operation<Json>): Operation<Json> {
-  return parseJson(yield createDurableOperation<Json>({ type: "sidekick_loop", name }, live));
+  return parseJson(yield createDurableOperation<Json>({ type: STEP, name }, live));
+}
+
+/**
+ * Whether the document's journal would refuse this message as a credential.
+ *
+ * Asked before the document has it. The journal's own refusal comes after, and
+ * ends the document with everything it holds. The scan reads the event the
+ * journal would, because escaping can change what a rule matches.
+ */
+export function* screenMessage(text: string): Operation<Result<void>> {
+  try {
+    const findings = yield* createSecretScanner().scan(
+      serializeDurableEvent({
+        type: "yield",
+        coroutineId: "root",
+        description: { type: STEP, name: NEXT_STEP },
+        result: { status: "ok", value: text },
+      }),
+    );
+    return findings.length === 0 ? Ok() : Err(new SecretDetectedError(findings));
+  } catch (error) {
+    return Err(error instanceof Error ? error : new Error(String(error)));
+  }
 }
 
 function components(host: SidekickLoopHost, events: () => number): readonly IdentityComponent[] {
@@ -119,7 +150,7 @@ function components(host: SidekickLoopHost, events: () => number): readonly Iden
       factory: (claim) =>
         function* NextMessage(_props, invocation) {
           yield* claim(invocation);
-          const text = yield* retained("next-message", () => host.nextMessage(events()));
+          const text = yield* retained(NEXT_STEP, () => host.nextMessage(events()));
           if (typeof text !== "string") {
             throw new StaleInputError("Sidekick's saved loop holds a message that is not text.");
           }

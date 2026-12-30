@@ -4,7 +4,8 @@
  */
 
 import { join } from "node:path";
-import { readTextFile } from "@effectionx/fs";
+import { when } from "@effectionx/converge";
+import { exists, readTextFile } from "@effectionx/fs";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "expect";
 import { Ok, scoped, spawn } from "effection";
@@ -421,6 +422,86 @@ ${yield* readPackagedDocument(SIDEKICK_LOOP_DOCUMENT)}`;
     expect(held.session.model.entries).toHaveLength(1);
   });
 
+  for (const [name, repeated, other] of [
+    ["the active response", "code", "draft"],
+    ["another session's response", "draft", "code"],
+  ] as const) {
+    it(`does not run ${name} again on the strength of another waiting reply`, function* () {
+      const filled: string[] = [];
+      const loop = `<Loop>
+  <Sidekick.NextMessage as="input" />
+
+  <Session name="Drafts">
+    <Prompt as="draft">Draft: {input}</Prompt>
+  </Session>
+  <Prompt as="code">{input}</Prompt>
+  <Sidekick.Evaluate code={${repeated}} as="first" />
+  <Sidekick.Evaluate code={${repeated}} as="second" />
+  <Sidekick.Evaluate code={${other}} as="third" />
+</Loop>
+`;
+      const held = yield* useHarness(undefined, {
+        loop,
+        // deno-lint-ignore require-yield
+        *fill(source) {
+          filled.push(source);
+          return Ok(undefined);
+        },
+      });
+      held.fake.script({ reply: "<REPL.EntryInput>draft</REPL.EntryInput>\n" });
+      held.fake.script({ reply: "<REPL.EntryInput>code</REPL.EntryInput>\n" });
+      const answered = yield* held.owner.message("run it");
+      expect(filled).toEqual([repeated]);
+      expect(answered).toMatchObject({
+        ok: false,
+        error: { message: expect.stringContaining("runs each response once") },
+      });
+      expect(yield* kept(held, "response")).toHaveLength(1);
+    });
+  }
+
+  it("keeps the document and what it holds when a message is refused", function* () {
+    const directory = yield* useTemporary("xmd-loop-held-");
+    const started = join(directory, "started");
+    const stopped = join(directory, "stopped");
+    const loop = `\`\`\`bash daemon exec
+trap 'printf x >> ${stopped}; exit 0' TERM INT
+printf x >> ${started}
+while :; do sleep 0.05; done
+\`\`\`
+
+${yield* readPackagedDocument(SIDEKICK_LOOP_DOCUMENT)}`;
+    const secret = ["ghp_", "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5"].join("");
+    yield* scoped(function* () {
+      const held = yield* useHarness(undefined, { loop });
+      held.fake.script({ reply: DONE });
+      valueOf(yield* held.owner.message("one"));
+      yield* when(function* () {
+        expect(yield* readTextFile(started)).toBe("x");
+      });
+      const before = (yield* records(held.execution)).filter(isLoopRecord);
+
+      const refused = yield* held.owner.message(`use ${secret}`);
+      expect(refused).toMatchObject({
+        ok: false,
+        error: { message: expect.stringContaining("secret detection rejected") },
+      });
+      expect(yield* exists(stopped)).toBe(false);
+      expect((yield* records(held.execution)).filter(isLoopRecord)).toEqual(before);
+
+      held.fake.script({ reply: DONE });
+      expect(valueOf(yield* held.owner.message("two")).output).toBe("Done.");
+      expect(held.fake.prompts.map(said)).toEqual(["one", "two"]);
+      expect(yield* readTextFile(started)).toBe("x");
+      expect(yield* exists(stopped)).toBe(false);
+      expect(yield* kept(held, "loop-run")).toHaveLength(1);
+      expect(yield* kept(held, "loop-waiting")).toHaveLength(3);
+    });
+    yield* when(function* () {
+      expect(yield* exists(stopped)).toBe(true);
+    });
+  });
+
   it("neither saves nor sends a message that holds a credential", function* () {
     let acknowledged = 0;
     const held = yield* useHarness(undefined, {
@@ -438,6 +519,7 @@ ${yield* readPackagedDocument(SIDEKICK_LOOP_DOCUMENT)}`;
     expect(acknowledged).toBe(0);
     expect(held.fake.prompts).toHaveLength(0);
     expect(JSON.stringify(yield* records(held.execution))).not.toContain(secret);
+    expect((yield* records(held.execution)).filter(isLoopRecord)).toEqual([]);
 
     held.fake.script({ reply: DONE });
     expect(valueOf(yield* held.owner.message("plain")).output).toBe("Done.");
