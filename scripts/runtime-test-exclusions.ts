@@ -161,12 +161,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
       "the subject is the Deno executable observer, which reads the real process environment through Deno.env, resolves and canonicalizes against the host filesystem, and asks the exact observed path for its version through Deno.Command; the provider-neutral half — what a binding contains, how two bindings compare and what a mismatch refuses — runs on every runtime through packages/acp/tests/native-launch.test.ts",
     issue: "https://github.com/taras/executable.md/issues/561",
   },
-  {
-    path: "packages/cli/tests/compiled-upgrade.test.ts",
-    reason:
-      "the subject is the compiled host's installation lock: a non-blocking exclusive advisory lock taken through the Deno runtime's own `openSync`/`tryLockSync`, raced against a real Deno child that holds it and is then killed so the kernel releases it. No other runtime exposes that primitive, so the acquisition refuses there and every case that depends on owning the installation would be asserting about a lock nothing took. The portable half — the whole of the policy the document owns — is packages/cli/tests/upgrade-command-document.test.ts, which runs under all three",
-    issue: "https://github.com/taras/executable.md/issues/681",
-  },
 ];
 
 /**
@@ -447,5 +441,11 @@ exclusions.node.push(
     reason:
       "the ownership coordinator races live host processes against production advisory locks, which the Node host cannot provide",
     issue: "https://github.com/taras/executable.md/issues/517",
+  },
+  {
+    path: "packages/cli/tests/compiled-upgrade.test.ts",
+    reason:
+      "the compiled upgrade policy takes a production advisory lock and races a separate holder; the Node test host has no descriptor lock opener",
+    issue: "https://github.com/taras/executable.md/issues/681",
   },
 );
