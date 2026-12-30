@@ -2113,6 +2113,8 @@ export interface ReplWorkspace {
   readonly queued: readonly ReplQueuedMessage[];
   /** The live queue hold, without an execution handle. */
   readonly queueHeld?: NonNullable<SidekickQueueSnapshot["held"]>;
+  /** Whether Sidekick has an exchange, or the preparation of one, to stop or to join. */
+  readonly working?: true;
   readonly work: readonly ReplAssociatedWork[];
   readonly feedback?: readonly ReplRecordedFeedback[];
   /** The saved response that started each Round, readable before its result is delivered. */
@@ -2164,6 +2166,7 @@ export function workspaceOf(
   queue?: {
     readonly pending: readonly ReplQueuedMessage[];
     readonly held: ReplWorkspace["queueHeld"];
+    readonly working?: boolean;
   },
   loop?: ReplWorkspace["loop"],
 ): ReplWorkspace {
@@ -2173,6 +2176,7 @@ export function workspaceOf(
     ...(loop === undefined ? {} : { loop }),
     queued: Object.freeze((queue?.pending ?? []).map((one) => Object.freeze({ ...one }))),
     ...(queue?.held === undefined ? {} : { queueHeld: queue.held }),
+    ...(queue?.working === true ? { working: true as const } : {}),
     work,
     feedback,
     started: startedReceipts(model, sidekick, work, feedback),
@@ -20431,19 +20435,20 @@ function workspaceControls(
   if (answerAmong) {
     items.push(...answer);
   }
+  const working = reading.busy || workspace.working === true;
   items.push(
     row(
       "sidekick:send",
-      reading.busy ? "Enqueue" : "Send",
+      working ? "Enqueue" : "Send",
       { select: "send-message" },
       styleOf(state.message.length === 0 ? "inactive" : "button-title"),
       { button: true },
     ),
   );
-  if (reading.busy && presentedConfiguring(view) === undefined) {
+  if (working && presentedConfiguring(view) === undefined) {
     items.push(sidekickStop());
   }
-  if (workspace.queueHeld !== undefined) {
+  if (workspace.queueHeld !== undefined && !working) {
     items.push(
       row(
         "sidekick:start",

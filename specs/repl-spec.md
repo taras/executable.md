@@ -1002,6 +1002,13 @@ message and after reopening. When a program starts, the waiting messages go on
 in order. The editor and the watch keep working, and **Change** and **Ask** pass the
 messages that wait, so Sidekick can help repair the loop.
 
+[**Start Sidekick**](#stop-and-start-sidekick) releases a stopped Sidekick's queue and
+does not start a stopped loop. The message it takes goes on when the loop starts. While
+feedback receipt is unknown, that message ends the interrupted exchange, so **Change**
+and **Ask** wait behind it. When the loop stops after that message's recovery decision
+was saved, the message returns with it: the loop's next start uses the same decision
+once, and asks for no second Start.
+
 The history keeps each stop with its reason. Reopening with the same source shows the
 stopped loop and runs nothing. Reopening with another source starts that one with the
 next message.
@@ -2631,7 +2638,7 @@ This is it at 72×20:
 
 The settings button and the loop button are at the left of the row of controls. At its right
 are **Enqueue** and **Stop Sidekick** while Sidekick works, and **Send** when it
-is idle. After a Stop, **Start Sidekick** stands there until it is pressed. The
+is idle. Once a Stop has joined, **Start Sidekick** stands there until it is pressed. The
 full labels tell **Stop Sidekick** and **Start Sidekick** from the Round's own
 **Stop**.
 [Waiting messages](#waiting-messages) are directly under the line, and one blank row
@@ -3274,7 +3281,8 @@ shared checklist in the reading area, with Message and its actions below.
 Bindings is available at the two three-column sizes.
 
 A stopped or held Sidekick offers a filled **Start Sidekick** beside
-the other fixed actions, with or without waiting messages.
+the other fixed actions, with or without waiting messages. While an exchange
+runs, is prepared or is still coming down, **Stop Sidekick** stands there instead.
 
 The three-column workspace and the 72×20 views use filled buttons for
 **Back to current chat**, **Start Sidekick**, and **Close**. **Close** sits at
@@ -5563,8 +5571,10 @@ After the exchange and cleanup join, an explicit Send from Message can bind a
 distinct new instruction to the original conversation. The owner reconciles the
 entire unresolved Submit set, checks the remaining request and control frontier
 and establishes exact ownership before binding the decision. This exchange uses
-the existing dispatch slot. Earlier waiting messages stay held and ordered for
-explicit queue action. The prompt carries the new instruction and recovery
+the existing dispatch slot. With earlier messages waiting, or while Sidekick is
+[stopped](#stop-and-start-sidekick), Send never passes them: the instruction
+takes its place in the queue, or is refused with its text kept while a failure
+holds the queue. The prompt carries the new instruction and recovery
 context. The interrupted payload, prompts, controls and entries are not replayed.
 Unknown old receipt remains visible and running entries retain their lifetime.
 
@@ -5573,8 +5583,8 @@ after cancellation and cleanup join. It binds the exact retained prefix,
 unresolved requests and unfinished controls. It proves the local join only.
 Cold continuation still requires exact retained clean ownership. A later
 request, another active conversation, a new unfinished control or a used
-decision ends the Stop's eligibility. ACP, Retry, TODO and Resume do not supply
-a fresh recovery instruction.
+decision ends the Stop's eligibility. While feedback receipt is unknown, ACP,
+Retry and TODO messages are refused at admission.
 
 When ownership or exact native session load refuses, the fixed status gives the reason and offers
 **Start new chat**. In a local REPL this prepares and selects a different
@@ -5964,11 +5974,21 @@ instruction to address unresolved feedback.
 
 **Stop Sidekick** ends the Sidekick's execution and joins it; admitted Rounds
 keep running on their own terms. Sidekick then stays stopped, with or without
-waiting messages, until **Start Sidekick**. While it is stopped, a message from
-Message, the editor or an attachment joins the queue in arrival order and
-starts nothing, and no TODO wake is delivered. Removing every waiting message
-leaves it stopped. After a reopen, a retained Stop of automatic feedback still
-holds the first queued local message for Start.
+waiting messages, until **Start Sidekick**. While it is stopped, an admitted
+message joins the queue in arrival order and starts nothing, and no TODO wake is
+delivered. Removing every waiting message leaves it stopped, and so does a
+**Start new chat** that fails. **Start Sidekick** appears once the stopped
+exchange has joined. A Start that arrives earlier takes effect after the join,
+and only the latest Stop or Start counts.
+
+Stop also covers a message still being prepared for sending. That message is not
+sent and stays at the head of the queue, and a preparation that finishes late
+sends nothing.
+
+A reopened Sidekick with a saved waiting queue is stopped. So is one whose chat
+retains a Stop of automatic feedback, even with nothing waiting. Message and the
+editor's **Ask** then add to the queue. Without a retained Stop, removing the
+last saved message releases the reopened queue.
 
 **Start Sidekick** starts fresh execution in the same chat. It takes the next
 waiting message once, in FIFO order, or waits for the next message when none
@@ -5977,21 +5997,29 @@ and effects are not replayed: the next prompt carries at most the account of
 what the stopped response did. A Round outcome that arrives after the Stop
 neither resumes the interrupted exchange nor becomes feedback for the new one.
 
-Feedback whose receipt is unknown does not block the next local message. When
-Start Sidekick takes a message from Message, the editor or a saved queue past
-such feedback, or Message sends one while Sidekick is not stopped, that message
-ends the interrupted exchange through a `continue-original` recovery decision
-before it is sent. The decision binds the message and retires the unresolved
-requests and controls. Its basis is the exchange this process joined, or
-verified retained clean ownership after a reopen. When neither is established,
-the head stays queued and the hold gives the reason; involuntary recovery and
-**Start new chat** keep their own conditions. The prompt carries the new message
-and says that earlier feedback acceptance remains unknown. The chat keeps
-“Feedback receipt unknown.” as the record of that uncertainty and never reports
-the acknowledgement as missing. An attachment, automatic or Retry message
-cannot end such an exchange: it is refused at admission, or stays held with
-the reason while it waits, until a local message has. A pending saved recovery
-decision keeps its own confirmation.
+Feedback whose receipt is unknown does not block the message Start takes. That
+message ends the interrupted exchange through a `continue-original` recovery
+decision before it is sent, whether it came from Message, the editor, a saved
+queue, **Retry** or an attachment. After a Start with nothing waiting, the next
+message from Message or the editor does the same. So does a message sent from
+Message while Sidekick is neither stopped nor holding earlier messages. No
+second confirmation is asked for.
+
+The decision binds the message and retires the unresolved requests and controls.
+The person's Start or Send authorizes it, so its origin is the local interface.
+The message keeps the origin it was admitted with: an attachment's message is
+recorded as that attachment's, and its client can still cancel it. When it is
+cancelled during preparation, Start takes the next message.
+
+The decision's basis is the exchange this process joined, or verified retained
+clean ownership after a reopen. When neither is established, the head stays
+queued and the hold gives the reason; involuntary recovery and **Start new
+chat** keep their own conditions. The prompt carries the new message and says
+that earlier feedback acceptance remains unknown. The chat keeps “Feedback
+receipt unknown.” as the record of that uncertainty and never reports the
+acknowledgement as missing. New attachment, automatic and **Retry** messages are
+refused while the receipt is unknown. A pending saved recovery decision keeps
+its own confirmation.
 
 Waiting work has no ordinary saved message record. When it starts, ordinary saved
 acknowledgement releases only matching Draft takeover before response controls
@@ -5999,7 +6027,7 @@ run. The entire exchange and its cleanup finish before the next starts. Human
 Sidekick Stop holds remaining work until Start Sidekick.
 Attachment cancellation ends only its exact exchange and does not stop
 Sidekick. If acceptance remains unknown, the independent eligibility recheck
-holds a waiting head that cannot end the exchange, as described above. Ordinary failure holds without
+holds the waiting head until Start. Ordinary failure holds without
 automatic retry. Fatal failures retain their authority. Pending work must be
 removed before ordinary agent replacement.
 

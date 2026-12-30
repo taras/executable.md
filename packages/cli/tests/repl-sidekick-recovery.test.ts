@@ -2,6 +2,7 @@ import { SIDEKICK_TABS } from "./support/screen-journeys.ts";
 import type { PromptRecord } from "@executablemd/agent/host";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { PLACEMENT } from "../src/repl/entry-placement.ts";
+import { readPackagedDocument, SIDEKICK_LOOP_DOCUMENT } from "../src/packaged-document.ts";
 import { isLoopRecord } from "../src/repl/sidekick/loop-record.ts";
 import { useSidekickOwner } from "../src/repl/sidekick/owner.ts";
 import { rootReads } from "../src/repl/sidekick/requests.ts";
@@ -165,6 +166,9 @@ import {
   SIDEKICK,
   sidekickIdle,
   sidekickStopShown,
+  STOP,
+  TRAY_CONTROLS,
+  trayFound,
   typed,
 } from "./support/screen-journeys.ts";
 import { encodeLocation } from "../src/repl/route.ts";
@@ -4332,9 +4336,11 @@ function reconciling(
 function* counted(
   feedback: ScriptedTurn = { deltas: ["<Output>Thinking", " further.</Output>"], holdAfter: 1 },
   afterEffect?: (held: Harness) => void,
+  loopPath?: string,
 ): Operation<{ held: Harness; chat: PairedChatStorage; effects(): number }> {
   let effects = 0;
   const held = yield* useHarness(undefined, {
+    ...(loopPath === undefined ? {} : { loopPath }),
     entryInstallation: {
       components: [
         {
@@ -4464,7 +4470,7 @@ function* bytes(held: Harness): Operation<string> {
 
 describe("1151 — cold ordinary Send after a retained human Stop", () => {
   for (const mode of ["clean", "active", "forced", "missing"] as const) {
-    it(`A2: a cold eligible Send ${mode === "clean" ? "binds clean retained ownership" : `refuses ${mode} ownership`}`, function* () {
+    it(`A2: a cold Send waits for Start, which ${mode === "clean" ? "binds clean retained ownership" : `refuses ${mode} ownership`}`, function* () {
       const { held, effects } = yield* stoppedFeedback();
       const key = held.fake.turns[0]?.handle.sessionKey;
       const before = yield* bytes(held);
@@ -4473,7 +4479,7 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
       const cold = yield* coldOwner(held, administered(mode));
       expect(yield* bytes(held)).toBe(before);
       expect(held.fake.prompts).toHaveLength(prompts);
-      expect(cold.dispatch.queue.held).toBeUndefined();
+      expect(cold.dispatch.queue.held?.kind).toBe("stopped");
       expect(cold.owner.recoveryPending).toBe(true);
       held.fake.script({ reply: "<Output>The next step.</Output>" });
       const next = yield* SidekickRecoveryCurrent.with(
@@ -4485,10 +4491,13 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
             draft: 0,
           }),
       );
+      if (!next.ok) {
+        throw next.error;
+      }
+      expect(next.value.snapshot.state).toBe("queued");
+      expect(held.fake.prompts).toHaveLength(prompts);
+      expect((yield* cold.dispatch.start()).ok).toBe(true);
       if (mode === "clean") {
-        if (!next.ok) {
-          throw next.error;
-        }
         const sent = yield* next.value.completion;
         if (!sent.ok) {
           throw sent.error;
@@ -4506,10 +4515,12 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
           ["continue-original", "retained-clean-ownership"],
         ]);
       } else {
-        expect(next.ok).toBe(false);
+        yield* awaitedFact("the refused ownership", function* () {
+          return cold.dispatch.queue.held?.kind === "failure";
+        });
         expect(held.fake.prompts).toHaveLength(prompts);
         expect(yield* bytes(held)).toBe(before);
-        expect(cold.dispatch.queue.pending).toHaveLength(0);
+        expect(cold.dispatch.queue.pending.map((one) => one.exchange)).toEqual([next.value]);
       }
       expect(held.session.model.entries).toHaveLength(1);
       expect(effects()).toBe(1);
@@ -4574,7 +4585,7 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
     const before = yield* bytes(held);
 
     const other = yield* coldOwner(held, administered("clean"));
-    expect(other.dispatch.queue.held).toBeUndefined();
+    expect(other.dispatch.queue.held?.kind).toBe("stopped");
     expect(other.owner.recoveryPending).toBe(true);
     expect(held.fake.prompts).toHaveLength(2);
     const different = yield* other.dispatch.send("A different instruction.");
@@ -4829,7 +4840,7 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
       changed() {},
       reconcile: reconciling(chat, held.execution.stream, held.session),
     });
-    expect(dispatch.queue.held).toBeUndefined();
+    expect(dispatch.queue.held?.kind).toBe("stopped");
     const text = "A different next instruction.";
     held.fake.script({ reply: "<Output>The different step.</Output>" });
     const next = yield* dispatch.send(text);
@@ -4854,6 +4865,70 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
     const messages = after.filter((one) => one.kind === "message");
     expect(messages.map((one) => one.text)).toEqual(["Run the counted effect.", text]);
     expect(messages[1]?.id).toBe(decisions[0]?.message);
+  });
+
+  it("A3: a message Start took past an unknown receipt keeps its one decision when the loop stops before it is sent", function* () {
+    const directory = yield* useTemporary("xmd-start-loop-");
+    const [loopPath, ready] = [join(directory, "loop.md"), join(directory, "ready")];
+    const packaged = yield* readPackagedDocument(SIDEKICK_LOOP_DOCUMENT);
+    yield* until(writeFile(loopPath, packaged));
+    const { held, chat, effects } = yield* counted(undefined, undefined, loopPath);
+    const { dispatch, first } = yield* liveFeedback(held, chat);
+    yield* first.cancel("human");
+    yield* until(
+      writeFile(loopPath, `\`\`\`bash exec\ntest -e ${ready} || exit 3\n\`\`\`\n\n${packaged}`),
+    );
+    const text = "Propose the next step from the counted result.";
+    const next = yield* dispatch.send(text);
+    if (!next.ok) {
+      throw next.error;
+    }
+    expect((yield* dispatch.start()).ok).toBe(true);
+    yield* awaitedFact("the stopped loop to return the message", function* () {
+      return held.owner.loopStopped !== undefined && !dispatch.queue.working;
+    });
+    expect(next.value.snapshot).toMatchObject({ state: "queued", message: undefined });
+    expect(dispatch.queue.held).toBe(undefined);
+    expect(held.fake.prompts).toHaveLength(2);
+
+    const asked = yield* dispatch.send("Why did the loop stop?", undefined, {
+      display: "Why?",
+      answerOnly: true,
+    });
+    if (!asked.ok) {
+      throw asked.error;
+    }
+    expect(dispatch.queue.held).toBe(undefined);
+    expect(dispatch.queue.pending.map((one) => one.text)).toEqual([text, "Why?"]);
+
+    held.fake.script({ reply: "<Output>The next step.</Output>" });
+    held.fake.script({ reply: "<Output>It had no database.</Output>" });
+    yield* until(writeFile(ready, ""));
+    yield* held.owner.retryLoop();
+    yield* awaitedFact("the returned message to be sent", function* () {
+      return held.fake.prompts.length > 2;
+    });
+    const sent = yield* next.value.completion;
+    if (!sent.ok) {
+      throw sent.error;
+    }
+    yield* asked.value.completion;
+    expect(held.fake.prompts).toHaveLength(4);
+    expect(held.fake.prompts[2]).toContain(text);
+    expect(held.fake.prompts[2]).toContain("acceptance remains unknown");
+    expect(held.fake.prompts[3]).toContain("Why did the loop stop?");
+    const after = yield* chat.writer.readAll();
+    const decisions = after.filter((one) => one.kind === "recovery-decision");
+    expect(decisions).toHaveLength(1);
+    const messages = after.filter((one) => one.kind === "message");
+    expect(messages.map((one) => one.text)).toEqual([
+      "Run the counted effect.",
+      text,
+      "Why did the loop stop?",
+    ]);
+    expect(messages[1]?.id).toBe(decisions[0]?.message);
+    expect(after.filter((one) => one.kind === "feedback")).toHaveLength(1);
+    expect(effects()).toBe(1);
   });
 });
 
@@ -5150,13 +5225,18 @@ function newestReason(reading: ScreenReading, count: number): readonly string[] 
   return reading.rows.slice(at + 1, at + 1 + count).map((row) => row.slice(column).trimEnd());
 }
 
+const START = "Start Sidekick";
+function waits(reading: ScreenReading, text: string): boolean {
+  return reading.rows.some((row) => row.includes(text) && /\sX\s*$/.test(row));
+}
+
 describe("resume retention and mounted retained recovery corrections", () => {
   beforeEach(journalBeforeEach(OWNER));
   const savedText = "Continue the exact saved instruction.";
   const oldText = "Original chat remains readable.";
   const entryText = "An established entry remains readable.";
 
-  function* retained() {
+  function* retained(stopped?: { readonly waiting: readonly string[] }) {
     const host = yield* useMountedHost();
     let execution = "";
     yield* scoped(function* () {
@@ -5168,12 +5248,28 @@ describe("resume retention and mounted retained recovery corrections", () => {
       yield* page.key("Enter");
       yield* entrySettles(page, 1, "ok");
       host.fake.script({ reply: "<REPL.Bindings />" });
-      host.fake.script({ reply: "", failure: "Internal error" });
-      yield* sendMessage(page, oldText);
-      yield* inlineFailure(page);
+      if (stopped === undefined) {
+        host.fake.script({ reply: "", failure: "Internal error" });
+        yield* sendMessage(page, oldText);
+        yield* inlineFailure(page);
+      } else {
+        host.fake.script({ deltas: ["<Output>Thinking", " further.</Output>"], holdAfter: 1 });
+        yield* sendMessage(page, oldText);
+        yield* host.fake.streamingTurns(1);
+        yield* page.press(STOP, TRAY_CONTROLS);
+        yield* page.until("the joined Stop", (one) => trayFound(one, START) === 1);
+        for (const text of stopped.waiting) {
+          yield* sendMessage(page, text);
+          yield* page.until("a waiting message", (one) => waits(one, text));
+        }
+      }
       yield* page.until("the interrupted feedback", (one) => one.shows("Feedback receipt unknown"));
       execution = yield* mountedExecution(page.repl);
-      page.repl.terminal.end();
+      if (stopped === undefined) {
+        page.repl.terminal.end();
+      } else {
+        yield* page.leave();
+      }
       yield* awaited("the original REPL joining", () => page.repl.outcome() !== undefined);
     });
     const pair = yield* host.repository.open(execution);
@@ -5232,6 +5328,65 @@ describe("resume retention and mounted retained recovery corrections", () => {
       target: replace ? "saved-replacement" : held.conversation,
     });
   }
+
+  for (const waiting of [[], ["Saved before Exit."]]) {
+    it(`keeps a retained Stop for the reopened composer with ${waiting.length} saved messages`, function* () {
+      const held = yield* retained({ waiting });
+      const page = yield* useReplPage({
+        host: { ...held.host, profile: held.profile },
+        location: held.location,
+      });
+      yield* page.until(
+        "the reopened Sidekick still stopped",
+        (one) => trayFound(one, START) === 1 && waiting.every((text) => waits(one, text)),
+      );
+      const fresh = "Sent from the reopened composer.";
+      yield* sendMessage(page, fresh);
+      yield* page.until(
+        "the composer's message waiting its turn",
+        (one) => waits(one, fresh) && !composerHolds(one, fresh) && trayFound(one, START) === 1,
+      );
+      expect(held.host.fake.prompts).toHaveLength(2);
+
+      const order = [...waiting, fresh];
+      for (const [index] of order.entries()) {
+        held.host.fake.script({ reply: `<Output>Answer ${index + 1}.</Output>` });
+      }
+      yield* page.press(START, TRAY_CONTROLS);
+      yield* page.until(
+        "every waiting message answered",
+        (one) => one.shows(`Answer ${order.length}.`) && sidekickIdle(one),
+      );
+      expect(trayFound(page.screen(), START)).toBe(0);
+      const sent = held.host.fake.prompts.slice(2);
+      expect(sent).toHaveLength(order.length);
+      for (const [index, text] of order.entries()) {
+        expect(sent[index]).toContain(text);
+        expect(sent[index]).not.toContain(held.host.fake.prompts[1]);
+      }
+      const messages = (yield* readSidekickRecords(held.chat.location.sidekick)).flatMap((one) =>
+        one.kind === "message" ? [one.text] : [],
+      );
+      expect(messages).toEqual([oldText, ...order]);
+    });
+  }
+
+  it("keeps an empty stopped Sidekick startable after Start new chat fails", function* () {
+    const held = yield* retained({ waiting: [] });
+    const page = yield* useReplPage({ host: held.host, location: held.location });
+    yield* page.until(
+      "the stopped chat with its fallback",
+      (one) => trayFound(one, START) === 1 && one.shows("Start new chat"),
+    );
+    held.host.fake.unavailable(AGENT, new Error("The agent cannot start."));
+    yield* page.press("Start new chat");
+    yield* page.until("the failed transition", (one) => one.shows("The agent cannot start."));
+    yield* page.until("Start still offered", (one) => trayFound(one, START) === 1);
+    expect(project(yield* readSidekickRecords(held.chat.location.sidekick)).active).toBe(
+      held.conversation,
+    );
+    expect(held.host.fake.prompts).toHaveLength(2);
+  });
 
   it("reads an unused instruction and loads it only into empty Message", function* () {
     const held = yield* retained();
