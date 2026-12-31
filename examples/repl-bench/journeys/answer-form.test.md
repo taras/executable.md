@@ -5,6 +5,7 @@
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
       <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="Decision" help="When the van leaves." required><Form.Item label="go" value="go" /><Form.Item label="wait" value="wait" /></Form.Select1><Form.Select1 name="gate" label="gate"><Form.Item label="east" value="east" /><Form.Item label="west" value="west" /></Form.Select1><Form.Input name="note" label="Note" required />Load the van?</Elicit>\n\n```js eval\nconst given = Object.keys(answer).sort().join(" and ");\nconst decision = answer.decision;\n```\n\n{given}: {decision}'} />
+      <Terminal.WaitForText text="{given}: {decision}" />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
@@ -110,6 +111,7 @@
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
       <Terminal.Type text={'<Elicit as="answer"><Form.Secret name="code" label="code" required /><Form.Select1 name="gate" label="gate"><Form.Item label="east" value="east" /><Form.Item label="west" value="west" /></Form.Select1>Open the depot?</Elicit>\n\n```js eval\nconst given = Object.keys(answer).sort().join(" and ");\n```\n\nGiven: {given}.'} />
+      <Terminal.WaitForText text="Given: {given}." />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
