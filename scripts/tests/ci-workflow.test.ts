@@ -191,6 +191,9 @@ const STANDALONE_BUN_SUITES = [
   "scripts/tests/bun-sidekick-sessions.test.ts",
 ];
 
+const HOSTED_RUNTIME_CONDITION =
+  "github.run_attempt != '1' || fromJSON(needs.runtime-plan.outputs.plan).local_jobs != 'all'";
+
 /** The three sharded runtime jobs, by job ID. */
 const RUNTIME_JOBS: Record<string, Runtime> = {
   "test-deno": "deno",
@@ -290,6 +293,7 @@ function runGreen(
   commandText: string,
   values: Record<string, string>,
   occasion: Occasion,
+  privateRun?: { attempt: string; selection: string; proof: string },
 ): Operation<ProcessResult> {
   return scoped(function* () {
     // A rejected aggregate prints `::error::`, which a CI runner reading this
@@ -300,8 +304,21 @@ function runGreen(
       env: {
         PATH: "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
         ...EVENTS[occasion],
+        GITHUB_RUN_ID: "42",
+        GITHUB_RUN_ATTEMPT: privateRun?.attempt ?? "1",
         RESULTS: JSON.stringify(
-          Object.fromEntries(Object.entries(values).map(([key, result]) => [key, { result }])),
+          Object.fromEntries(
+            Object.entries(values).map(([key, result]) => {
+              if (privateRun && key === "runtime-plan") {
+                const plan = JSON.stringify({ local_jobs: privateRun.selection });
+                return [key, { result, outputs: { plan } }];
+              }
+              if (privateRun && key === "runtime-results") {
+                return [key, { result, outputs: { verified: privateRun.proof } }];
+              }
+              return [key, { result }];
+            }),
+          ),
         ),
       },
     }).join();
@@ -648,7 +665,8 @@ describe("the sharded runtime jobs", () => {
 
     expect(matches).toEqual([{ id: "test-bun", if: "matrix.shard == 1" }]);
     expect(bun.strategy?.shards).toContain(1);
-    expect(bun.if).toBeUndefined();
+    expect(bun.if).toEqual(HOSTED_RUNTIME_CONDITION);
+    expect(green(parsed).needs).toContain("runtime-results");
     expect(green(parsed).needs).toContain("test-bun");
   });
 
@@ -2354,6 +2372,27 @@ describe("the CI workflow aggregate", () => {
    * indistinguishable from "this job passed". Two jobs are conditional now, so
    * the accepted result is per job and per event instead.
    */
+  it("requires current proof to replace all three hosted runtime matrices", function* () {
+    const parsed = yield* workflow();
+    const script = command(green(parsed));
+    const values = required(parsed, "pull-request");
+    for (const id of Object.keys(RUNTIME_JOBS)) values[id] = "skipped";
+    const valid = { attempt: "1", selection: "all", proof: "xmd-runtime/42/1" };
+    expectExit(yield* runGreen(script, values, "pull-request", valid), "zero", valid);
+    for (const invalid of [
+      { ...valid, proof: "" },
+      { ...valid, proof: "xmd-runtime/41/1" },
+      { ...valid, attempt: "2" },
+      { ...valid, selection: "node-1" },
+    ]) {
+      expectExit(yield* runGreen(script, values, "pull-request", invalid), "nonzero", invalid);
+    }
+    for (const job of ["runtime-plan", "runtime-results", "test-node", "test-bun", "test-deno"]) {
+      const failed = { ...values, [job]: "failure" };
+      expectExit(yield* runGreen(script, failed, "pull-request", valid), "nonzero", { job });
+    }
+  });
+
   it("rejects an unexpected skip from a job that always runs", function* () {
     const parsed = yield* workflow();
     const commandText = command(green(parsed));
@@ -2532,8 +2571,8 @@ describe("the correctness jobs composability no longer duplicates", () => {
       const found = jobs[id];
       expect({ id, present: found !== undefined }).toEqual({ id, present: true });
       expect(runs(found!)).toContain(invocation);
-      // Unconditional: a suite that can skip is a suite `green` cannot require.
-      expect({ id, condition: found!.if }).toEqual({ id, condition: undefined });
+      // Only the verified full private partition can replace all three matrices.
+      expect(found!.if).toEqual(HOSTED_RUNTIME_CONDITION);
     }
   });
 

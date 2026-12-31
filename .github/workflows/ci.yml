@@ -112,12 +112,14 @@ jobs:
           shards = {key: range(1, n + 1) for key, n in totals.items()}
           allowed = {f"{key}-{i}" for key, indices in shards.items() for i in indices}
           chosen = os.environ["SELECTION"].split(",")
-          if (os.environ["ENABLED"] != "true" or not 1 <= len(chosen) <= 4
+          if (os.environ["ENABLED"] != "true" or not 1 <= len(chosen) <= 12
                   or len(set(chosen)) != len(chosen) or not set(chosen) <= allowed):
               chosen = []
+          if os.environ["ENABLED"] == "true" and os.environ["SELECTION"] == "all":
+              chosen = sorted(allowed)
           # Keep the gate and all three matrices in one output. A missing
           # output must never silently detach an exclusion from its verifier.
-          plan = {"local_jobs": ",".join(sorted(chosen))}
+          plan = {"local_jobs": "all" if len(chosen) == 50 else ",".join(sorted(chosen))}
           for key, indices in shards.items():
               plan[key] = [{"shard": i} for i in indices if f"{key}-{i}" in chosen]
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
@@ -128,6 +130,8 @@ jobs:
   # them in every consumer and change the matrix identity on a mixed retry.
   runtime-results:
     needs: [runtime-plan]
+    outputs:
+      verified: ${{ steps.private.outputs.verified }}
     strategy:
       matrix:
         private_ci: &private_ci >-
@@ -165,8 +169,9 @@ jobs:
           echo "::error::Missing hosted runtime shards. Start a fresh CI event."
           exit 1
       - name: Require the private results for this attempt
+        id: private
         if: matrix.private_ci
-        timeout-minutes: 60
+        timeout-minutes: 300
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -174,11 +179,14 @@ jobs:
           context="xmd-runtime/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"
           endpoint="repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses?per_page=100"
           acknowledged=false
-          for attempt in {1..170}; do
+          for attempt in {1..580}; do
             if result=$(gh api "$endpoint" | jq -r --arg context "$context" '
               [.[] | select(.context == $context and .creator.id == 74687)][0].state // "missing"'); then
               case "$result" in
-                success) exit 0 ;;
+                success)
+                  echo "verified=$context" >> "$GITHUB_OUTPUT"
+                  exit 0
+                  ;;
                 pending) acknowledged=true ;;
                 failure|error) echo "::error::Private runtime shards failed"; exit 1 ;;
               esac
@@ -187,7 +195,7 @@ jobs:
               echo "::error::No broker acknowledgment for $context. Rerun all jobs on GitHub."
               exit 1
             fi
-            sleep 20
+            if [[ $acknowledged == true ]]; then sleep 30; else sleep 20; fi
           done
           echo "::error::Missing private result for $context at $GITHUB_SHA"
           exit 1
@@ -203,6 +211,7 @@ jobs:
   # removing.
   test-deno:
     needs: [runtime-plan]
+    if: github.run_attempt != '1' || fromJSON(needs.runtime-plan.outputs.plan).local_jobs != 'all'
     name: test-deno (${{ matrix.shard }}/22)
     strategy:
       fail-fast: false
@@ -1074,6 +1083,7 @@ jobs:
 
   test-node:
     needs: [runtime-plan]
+    if: github.run_attempt != '1' || fromJSON(needs.runtime-plan.outputs.plan).local_jobs != 'all'
     name: test-node (${{ matrix.shard }}/14)
     strategy:
       fail-fast: false
@@ -1126,6 +1136,7 @@ jobs:
 
   test-bun:
     needs: [runtime-plan]
+    if: github.run_attempt != '1' || fromJSON(needs.runtime-plan.outputs.plan).local_jobs != 'all'
     name: test-bun (${{ matrix.shard }}/14)
     strategy:
       fail-fast: false
@@ -1188,6 +1199,8 @@ jobs:
   # satisfied. So the requirement is per event instead. `main-green` runs on a
   # pull request and may be skipped on a push; `composability` runs on a push and
   # on a `ci-main-red-fix` pull request, and may be skipped on an ordinary one.
+  # In all-private mode the aggregate requires the matching verifier proof
+  # and all three hosted matrices to be skipped together on attempt one.
   # Every other job must succeed outright — an unexpected skip is an unproven
   # job, which is exactly what this check exists to catch.
   green:
@@ -1221,9 +1234,18 @@ jobs:
           set -euo pipefail
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' | sort
           echo "event=$EVENT repair=$REPAIR"
-          unproven=$(echo "$RESULTS" | jq -r --arg event "$EVENT" --arg repair "$REPAIR" '
+          unproven=$(echo "$RESULTS" | jq -r --arg event "$EVENT" --arg repair "$REPAIR" \
+            --arg context "xmd-runtime/${GITHUB_RUN_ID:-}/1" --arg attempt "${GITHUB_RUN_ATTEMPT:-}" '
+            . as $jobs |
+            ($attempt == "1" and
+             $jobs["runtime-plan"].result == "success" and
+             (($jobs["runtime-plan"].outputs.plan // "{}" | fromjson).local_jobs == "all") and
+             $jobs["runtime-results"].result == "success" and
+             $jobs["runtime-results"].outputs.verified == $context) as $verified |
             def required($job):
-              if $job == "main-green" then
+              if $verified and (["test-node","test-bun","test-deno"] | index($job)) != null then
+                ["skipped"]
+              elif $job == "main-green" then
                 (if $event == "push" then ["success", "skipped"] else ["success"] end)
               elif $job == "composability" then
                 (if $event == "push" or $repair == "true"
