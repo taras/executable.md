@@ -672,6 +672,8 @@ export interface ReplSidekickSubmit {
 export interface ReplSidekickReading {
   /** Why the loop waits to be started again. */
   readonly loopStopped?: string;
+  /** Which step of the loop failed after the last message was sent. */
+  readonly loopFailed?: string;
   readonly responseActivity?: { readonly reply: string; readonly activity: ReplActivity };
   readonly feedback?: readonly SidekickFeedback[];
   readonly liveRoundDelivery?: SidekickRoundDelivery & {
@@ -7229,7 +7231,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
   for (const slot of staging?.activity ?? []) {
     facts.push(slot.key, slot.entry, slot.identity, slot.label, slot.time);
   }
-  facts.push(staging?.loopStopped);
+  facts.push(staging?.loopStopped, staging?.loopFailed);
   return facts;
 }
 
@@ -17755,6 +17757,7 @@ export function nextActivitySecond(view: ReplView, admission: ReplAdmission): nu
 /** What the staged chat adds to a reading: the work its messages submitted. */
 interface ReplChatStaging {
   readonly loopStopped?: string;
+  readonly loopFailed?: string;
   readonly pendingStatus?: SidekickStatus;
   /** Whether the pane has few rows, so a request's command and buttons stand together. */
   readonly compact: boolean;
@@ -17922,6 +17925,9 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
           },
     ...(view.live.sidekick?.current === true && view.live.sidekick.loopStopped !== undefined
       ? { loopStopped: view.live.sidekick.loopStopped }
+      : {}),
+    ...(view.live.sidekick?.current === true && view.live.sidekick.loopFailed !== undefined
+      ? { loopFailed: view.live.sidekick.loopFailed }
       : {}),
     pendingStatus: pendingSidekickStatus(view, workspace),
     compact: profileFor(view.size) === "narrow",
@@ -18160,14 +18166,27 @@ function roundStartRows(
   return rows;
 }
 
-/** Why the loop waits, and what starts it again, after everything the chat already says. */
-function loopStoppedRows(reason: string): readonly ReplChatComposed[] {
+/**
+ * Why the loop ended, after everything the chat already says.
+ *
+ * One that stopped before it sent the message waits for **Retry**. One that failed later
+ * goes on with the next message, so it has nothing to retry.
+ */
+function loopEndedRows(reason: string, stopped: boolean): readonly ReplChatComposed[] {
   const key = "sidekick:loop";
+  const open = {
+    kind: "control",
+    key: `${key}:open`,
+    label: "Open loop",
+    action: { select: "open-loop", buttonGroup: key },
+    style: styleOf("button-title"),
+    button: true,
+  } as const;
   return [
     {
       kind: "text",
       key: `${key}:stopped`,
-      text: insetChatText("× Loop stopped"),
+      text: insetChatText(stopped ? "× Loop stopped" : "× Loop step failed"),
       style: styleOf("failed-outcome"),
       mark: SIDEKICK_MARK,
     },
@@ -18178,22 +18197,17 @@ function loopStoppedRows(reason: string): readonly ReplChatComposed[] {
       style: styleOf("output"),
     },
     chatSpace(`${key}:actions`),
-    {
-      kind: "control",
-      key: `${key}:retry`,
-      label: "Retry",
-      action: { select: "retry-loop", buttonGroup: key },
-      style: styleOf("button-title"),
-      button: true,
-      companion: {
-        kind: "control",
-        key: `${key}:open`,
-        label: "Open loop",
-        action: { select: "open-loop", buttonGroup: key },
-        style: styleOf("button-title"),
-        button: true,
-      },
-    },
+    stopped
+      ? {
+          kind: "control",
+          key: `${key}:retry`,
+          label: "Retry",
+          action: { select: "retry-loop", buttonGroup: key },
+          style: styleOf("button-title"),
+          button: true,
+          companion: open,
+        }
+      : open,
   ];
 }
 
@@ -18836,7 +18850,9 @@ function workspaceChatComposed(
     );
   }
   if (staging.loopStopped !== undefined) {
-    items.push(...loopStoppedRows(staging.loopStopped));
+    items.push(...loopEndedRows(staging.loopStopped, true));
+  } else if (staging.loopFailed !== undefined) {
+    items.push(...loopEndedRows(staging.loopFailed, false));
   }
   if (staging.pendingStatus !== undefined) {
     const response = reading.pending?.response;

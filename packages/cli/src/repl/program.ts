@@ -279,6 +279,7 @@ import type { SidekickLoopFile } from "./sidekick/loop-file.ts";
 import { LOOP_DOCUMENT } from "./sidekick/loop-record.ts";
 import {
   SidekickContinuationUnavailable,
+  SidekickLoopFailed,
   SidekickLoopStopped,
   SidekickOwnerError,
   SidekickStopped,
@@ -402,6 +403,7 @@ function skipCompletionNotice(error: Error): boolean {
     error instanceof SidekickStopped ||
     // The chat shows why, with what can be done about it.
     error instanceof SidekickLoopStopped ||
+    error instanceof SidekickLoopFailed ||
     (error instanceof SidekickOwnerError && error.failedTurn?.turn != null)
   );
 }
@@ -6233,6 +6235,7 @@ function sidekickReadingOf(
     ...projectRows(read.value, owner.previewing, live),
     feedback: read.value.feedback,
     ...(owner.loopStopped === undefined ? {} : { loopStopped: loopProblemText(owner.loopStopped) }),
+    ...(owner.loopFailed === undefined ? {} : { loopFailed: loopProblemText(owner.loopFailed) }),
     responseActivity:
       live?.componentActivity !== undefined
         ? { reply: itemKey(live.conversation, live.response), activity: live.componentActivity }

@@ -15,7 +15,7 @@ import {
   SecretDetectedError,
   validateDocument,
 } from "@executablemd/core";
-import type { Json, JsonObject, SourcePosition } from "@executablemd/core";
+import type { CodeBlockContext, Json, JsonObject, SourcePosition } from "@executablemd/core";
 import { Component, Execution } from "@executablemd/core/api";
 import type { GeneratedSelection } from "@executablemd/core/api";
 import { executeInstalled, SearchProject, useSecretInputs } from "@executablemd/core/host";
@@ -32,7 +32,7 @@ import type { DurableEvent, DurableStream } from "@executablemd/durable-streams"
 import { Stdio } from "@effectionx/process";
 import { API, useHostFiles } from "@executablemd/runtime";
 import type { HostFilesAccess } from "@executablemd/runtime";
-import { Err, Ok, race, resource, scoped, sleep } from "effection";
+import { createContext, Err, Ok, race, resource, scoped, sleep } from "effection";
 import type { Operation, Result, Stream } from "effection";
 
 import { useGeneratedFallback } from "../../evaluation-profile.ts";
@@ -419,53 +419,106 @@ export function* checkLoop(
     : { reason: `The loop cannot be saved in the session: ${screened.error.message}` };
 }
 
-/** Remember which line of the document the latest failure came from. */
+/** A code block that failed, or a bound one that ended, until its failure is raised. */
+interface EndedBlock {
+  line: number | undefined;
+  readonly bound: boolean;
+}
+
+/**
+ * Remember which line of the document each failure came from.
+ *
+ * Kept by the failure itself, because the children of an `<All>` fail and finish
+ * beside each other. A failure that was handled is one nobody asks about.
+ */
 function locating(): {
   readonly installation: ExecutionInstallation;
   line(error: Error): number | undefined;
 } {
-  let caught: { readonly error: Error; readonly line: number | undefined } | undefined;
-  // A code block is no element, so the element around it is what catches its failure.
-  let block: number | undefined;
+  const lines = new WeakMap<object, number>();
+  // A code block is no element: its failure becomes a segment that does not say where
+  // the block is, raised right after it where it ran. Each child has a scope of its own.
+  const Ended = createContext<EndedBlock | undefined>("executablemd.repl.sidekick-loop-block");
+
+  function known(error: unknown): number | undefined {
+    const seen = new Set<unknown>();
+    let at = error;
+    while (typeof at === "object" && at !== null && !seen.has(at)) {
+      seen.add(at);
+      const segment = "segment" in at ? at.segment : undefined;
+      const line =
+        lines.get(at) ??
+        (typeof segment === "object" && segment !== null ? lines.get(segment) : undefined);
+      if (line !== undefined) {
+        return line;
+      }
+      at = "cause" in at ? at.cause : undefined;
+    }
+    return undefined;
+  }
+
+  function note(error: unknown, line: number | undefined): void {
+    if (line !== undefined && typeof error === "object" && error !== null) {
+      lines.set(error, line);
+    }
+  }
+
+  function* block<T>(context: CodeBlockContext, bound: boolean, run: Operation<T>): Operation<T> {
+    const line = lineOf(context.position);
+    try {
+      const result = yield* run;
+      yield* Ended.set({ line, bound });
+      return result;
+    } catch (error) {
+      if (known(error) === undefined) {
+        note(error, line);
+        yield* Ended.set({ line, bound: false });
+      }
+      throw error;
+    }
+  }
+
   return {
     installation: {
       *install() {
         yield* Component.around({
           *applyModifiers([modifiers, context], next) {
-            block = lineOf(context.position);
-            const result = yield* next(modifiers, context);
+            const result = yield* block(context, false, next(modifiers, context));
             if (result.exitCode === 0) {
-              block = undefined;
+              yield* Ended.set(undefined);
             }
             return result;
           },
+          applyBoundModifiers: ([modifiers, request], next) =>
+            block(request, true, next(modifiers, request)),
+          *raise([segment], next) {
+            const ended = yield* Ended.get();
+            // How a bound block's command ended is not said here, only by this message.
+            if (
+              ended !== undefined &&
+              (!ended.bound || segment.message.startsWith("Command failed (exit "))
+            ) {
+              note(segment, ended.line);
+              ended.line = undefined;
+            }
+            return yield* next(segment);
+          },
           *expand([request], next) {
-            block = undefined;
+            yield* Ended.set(undefined);
             try {
               yield* next(request);
-              // Whatever failed inside it was handled there.
-              caught = undefined;
-              block = undefined;
             } catch (error) {
               // The innermost step of this document that failed is the one to name.
-              if (
-                error instanceof Error &&
-                (caught?.error !== error || caught.line === undefined)
-              ) {
-                caught = { error, line: block ?? lineOf(request.expansion.position) };
+              if (known(error) === undefined) {
+                note(error, lineOf(request.expansion.position));
               }
-              block = undefined;
               throw error;
             }
           },
         });
       },
     },
-    line(error) {
-      return caught?.line !== undefined && error.message.includes(caught.error.message)
-        ? caught.line
-        : block;
-    },
+    line: known,
   };
 }
 

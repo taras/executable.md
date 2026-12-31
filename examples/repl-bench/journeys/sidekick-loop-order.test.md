@@ -90,7 +90,7 @@
 
           ```bash exec
           printf "check\n" >> steps.log
-          test -f approved || { echo "not approved" >&2; exit 3; }
+          test -f approved || { echo "not approved: a person must add the file named approved to this directory before the result of this Round can go back to Sidekick" >&2; exit 3; }
           ```
         </Loop>
       </Loop>
@@ -103,7 +103,10 @@
       <Terminal.Type text="Start the held checkout round." />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="Round 1 · ✓ completed" />
-      <Terminal.WaitForText text="× Sidekick's loop stopped: Line 13: Command failed (exit 3)" />
+      <Terminal.WaitForText text="× Loop step failed" />
+      <Terminal.WaitForText text="Line 13: Command failed (exit 3): not approved" />
+      <Terminal.WaitForText text="back to Sidekick" />
+      <Terminal.WaitForText text="Retry" present={false} />
       <Terminal.WaitForText text="Stop Sidekick" present={false} />
       <Terminal.WaitForText text="Result sent to Sidekick" present={false} />
       <Terminal.WaitForText text="∞+ Loop" as="button" />

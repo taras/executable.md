@@ -1008,10 +1008,20 @@ next message.
 
 A document that ends without asking for a message stops in the same way. One that fails
 after its message was sent does not: the message reports the error, and the next
-message [continues the run](#the-conversation-loop).
+message [continues the run](#the-conversation-loop). Until then the chat gives the whole
+reason under `× Loop step failed`, with **Open loop** and no **Retry**. A changed loop
+that comes into use removes it too:
+
+```text
+[S] × Loop step failed
+    Line 13: Command failed (exit 3): not approved
+
+     Open loop
+```
 
 In both cases the line is that of the step that failed, an element or a code block, and
-not of a `<Loop>` or another element around it.
+not of a `<Loop>` or another element around it. This also holds for a step in a `<Spawn>`,
+whatever the steps beside it do.
 
 ## Testing session components
 

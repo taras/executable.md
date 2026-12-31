@@ -202,6 +202,47 @@ describe("Sidekick's loop on the screen", () => {
   }
 
   for (const size of [WIDE, NARROW]) {
+    it(`says at ${size.columns}x${size.rows} the whole reason a step failed after the message was sent, and goes on`, function* () {
+      const reason = `The check of the published packages found that the ${"very ".repeat(30)}last one is missing.`;
+      const { page } = yield* useFilePage(
+        size,
+        `<Loop>
+<Sidekick.NextMessage as="input" />
+<Prompt as="code">{input}</Prompt>
+<If condition={input === "publish it"}><Fail message="${reason}" /></If>
+<Sidekick.Evaluate code={code} as="result" />
+</Loop>
+`,
+      );
+      const { fake } = page.repl;
+      fake.script({ reply: "<Output>Not shown.</Output>" });
+      yield* say(page, "publish it");
+      const shown = yield* page.until(
+        "the failed step",
+        (one) => one.shows("× Loop step failed") && one.shows("missing.") && sidekickIdle(one),
+      );
+      const { row, column } = shown.locate("× Loop step failed");
+      const said = shown.rows
+        .slice(row)
+        .map((one) =>
+          one
+            .slice(column)
+            .split(/[│┃▌▐█]/)[0]
+            .trim(),
+        )
+        .join(" ");
+      expect(said).toContain(`Line 4: ${reason}`);
+      expect(shown.shows("Open loop")).toBe(true);
+      expect(shown.shows("Retry")).toBe(false);
+      expect(shown.shows("× Sidekick's loop stopped")).toBe(false);
+
+      fake.script({ reply: "<Output>Went on.</Output>" });
+      yield* say(page, "go on");
+      yield* page.until("the next reply", (one) => one.shows("Went on.") && sidekickIdle(one));
+      expect(page.screen().shows("× Loop step failed")).toBe(false);
+      expect(fake.prompts).toHaveLength(2);
+    });
+
     it(`keeps a message at ${size.columns}x${size.rows} that Stop reached during setup, until the queue resumes`, function* () {
       const directory = yield* useTemporary("xmd-loop-screen-stop-");
       const [started, ready] = [join(directory, "started"), join(directory, "ready")];
