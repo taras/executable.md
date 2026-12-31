@@ -936,7 +936,7 @@ document with unsaved changes asks as any other document does.
 The button and the heading say which loop is in use: `↻ Loop` and a grey `Default`
 for the packaged text, or a violet `✎ Loop` and `Customized` for any other. The button
 is named `Loop, default` or `Loop, customized`. Each icon takes one cell.
-At 120×30 and 72×20 the icon stands alone. Switching between the two keeps
+When the controls do not fit, the icon stands alone. Switching revisions keeps
 the neighboring controls in place. A loop that is only edited, or saved
 and not yet in use, changes neither.
 
