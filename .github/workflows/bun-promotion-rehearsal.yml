@@ -1,47 +1,55 @@
-# Scratch, branch-only rehearsal of the read-only half of a release, for draft
-# #2081. It proves that the promotion path — call the rehearsal, set Bun up,
-# download the assembled asset set by name, and verify it against the shipped
-# release-target table — runs to completion while the workflow holds nothing
-# but contents:read.
+# SCRATCH attestation rehearsal for draft #2081 — branch-only, never a release.
 #
-# Deliberately stops after asset verification. The production steps that follow
-# it in release.yml (attestation and the GitHub Release publish) are absent
-# here, not disabled, so this file has no step that can write anything. Two of
-# the step comments below are copied byte-exact from release.yml along with the
-# steps themselves and still speak of signing and publishing; in this workflow
-# there is nothing after the verification to sign or publish.
+# Read-only run 53022741995 already proved same-run promotion. This file adds
+# the one remaining unexercised step of the release's write half: minting real
+# build provenance over the five promoted executables with the production
+# `actions/attest` pin, then verifying each one back out of GitHub.
 #
-# Scratch branch only: delete this file with the branch. Nothing calls it, and
-# nothing in release.yml or bun-release-rehearsal.yml refers to it.
-name: Bun promotion rehearsal (read-only)
+# The attestations are real, public and permanent — signed through Sigstore and
+# recorded in a public transparency log. They name scratch binaries from a
+# scratch branch, which is why every identifying surface says SCRATCH and the
+# verification constrains the signer to this workflow rather than release.yml.
+#
+# No release, no package publication, no tag, no contents:write. The publish
+# step that follows the attestation in release.yml has no counterpart here.
+# Delete this file with the branch.
+name: SCRATCH attestation rehearsal (no release, no publish)
+
+run-name: SCRATCH attestation rehearsal — ${{ github.sha }} (no release, no publish)
 
 on:
   push:
     branches: ["verify/1835-bun-promotion"]
 
-# The only permission. Caps the called rehearsal too, and leaves the job token
-# unable to write contents, create a release, attest, or touch any other scope.
 permissions:
   contents: read
 
 jobs:
-  # The same reusable rehearsal release.yml calls, at the version the manifests
-  # currently declare. The rehearsal re-checks every publishable manifest
-  # against this input, so a drifted manifest fails the run instead of
-  # rehearsing a version nothing declares.
+  # The reusable rehearsal release.yml calls, at the version the manifests
+  # declare. Capped at contents:read by the caller, exactly as release.yml caps
+  # it: no job that builds an executable may hold a scope that could attest it.
   build:
-    name: Build the release executables
+    name: Build the scratch executables
+    permissions:
+      contents: read
     uses: ./.github/workflows/bun-release-rehearsal.yml
     with:
       version: 0.16.0
 
-  # Steps below are copied byte-exact from the release job in release.yml
-  # (same action pins, same inputs, same artifact name), truncated after the
-  # verification step.
+  # Download, checksum and attest steps are byte-exact copies of the release job
+  # in release.yml. Only the publish step is left out.
   verify:
-    name: Verify the promoted release assets
+    name: SCRATCH attest and verify the promoted assets
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The only job above contents:read, and only the two scopes actions/attest
+    # needs: id-token to mint the OIDC token Sigstore signs, attestations to
+    # record the result.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
@@ -91,3 +99,87 @@ jobs:
           done < checksums.txt | sort > "$RUNNER_TEMP/checksummed-release-assets"
           diff -u "$RUNNER_TEMP/expected-release-assets" "$RUNNER_TEMP/checksummed-release-assets"
           sha256sum --check --strict checksums.txt
+
+      # Reads its five subject digests from the file the step above proved
+      # byte-exact, which is why it stands after that verification. Default mode,
+      # so this signs SLSA build provenance and publishes it to GitHub.
+      - name: Attest the release executables
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
+
+      # Reads the provenance back out of GitHub for each of the five binaries.
+      # The constraints are what make success meaningful: this repository, this
+      # rehearsal workflow as the signer, and this exact commit and ref as the
+      # source, against the default SLSA provenance predicate.
+      - name: Verify each SCRATCH attestation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+
+          SIGNER="$GITHUB_REPOSITORY/.github/workflows/bun-promotion-rehearsal.yml"
+          echo "::notice title=SCRATCH attestation rehearsal::Verifying 5 scratch binaries signed by $SIGNER at $GITHUB_SHA ($GITHUB_REF) — no release, no publish"
+          gh --version | head -1
+
+          # Written by the step above from the shipped release-target table, so
+          # the set verified is the set that step admitted. Absent means that
+          # step never ran, and verifying nothing would pass vacuously.
+          expected="$RUNNER_TEMP/expected-release-assets"
+          test -s "$expected"
+          assets=()
+          while IFS= read -r asset_name; do
+            assets+=("$asset_name")
+          done < "$expected"
+          if [ "${#assets[@]}" -ne 5 ]; then
+            echo "::error::expected 5 release assets to verify, found ${#assets[@]}"
+            exit 1
+          fi
+
+          # Bounded: a freshly published attestation is not indexed instantly,
+          # so each asset gets at most ATTEMPTS tries DELAY seconds apart and
+          # then fails for good.
+          ATTEMPTS=10
+          DELAY=15
+
+          cd dist
+          failures=0
+          for asset in "${assets[@]}"; do
+            log="$RUNNER_TEMP/attest-verify-$asset.log"
+            verified=0
+
+            for attempt in $(seq 1 "$ATTEMPTS"); do
+              if gh attestation verify "$asset" \
+                  --repo "$GITHUB_REPOSITORY" \
+                  --signer-workflow "$SIGNER" \
+                  --source-digest "$GITHUB_SHA" \
+                  --source-ref "$GITHUB_REF" >"$log" 2>&1; then
+                verified=1
+                break
+              fi
+              printf '%s: attempt %s/%s not verified yet\n' "$asset" "$attempt" "$ATTEMPTS"
+              if [ "$attempt" -lt "$ATTEMPTS" ]; then
+                sleep "$DELAY"
+              fi
+            done
+
+            if [ "$verified" -ne 1 ]; then
+              echo "::error title=SCRATCH attestation unverified::$asset did not verify after $ATTEMPTS attempts over $((ATTEMPTS * DELAY))s"
+              echo "--- final gh attestation verify output for $asset ---"
+              cat "$log"
+              failures=$((failures + 1))
+              continue
+            fi
+
+            echo "--- SCRATCH verified $asset ---"
+            cat "$log"
+          done
+
+          if [ "$failures" -ne 0 ]; then
+            echo "::error title=SCRATCH attestation rehearsal failed::$failures of 5 scratch binaries failed attestation verification"
+            exit 1
+          fi
+
+          echo "::notice title=SCRATCH attestation rehearsal passed::All 5 scratch binaries carry provenance from $SIGNER at $GITHUB_SHA — nothing was released or published"
