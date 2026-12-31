@@ -666,11 +666,12 @@ export interface SidekickOwner {
   inspectContinuation(): Operation<Result<void>>;
   prepareLocalReplacement(conversation: string, current: () => boolean): Operation<Result<void>>;
   /**
-   * Bind a distinct new instruction past a retained human Stop, without sending it.
+   * Bind a distinct new instruction past unresolved feedback, without sending it.
    *
    * The same decision {@link SidekickOwner.recover} saves for the original
    * conversation, with its live or cold ownership proof renewed, for the caller
-   * to send through {@link SidekickOwner.message}.
+   * to send through {@link SidekickOwner.message}. The person authorizes the
+   * decision; the message it binds keeps the origin it was admitted with.
    */
   prepareContinuation(
     text: string,

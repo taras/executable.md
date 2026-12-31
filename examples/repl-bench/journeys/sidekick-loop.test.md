@@ -307,11 +307,11 @@
     <File path="ready">ready</File>
     <XMD.Repl columns={160} rows={36} resume={closed.resume} sidekick-agent={"node " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop="./loop.md" waitTimeout="15s" expectExit={true} as="reopened">
       <Terminal.WaitForText text="[U] Keep this one." count={1} />
-      <Terminal.WaitForText text="Resume queue" as="resume" />
+      <Terminal.WaitForText text="Start Sidekick" as="start" />
       <Terminal.Screenshot name="loop-exit-kept" />
-      <Terminal.Click at={resume} />
+      <Terminal.Click at={start} />
       <Terminal.WaitForText text="[S] Checked." />
-      <Terminal.WaitForText text="Resume queue" present={false} />
+      <Terminal.WaitForText text="Start Sidekick" present={false} />
       <Terminal.WaitForText text="[U] Keep this one." count={1} />
       <Repl.Focus.Message />
       <Terminal.Key key="Ctrl+C" />

@@ -243,7 +243,7 @@ describe("Sidekick's loop on the screen", () => {
       expect(fake.prompts).toHaveLength(2);
     });
 
-    it(`keeps a message at ${size.columns}x${size.rows} that Stop reached during setup, until the queue resumes`, function* () {
+    it(`keeps a message at ${size.columns}x${size.rows} that Stop reached during setup, until Start Sidekick`, function* () {
       const directory = yield* useTemporary("xmd-loop-screen-stop-");
       const [started, ready] = [join(directory, "started"), join(directory, "ready")];
       const { page } = yield* useFilePage(
@@ -256,7 +256,7 @@ describe("Sidekick's loop on the screen", () => {
         expect(yield* exists(started)).toBe(true);
       });
       yield* stopSidekick(page);
-      const kept = yield* page.until("the message kept", (one) => one.shows("Resume queue"));
+      const kept = yield* page.until("the message kept", (one) => one.shows("Start Sidekick"));
       expect(kept.occurrences("Keep this one.")).toBe(1);
       expect(kept.shows("Held · Sidekick stopped")).toBe(true);
       const { chat } = yield* settledReading(page.repl);
@@ -265,8 +265,8 @@ describe("Sidekick's loop on the screen", () => {
 
       yield* until(writeFile(ready, ""));
       page.repl.fake.script({ reply: "<Output>Got it.</Output>\n" });
-      yield* page.press("Resume queue");
-      yield* page.until("the reply", (one) => one.shows("Got it.") && !one.shows("Resume queue"));
+      yield* page.press("Start Sidekick");
+      yield* page.until("the reply", (one) => one.shows("Got it.") && !one.shows("Start Sidekick"));
       expect(page.repl.fake.prompts).toHaveLength(1);
     });
   }
@@ -297,12 +297,12 @@ describe("Sidekick's loop on the screen", () => {
     yield* until(writeFile(ready, ""));
     const { location } = left.value;
     const again = yield* useReplPage({ host, size: WIDE, location, loopPath: path });
-    const kept = yield* again.until("the message kept", (one) => one.shows("Resume queue"));
+    const kept = yield* again.until("the message kept", (one) => one.shows("Start Sidekick"));
     expect(kept.occurrences("Keep this one.")).toBe(1);
     expect(host.fake.prompts).toEqual([]);
     host.fake.script({ reply: "<Output>Got it.</Output>\n" });
-    yield* again.press("Resume queue");
-    yield* again.until("the reply", (one) => one.shows("Got it.") && !one.shows("Resume queue"));
+    yield* again.press("Start Sidekick");
+    yield* again.until("the reply", (one) => one.shows("Got it.") && !one.shows("Start Sidekick"));
     expect(host.fake.prompts).toHaveLength(1);
   });
 

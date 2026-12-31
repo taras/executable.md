@@ -1749,7 +1749,7 @@ export type ReplIntent =
   /** Stop the Sidekick's own work, and join it. */
   | { readonly kind: "stop-sidekick" }
   | { readonly kind: "remove-sidekick-message"; readonly message: string }
-  | { readonly kind: "resume-sidekick-queue" }
+  | { readonly kind: "start-sidekick" }
   /**
    * Stop this exact entry, and join everything it owned.
    *
@@ -2115,6 +2115,8 @@ export interface ReplWorkspace {
   readonly queued: readonly ReplQueuedMessage[];
   /** The live queue hold, without an execution handle. */
   readonly queueHeld?: NonNullable<SidekickQueueSnapshot["held"]>;
+  /** Whether Sidekick has an exchange, or the preparation of one, to stop or to join. */
+  readonly working?: true;
   readonly work: readonly ReplAssociatedWork[];
   readonly feedback?: readonly ReplRecordedFeedback[];
   /** The saved response that started each Round, readable before its result is delivered. */
@@ -2166,6 +2168,7 @@ export function workspaceOf(
   queue?: {
     readonly pending: readonly ReplQueuedMessage[];
     readonly held: ReplWorkspace["queueHeld"];
+    readonly working?: boolean;
   },
   loop?: ReplWorkspace["loop"],
 ): ReplWorkspace {
@@ -2175,6 +2178,7 @@ export function workspaceOf(
     ...(loop === undefined ? {} : { loop }),
     queued: Object.freeze((queue?.pending ?? []).map((one) => Object.freeze({ ...one }))),
     ...(queue?.held === undefined ? {} : { queueHeld: queue.held }),
+    ...(queue?.working === true ? { working: true as const } : {}),
     work,
     feedback,
     started: startedReceipts(model, sidekick, work, feedback),
@@ -3607,7 +3611,7 @@ function reduced(
       return settled({ ...messaging(state, "").state, messageCaret: { value: "", offset: 0 } });
     }
     case "remove-sidekick-message":
-    case "resume-sidekick-queue":
+    case "start-sidekick":
       return { state, intent: action };
     // The root's: the loop's text is the editor's to read.
     case "open-loop":
@@ -15405,7 +15409,7 @@ function slotOf(key: string): ReplSlot | undefined {
     key === "sidekick:send" ||
     key === "sidekick:latest" ||
     key === "sidekick:stop" ||
-    key === "sidekick:resume" ||
+    key === "sidekick:start" ||
     key === "sidekick:back" ||
     key.startsWith("sidekick:recovery:") ||
     key === "sidekick:working" ||
@@ -20447,24 +20451,25 @@ function workspaceControls(
   if (answerAmong) {
     items.push(...answer);
   }
+  const working = reading.busy || workspace.working === true;
   items.push(
     row(
       "sidekick:send",
-      reading.busy ? "Enqueue" : "Send",
+      working ? "Enqueue" : "Send",
       { select: "send-message" },
       styleOf(state.message.length === 0 ? "inactive" : "button-title"),
       { button: true },
     ),
   );
-  if (reading.busy && presentedConfiguring(view) === undefined) {
+  if (working && presentedConfiguring(view) === undefined) {
     items.push(sidekickStop());
   }
-  if (workspace.queueHeld !== undefined) {
+  if (workspace.queueHeld !== undefined && !working) {
     items.push(
       row(
-        "sidekick:resume",
-        "Resume queue",
-        { select: "resume-sidekick-queue" },
+        "sidekick:start",
+        "Start Sidekick",
+        { select: "start-sidekick" },
         styleOf("button-title"),
         { button: true },
       ),
@@ -21702,7 +21707,7 @@ const WORKSPACE_HEADERS: readonly {
     // describe — a tray this execution does not offer — contributes no part, so the row is built from what is actually
     // there rather than from what a wider build would have put there.
     left: Object.freeze(["sidekick:configure", LOOP_BUTTON, "sidekick:answer"]),
-    right: Object.freeze(["sidekick:send", "sidekick:stop", "sidekick:resume"]),
+    right: Object.freeze(["sidekick:send", "sidekick:stop", "sidekick:start"]),
   }),
 ]);
 
@@ -23087,7 +23092,7 @@ function workspacePresentation(input: {
       ...byKey(LOOP_BUTTON),
       ...byKey("sidekick:stop"),
       ...byKey("sidekick:send"),
-      ...byKey("sidekick:resume"),
+      ...byKey("sidekick:start"),
     ];
     const held = staged(view);
     // One box per row this frame described, walked in description order so the
@@ -23820,7 +23825,8 @@ export type { ReplDrawerRef };
 export function queueStatusLinesOf(
   view: ReplView,
 ): readonly { readonly key: string; readonly text: string }[] {
-  const reason = staged(view)?.queueHeld?.reason;
+  const reason =
+    (staged(view)?.queued.length ?? 0) > 0 ? staged(view)?.queueHeld?.reason : undefined;
   return [
     ...((staged(view)?.queued.length ?? 0) > 0
       ? [{ key: "queue-heading", text: CONTROL_ROOM + "Queue" }]

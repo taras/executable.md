@@ -270,7 +270,7 @@ describe("Change built-in passage program", () => {
     const [waiting] = reopened.queue.pending;
     expect(waiting?.text).toBe(message.display);
     held.fake.script({ reply: "<Output>Because.</Output>" });
-    expect(yield* reopened.resume()).toEqual(Ok(undefined));
+    expect(yield* reopened.start()).toEqual(Ok(undefined));
     expect((yield* waiting.exchange.completion).ok).toBe(true);
     const asked = (yield* records(held.execution)).flatMap((record) =>
       record.kind === "message" ? [record] : [],
@@ -508,7 +508,7 @@ describe("Change built-in passage program", () => {
     expect(retryable(reading, asked.conversation, asked.message).ok).toBe(false);
   });
 
-  it("notifies observers subscribed while queued across hold and resume while another exchange remains active", function* () {
+  it("notifies observers subscribed while queued across hold and Start while another exchange remains active", function* () {
     const { held, dispatch } = yield* harnessWithEditor();
     const program = yield* createBuiltinPassageProgram(dispatch);
     const doc = "Alpha\nBeta\n";
@@ -532,7 +532,7 @@ describe("Change built-in passage program", () => {
       "Revise Beta.\n\ndocs/release.md (line 2)",
     ]);
 
-    // Subscribe BEFORE hold() and resume() while the first exchange stays active.
+    // Subscribe BEFORE hold() and start() while the first exchange stays active.
     const transitions: PassageStatus["state"][] = [];
     const { status: initialStatus, changes } = yield* run.observe();
     transitions.push(initialStatus.state);
@@ -561,9 +561,9 @@ describe("Change built-in passage program", () => {
       reason: "Held · Sidekick stopped",
     });
 
-    // Resume while first exchange is STILL active: queued observer must see held -> queued.
-    const resumed = yield* dispatch.resume();
-    expect(resumed.ok).toBe(true);
+    // Start while first exchange is STILL active: queued observer must see held -> queued.
+    const released = yield* dispatch.start();
+    expect(released.ok).toBe(true);
     expect(run.status).toEqual({ state: "queued", ahead: 1 });
     expect(held.fake.prompts).toHaveLength(1);
 

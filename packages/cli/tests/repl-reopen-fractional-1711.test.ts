@@ -330,12 +330,12 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
       "sidekick:send": "Send",
     });
 
-    // Resume queue joins the busy actions, and Jump to latest is in the divider
+    // Start Sidekick joins the idle actions, and Jump to latest is in the divider
     // above them.
     const splitLive: ReplLive = {
       ...IDLE,
       sidekick: sidekickReading({
-        busy: true,
+        busy: false,
         chat: longChat("owned", 40),
         requested: { model: "claude-opus-4-6-20260514" },
       }),
@@ -356,14 +356,13 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
       }),
     );
     const splitControls = expectWholeTrayControls(presenter, split, {
-      "sidekick:configure": "…",
-      "sidekick:stop": "Stop Sidekick",
-      "sidekick:send": "Enqueue",
-      "sidekick:resume": "Resume queue",
+      "sidekick:configure": "claude-opus-4-6-20260514",
+      "sidekick:send": "Send",
+      "sidekick:start": "Start Sidekick",
       "sidekick:latest": "Jump to latest",
     });
     expect(splitControls.get("sidekick:latest")?.y).toBeLessThan(
-      splitControls.get("sidekick:resume")?.y ?? -1,
+      splitControls.get("sidekick:start")?.y ?? -1,
     );
     const splitViewport = viewportBounds(split, SIDEKICK_WINDOW);
     if (splitViewport === undefined) {

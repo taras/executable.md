@@ -592,7 +592,7 @@ printf "setup\\n" >> ${join(dirname(loop.path), "log")}
 describe("Stop before the loop sends a message", () => {
   const composer = { from: "composer", message: 1, draft: 0 } as const;
 
-  it("keeps it first in the held queue, and sends it once when the queue resumes", function* () {
+  it("keeps it first in the held queue, and sends it once when Start takes it", function* () {
     const loop = yield* useLoop();
     const ready = join(dirname(loop.path), "ready");
     yield* loop.write(loop.waiting(ready));
@@ -601,7 +601,7 @@ describe("Stop before the loop sends a message", () => {
     const one = valueOf(yield* dispatch.send("one", composer));
     yield* loop.logs(["setup"]);
     const two = valueOf(yield* dispatch.send("two", composer));
-    dispatch.hold();
+    dispatch.stop();
     yield* one.cancel("human");
 
     expect(dispatch.current).toBeUndefined();
@@ -614,7 +614,7 @@ describe("Stop before the loop sends a message", () => {
     expect(yield* kept(held, "message")).toEqual([]);
 
     // Stopping it again keeps it again.
-    valueOf(yield* dispatch.resume());
+    valueOf(yield* dispatch.start());
     yield* loop.logs(["setup", "setup"]);
     yield* one.cancel("human");
     expect(dispatch.queue.pending.map((each) => each.text)).toEqual(["one", "two"]);
@@ -623,11 +623,97 @@ describe("Stop before the loop sends a message", () => {
     yield* until(writeFile(ready, ""));
     held.fake.script({ reply: DONE });
     held.fake.script({ reply: DONE });
-    valueOf(yield* dispatch.resume());
+    valueOf(yield* dispatch.start());
     valueOf(yield* one.completion);
     valueOf(yield* two.completion);
     expect(held.fake.prompts.map(said)).toEqual(["one", "two"]);
     expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one", "two"]);
+  });
+
+  it("gives it to a Start chosen while Stop is still joining, once", function* () {
+    const loop = yield* useLoop();
+    const ready = join(dirname(loop.path), "ready");
+    yield* loop.write(loop.waiting(ready));
+    const held = yield* useHarness(undefined, { loopPath: loop.path });
+    const dispatch = yield* dispatchFor(held);
+    const one = valueOf(yield* dispatch.send("one", composer));
+    yield* loop.logs(["setup"]);
+    const two = valueOf(yield* dispatch.send("two", composer));
+    dispatch.stop();
+    const stopping = yield* spawn(() => one.cancel("human"));
+    yield* ends(function* () {
+      valueOf(yield* dispatch.start());
+    });
+    yield* stopping;
+    yield* loop.logs(["setup", "setup"]);
+    expect(dispatch.queue).toMatchObject({ held: undefined, working: true });
+    expect(dispatch.queue.pending.map((each) => each.text)).toEqual(["two"]);
+
+    held.fake.script({ reply: DONE });
+    held.fake.script({ reply: DONE });
+    yield* until(writeFile(ready, ""));
+    valueOf(yield* one.completion);
+    valueOf(yield* two.completion);
+    expect(held.fake.prompts.map(said)).toEqual(["one", "two"]);
+    expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one", "two"]);
+  });
+
+  it("starts a changed loop with the message Start takes, and nothing before it", function* () {
+    const loop = yield* useLoop();
+    yield* loop.write(loop.source("A"));
+    const held = yield* useHarness(undefined, { loopPath: loop.path });
+    const dispatch = yield* dispatchFor(held);
+    held.fake.script({ deltas: ["<Output>Half", " done.</Output>"], holdAfter: 1 });
+    const one = valueOf(yield* dispatch.send("one", composer));
+    yield* held.fake.streamingTurns(1);
+    const two = valueOf(yield* dispatch.send("two", composer));
+    dispatch.stop();
+    yield* one.cancel("human");
+    yield* loop.replace(loop.source("B"));
+    yield* when(
+      // deno-lint-ignore require-yield
+      function* () {
+        expect(held.loop.inUse.source).toBe(loop.source("B"));
+      },
+      { timeout: 5000 },
+    );
+    expect(yield* loop.logged()).toEqual(["up A", "down A"]);
+    expect(dispatch.queue.pending.map((each) => each.text)).toEqual(["two"]);
+
+    held.fake.script({ reply: DONE });
+    valueOf(yield* dispatch.start());
+    valueOf(yield* two.completion);
+    yield* loop.logs(["up A", "down A", "up B"]);
+    expect(held.fake.prompts.map(said)).toEqual(["one", "two"]);
+  });
+
+  it("is released by Start without starting a stopped loop, and goes on with Retry", function* () {
+    const loop = yield* useLoop();
+    const ready = join(dirname(loop.path), "ready");
+    yield* loop.write(loop.failing(ready));
+    const held = yield* useHarness(undefined, { loopPath: loop.path });
+    const dispatch = yield* dispatchFor(held);
+    const one = valueOf(yield* dispatch.send("one", composer));
+    yield* stopped(held, "no database");
+    yield* when(
+      // deno-lint-ignore require-yield
+      function* () {
+        expect(dispatch.queue.working).toBe(false);
+      },
+      { timeout: 5000 },
+    );
+    dispatch.stop();
+    valueOf(yield* dispatch.start());
+    yield* sleep(100);
+    expect(yield* loop.logged()).toEqual(["tried"]);
+    expect(dispatch.queue.held).toBeUndefined();
+    expect(dispatch.queue.pending.map((each) => each.text)).toEqual(["one"]);
+
+    yield* until(writeFile(ready, ""));
+    held.fake.script({ reply: DONE });
+    yield* held.owner.retryLoop();
+    valueOf(yield* one.completion);
+    expect(held.fake.prompts.map(said)).toEqual(["one"]);
   });
 
   it("saves it with the queue when the session closes, for the conversation it opened", function* () {
@@ -696,7 +782,7 @@ printf "setup\\n" >> ${join(dirname(loop.path), "log")}
 
     yield* until(rm(hold));
     held.fake.script({ reply: DONE });
-    valueOf(yield* dispatch.resume());
+    valueOf(yield* dispatch.start());
     valueOf(yield* second.completion);
     expect(held.fake.prompts).toHaveLength(2);
     expect(said(held.fake.prompts[1])).toBe("next");
@@ -749,7 +835,7 @@ printf "setup\\n" >> ${join(dirname(loop.path), "log")}
     yield* inStep(held);
 
     held.fake.script({ reply: DONE });
-    valueOf(yield* dispatch.resume());
+    valueOf(yield* dispatch.start());
     valueOf(yield* one.completion);
     expect(held.fake.prompts.map(said)).toEqual(["one"]);
     expect((yield* kept(held, "message")).map((each) => each.text)).toEqual(["one"]);
@@ -834,7 +920,7 @@ printf "setup\\n" >> ${join(dirname(loop.path), "log")}
     expect(dispatch.queue.pending.map((each) => each.text)).toEqual(["one"]);
 
     held.fake.script({ reply: DONE });
-    valueOf(yield* dispatch.resume());
+    valueOf(yield* dispatch.start());
     valueOf(yield* one.completion);
     yield* inStep(held);
     expect(held.fake.prompts.map(said)).toEqual(["one"]);

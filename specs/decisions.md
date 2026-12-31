@@ -41,6 +41,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Loops without a bound | [Decision record 008](decisions/008-optional-loop-bound.md); [the language specification](executable-mdx-spec.md#loop-repetition-directive) owns current behavior. |
 | Sidekick's conversation as a document | [Decision record 009](decisions/009-sidekick-conversation-loop.md); [the REPL specification](repl-spec.md#the-conversation-loop) owns current behavior. |
 | The file Sidekick's conversation runs from | [Decision record 010](decisions/010-sidekick-loop-file.md); [the REPL specification](repl-spec.md#sidekicks-loop) owns current behavior. |
+| Sidekick Stop and Start past unknown feedback receipt | [Decision record 011](decisions/011-sidekick-stop-start.md); [the REPL specification](repl-spec.md#stop-and-start-sidekick) owns current behavior. |
 
 ---
 

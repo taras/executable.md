@@ -95,7 +95,7 @@
           <Terminal.WaitForText text="Stop Sidekick" present={false} />
           <Terminal.WaitForText text="This stops" present={false} />
           <Terminal.WaitForText text="Start new chat" />
-          <Terminal.WaitForText text="Resume queue" />
+          <Terminal.WaitForText text="Start Sidekick" />
         </XMD.Repl>
         <File path="provider-mode">no-models</File>
         <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent="node ./peer.cjs" waitTimeout="7s">
