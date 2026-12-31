@@ -1259,15 +1259,17 @@ repeated per shard. `green` requires all three job IDs; GitHub collapses a
 matrix into one result behind its ID, so a shard that fails, is cancelled, times
 out, or unexpectedly skips makes that dependency non-success.
 
-By default all 14 Bun shards run on GitHub-hosted Linux. With repository
-variable `XMD_LOCAL_CI=true`, owner-triggered main pushes and owner-authored,
-owner-triggered same-repository PRs may delegate shards 2–4 to the private CI
-workflow. The same matrix flag excludes those three hosted jobs and requires
-shard 1 to verify their combined result before checkout. The result must come
-from the owner for the exact tested commit, run and attempt. Failure, cancellation
-or a missing result fails the shard. Private failures retain their journals in
-the private run. Forks always use the full hosted matrix. Disable the variable
-and start a fresh event to recover a stalled run.
+By default GitHub hosts all 50 runtime shards. With repository variable
+`XMD_LOCAL_CI=true`, owner-triggered main pushes and owner-authored,
+owner-triggered same-repository PRs may delegate Bun 2, Deno 2 and Node 2
+and 3 to the private CI workflow. One shared matrix expression controls all
+exclusions and the parallel `runtime-results` job required by `green`.
+The broker can discover that job while queued. Hosted tests proceed independently.
+The owner must report success for all four jobs on the exact tested commit,
+run and attempt. Failure, cancellation or missing evidence fails verification.
+Private failures retain their journals in the private run. Forks use the full
+hosted matrices. Disable the variable and start a fresh event to recover a
+stalled run.
 
 The first Bun shard also runs the source CLI worker-relaunch smoke on pull
 requests and pushes to `main`. If the smoke fails, the shard fails and
