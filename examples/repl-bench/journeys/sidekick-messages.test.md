@@ -15,7 +15,7 @@
             <ReplBench.SidekickProvider.Requests method="session/prompt" includeSetup={true} as="all" />
             <AssertEquals actual={all.length} expected={2} />
             <AssertStringIncludes actual={all[0].payload} expected="Initialize this Sidekick for an ACP attachment." />
-            <Terminal.WaitForText text={follow ? "∞ Loop" : "∞+ Loop"} />
+            <Terminal.WaitForText text={follow ? "↻ Loop" : "✎ Loop"} />
             <File path="queue-release">release</File>
             <If condition={!follow}>
               <Terminal.WaitForText text="Round 1 · ✓ completed" />

@@ -212,6 +212,9 @@ export class SidekickStoppedUnsent extends SidekickStopped {}
  */
 export class SidekickLoopStopped extends SidekickOwnerError {}
 
+/** A step of the loop failed after this message was sent, and the next message continues the run. */
+export class SidekickLoopFailed extends SidekickOwnerError {}
+
 export class WaitingAttachmentCancelled extends SidekickOwnerError {}
 
 export class SidekickContinuationUnavailable extends Error {
@@ -652,6 +655,8 @@ export interface SidekickOwner {
   readonly configurationRefusal: string | undefined;
   /** Why the loop waits to be started again, or none while it does not. */
   readonly loopStopped: LoopProblem | undefined;
+  /** Which step failed after the last message was sent, until the next message. */
+  readonly loopFailed: LoopProblem | undefined;
   /** Whether the message in hand is neither saved nor given to any session. */
   readonly unsent: boolean;
   /** Start a stopped loop again, because the person asked. */
@@ -2808,6 +2813,8 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
     let active = loopFile.latest;
     /** Why the program in use is not started again by itself. */
     let loopStopped: LoopProblem | undefined;
+    /** Which step ended it after the last message was sent. */
+    let loopFailed: LoopProblem | undefined;
     /** One start or replacement of the document at a time. */
     const arranging = turns();
     let parked: { resolve(text: string): void } | undefined;
@@ -2890,6 +2897,22 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       moved();
     }
 
+    /** Why the document ended, without text that looks like a secret. */
+    function* problemOf(end: Result<unknown>, finished: string): Operation<LoopProblem> {
+      const found: LoopProblem = end.ok
+        ? { reason: finished }
+        : end.error instanceof SidekickLoopError
+          ? end.error.problem
+          : { reason: end.error.message };
+      const screened = yield* screen(JSON.stringify(found));
+      return screened.ok
+        ? found
+        : {
+            ...found,
+            reason: "A step failed, and its reason holds text that looks like a secret.",
+          };
+    }
+
     /** Keep the document stopped until the person or another program starts it. */
     function* blockLoop(
       writer: SidekickWriter,
@@ -2897,18 +2920,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       end: Result<unknown>,
       finished: string,
     ): Operation<void> {
-      const found: LoopProblem = end.ok
-        ? { reason: finished }
-        : end.error instanceof SidekickLoopError
-          ? end.error.problem
-          : { reason: end.error.message };
-      const screened = yield* screen(JSON.stringify(found));
-      const problem = screened.ok
-        ? found
-        : {
-            ...found,
-            reason: "A step failed, and its reason holds text that looks like a secret.",
-          };
+      const problem = yield* problemOf(end, finished);
       loopStopped = problem;
       yield* writer.append({ kind: "loop-stopped", run, ...problem });
       reportLoop();
@@ -2928,6 +2940,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       yield* endLoop();
       active = loopFile.latest;
       loopStopped = undefined;
+      loopFailed = undefined;
       reportLoop();
       if (running && storage !== undefined) {
         yield* startLoop(storage.writer, false);
@@ -3288,6 +3301,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         queued: undefined,
       };
       exchanging = exchange;
+      loopFailed = undefined;
       let settled = false;
       // The document comes down before the turns and evaluations it waits on,
       // which this exchange's own scope holds.
@@ -3347,10 +3361,13 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           answered(exchange.last);
         }
         if (end !== undefined && !end.ok && !exchange.failed) {
+          const problem = yield* problemOf(end, "");
+          loopFailed = problem;
+          moved();
           return {
             result: Err(
-              new SidekickOwnerError(
-                `Sidekick's loop stopped: ${end.error instanceof SidekickLoopError ? loopProblemText(end.error.problem) : end.error.message}`,
+              new SidekickLoopFailed(
+                `Sidekick's loop stopped: ${loopProblemText(problem)}`,
                 exchange.last,
               ),
             ),
@@ -4209,6 +4226,9 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       },
       get loopStopped(): LoopProblem | undefined {
         return loopStopped;
+      },
+      get loopFailed(): LoopProblem | undefined {
+        return loopFailed;
       },
       get unsent(): boolean {
         return working !== undefined && unsent !== undefined;

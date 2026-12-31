@@ -80,7 +80,7 @@
         <AssertEquals actual={start.column} expected={use.column+24} />
       </Each>
       <Repl.Focus.Message />
-      <Each in={["Send","∞","xmd-test-","Start new chat","Use saved instruction"]} let="focused">
+      <Each in={["Send","↻","xmd-test-","Start new chat","Use saved instruction"]} let="focused">
         <Terminal.Key key="Alt+ArrowUp" />
         <Terminal.WaitForText text={focused} focused={true} />
       </Each>

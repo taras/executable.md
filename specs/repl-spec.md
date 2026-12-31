@@ -887,6 +887,12 @@ save of a changed default selects the file it was saved to. A project file is ne
 used because of its name or its place, and the session keeps no copy, so a later
 launch names the file again.
 
+When a file is selected, the command printed on exit includes
+`--sidekick-loop` and the selected file’s absolute path as one shell-quoted
+argument. This includes a file selected by the first Save. Running the command
+from another directory selects the same file. With no file selected the command
+omits the option. The `xmd:` location never carries the loop selection.
+
 The REPL watches the selected file as it watches the
 [bundled checklist](#editing-the-bundled-todo-list), including one an editor replaces
 with a rename and one named through a link. When the link is pointed at another file, the REPL
@@ -921,15 +927,17 @@ component, invalid syntax or text that secret detection refuses cannot run.
 
 ### Opening and changing it
 
-`∞ Loop` stands after the settings button and opens the loop in the
+`↻ Loop` stands after the settings button and opens the loop in the
 [document editor](#editing-a-project-document), where everything said there about
 text, selections, co-editing, **Undo**, **Format**, disk conflicts and unsaved edits
 applies. Because the person asked for it, focus goes to the text. Opening it over a
 document with unsaved changes asks as any other document does.
 
-The button and the heading say which loop is in use: `∞ Loop` and a grey `Default`
-for the packaged text, or a violet `∞+ Loop` and `Customized` for any other. The button
-is named `Loop, default` or `Loop, customized`. A loop that is only edited, or saved
+The button and the heading say which loop is in use: `↻ Loop` and a grey `Default`
+for the packaged text, or a violet `✎ Loop` and `Customized` for any other. The button
+is named `Loop, default` or `Loop, customized`. Each icon takes one cell.
+When the controls do not fit, the icon stands alone. Switching revisions keeps
+the neighboring controls in place. A loop that is only edited, or saved
 and not yet in use, changes neither.
 
 ```text
@@ -1015,7 +1023,20 @@ next message.
 
 A document that ends without asking for a message stops in the same way. One that fails
 after its message was sent does not: the message reports the error, and the next
-message [continues the run](#the-conversation-loop).
+message [continues the run](#the-conversation-loop). Until then the chat gives the whole
+reason under `× Loop step failed`, with **Open loop** and no **Retry**. A changed loop
+that comes into use removes it too:
+
+```text
+[S] × Loop step failed
+    Line 13: Command failed (exit 3): not approved
+
+     Open loop
+```
+
+In both cases the line is that of the step that failed, an element or a code block, and
+not of a `<Loop>` or another element around it. This also holds for a step in a `<Spawn>`,
+whatever the steps beside it do.
 
 ## Testing session components
 
@@ -2616,7 +2637,7 @@ Sidekick works and asks, with six messages waiting and the chat scrolled up:
    [U] Weigh parcel 2.                              X
    ↓ 4 more
 
-  gpt-6.2-sol medium   ∞      Enqueue   Stop Sidekick
+  gpt-6.2-sol medium   ↻      Enqueue   Stop Sidekick
  ┌───────────────────────────────────────────────────┐
  │ Send sidekick a message                           │
  └───────────────────────────────────────────────────┘
@@ -2630,7 +2651,7 @@ This is it at 72×20:
    [U] Weigh parcel 1.                                              X
    ↓ 5 more
 
- gpt-6.2-sol medium   ∞   Answer Sidekick     Enqueue   Stop Sidekick
+ gpt-6.2-sol medium   ↻   Answer Sidekick     Enqueue   Stop Sidekick
 ┌────────────────────────────────────────────────────────────────────┐
 │ Send sidekick a message                                            │
 └────────────────────────────────────────────────────────────────────┘
@@ -2661,8 +2682,8 @@ nothing is asked, so a question that arrives moves no control and changes no nam
 Alt+Up walks from Message through the controls from right to left, then **Answer
 Sidekick** when it sits in the divider, the waiting messages and `Jump to latest ↓`.
 Alt+Down walks back to Message.
-The loop button opens [Sidekick's loop](#sidekicks-loop). It reads `∞ Loop` in the
-ordinary button colour while the packaged loop is in use, and `∞+ Loop` in violet
+The loop button opens [Sidekick's loop](#sidekicks-loop). It reads `↻ Loop` in the
+ordinary button colour while the packaged loop is in use, and `✎ Loop` in violet
 (`#b8a8ec`) for any other. Stop, Send and Enqueue are filled rectangles (`#26343e`) with
 one cell of fill on either side of the full title. Stop Sidekick's title is coral (`#c3756e`). Send and Enqueue are light
 (`#e6ecf0`) with a message and remain visible, muted (`#495259`) and disabled

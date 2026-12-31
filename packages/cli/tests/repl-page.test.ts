@@ -52,7 +52,7 @@ function composerShown(reading: ScreenReading): boolean {
 }
 
 /** The Sidekick's loop toggle, which shares its row with the Sidekick's Send. */
-const LOOP = "∞";
+const LOOP = "↻";
 
 /** The Sidekick's own Send, scoped by the one bounded layout statement made here. */
 const SIDEKICK_SEND: ScreenScope = { onRow: LOOP, rightOf: LOOP };

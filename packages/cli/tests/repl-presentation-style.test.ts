@@ -1097,7 +1097,7 @@ describe("REPL appearance - the archive's inks, from the mounted terminal", () =
         read.children.forEach(walk);
       };
       presentationFor(view, measuringContext(WIDE)).descriptions.forEach(walk);
-      const label = loop === "default" ? "∞ Loop" : "∞+ Loop";
+      const label = loop === "default" ? "↻ Loop" : "✎ Loop";
       expect(found).toEqual([
         {
           key: "loop",
@@ -1107,6 +1107,8 @@ describe("REPL appearance - the archive's inks, from the mounted terminal", () =
       const observed = yield* presenter.commit(view);
       const button = placed(observed, "loop");
       expect(textOf(presenter.grid, button).trim()).toBe(label);
+      // One cell of fill, one of icon, the word, and one of fill, whichever loop is in use.
+      expect(button.width).toBe(8);
       expect(presenter.grid.styleAt(button.x + 1, button.y).foreground).toBe(
         loop === "default" ? 0xe6ecf0 : 0xb8a8ec,
       );

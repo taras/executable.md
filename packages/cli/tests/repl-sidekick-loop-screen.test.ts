@@ -21,6 +21,7 @@ import { settledReading } from "./support/mounted-history.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading, ScreenScope } from "./support/repl-page.ts";
 import {
+  CUSTOMIZED_LOOP,
   LOOP,
   REPLY_ONLY_LOOP,
   sidekickIdle,
@@ -47,7 +48,7 @@ function* toSidekick(page: ReplPage): Operation<void> {
 }
 
 function* openLoop(page: ReplPage): Operation<ScreenReading> {
-  yield* page.press(LOOP);
+  yield* page.press(page.screen().loop === "customized" ? CUSTOMIZED_LOOP : LOOP);
   return yield* page.until("the loop in the editor", editing);
 }
 
@@ -156,8 +157,14 @@ describe("Sidekick's loop on the screen", () => {
       yield* page.until("the loop closed", (one) => !editing(one));
       yield* toSidekick(page);
       yield* page.until("the changed loop", (one) => one.loop === "customized");
-      expect(ink(page, "∞+")).toBe(REPL_PALETTE.loopCustomized);
+      expect(ink(page, CUSTOMIZED_LOOP)).toBe(REPL_PALETTE.loopCustomized);
       expect(page.repl.fake.prompts).toHaveLength(0);
+
+      // The loop this session chose for itself is the one the exit names.
+      page.repl.terminal.end();
+      yield* awaited("the command over", () => page.repl.outcome() !== undefined);
+      const left = page.repl.outcome();
+      expect(left?.ok && left.value.loopPath).toBe(file);
     });
 
     it(`says at ${at} why the loop stopped, keeps the message, and starts again when asked`, function* () {
@@ -202,6 +209,47 @@ describe("Sidekick's loop on the screen", () => {
   }
 
   for (const size of [WIDE, NARROW]) {
+    it(`says at ${size.columns}x${size.rows} the whole reason a step failed after the message was sent, and goes on`, function* () {
+      const reason = `The check of the published packages found that the ${"very ".repeat(30)}last one is missing.`;
+      const { page } = yield* useFilePage(
+        size,
+        `<Loop>
+<Sidekick.NextMessage as="input" />
+<Prompt as="code">{input}</Prompt>
+<If condition={input === "publish it"}><Fail message="${reason}" /></If>
+<Sidekick.Evaluate code={code} as="result" />
+</Loop>
+`,
+      );
+      const { fake } = page.repl;
+      fake.script({ reply: "<Output>Not shown.</Output>" });
+      yield* say(page, "publish it");
+      const shown = yield* page.until(
+        "the failed step",
+        (one) => one.shows("× Loop step failed") && one.shows("missing.") && sidekickIdle(one),
+      );
+      const { row, column } = shown.locate("× Loop step failed");
+      const said = shown.rows
+        .slice(row)
+        .map((one) =>
+          one
+            .slice(column)
+            .split(/[│┃▌▐█]/)[0]
+            .trim(),
+        )
+        .join(" ");
+      expect(said).toContain(`Line 4: ${reason}`);
+      expect(shown.shows("Open loop")).toBe(true);
+      expect(shown.shows("Retry")).toBe(false);
+      expect(shown.shows("× Sidekick's loop stopped")).toBe(false);
+
+      fake.script({ reply: "<Output>Went on.</Output>" });
+      yield* say(page, "go on");
+      yield* page.until("the next reply", (one) => one.shows("Went on.") && sidekickIdle(one));
+      expect(page.screen().shows("× Loop step failed")).toBe(false);
+      expect(fake.prompts).toHaveLength(2);
+    });
+
     it(`keeps a message at ${size.columns}x${size.rows} that Stop reached during setup, until Start Sidekick`, function* () {
       const directory = yield* useTemporary("xmd-loop-screen-stop-");
       const [started, ready] = [join(directory, "started"), join(directory, "ready")];

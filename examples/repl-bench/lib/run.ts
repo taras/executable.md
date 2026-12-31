@@ -89,7 +89,7 @@ export function* assertPinnedWorktree(checkout: string, expectedRevision: string
   yield* checkoutState(checkout, expectedRevision);
 }
 
-function* denoCache(executable: string, checkout: string) {
+export function* denoCache(executable: string, checkout: string) {
   return yield* scoped(function* () {
     yield* Stdio.around(
       {

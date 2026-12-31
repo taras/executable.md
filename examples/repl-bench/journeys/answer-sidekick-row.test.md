@@ -32,11 +32,11 @@
       <Terminal.WaitForText text="Enqueue   Stop Sidekick" row={controls} endOfLine={true} />
       <Terminal.WaitForText text="Answer Sidekick" row={controls - size[3]} as="open" />
       <Terminal.WaitForText text="─────" row={controls - 1} />
-      <Terminal.WaitForText text="∞" row={controls} as="loop" />
+      <Terminal.WaitForText text="↻" row={controls} as="loop" />
       <If condition={size[3] === 1}>
         <Terminal.WaitForText text="xmd-test-" at={{row:controls,column:open.column}} />
         <Else>
-          <Terminal.WaitForText text={size[4] < 80 ? "∞   Answer Sidekick" : "∞ Loop   Answer Sidekick"} at={loop} />
+          <Terminal.WaitForText text={size[4] < 80 ? "↻   Answer Sidekick" : "↻ Loop   Answer Sidekick"} at={loop} />
         </Else>
       </If>
       <Terminal.WaitForText text="Gate log 45." as="last" />
@@ -54,7 +54,7 @@
       <Terminal.Click at={close} />
       <Terminal.WaitForText text="Answer Sidekick" at={open} focused={true} />
       <Terminal.WaitForText text="Gate log 45." at={last} />
-      <Terminal.WaitForText text="∞" at={loop} />
+      <Terminal.WaitForText text="↻" at={loop} />
       <Terminal.Screenshot name={"focused-" + name} />
       <Repl.Focus.Message />
     </Each>

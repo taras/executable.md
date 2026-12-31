@@ -50,6 +50,8 @@ export interface SidekickLoopFile {
   readonly packaged: string;
   /** The selected file, as the person can name it again, or none for the packaged loop. */
   readonly path: string | undefined;
+  /** The same file from any directory. */
+  readonly absolutePath: string | undefined;
   readonly problem: LoopFileProblem | undefined;
   /** The newest text that can run. */
   readonly latest: string;
@@ -289,6 +291,9 @@ export function* useSidekickLoopFile(options: {
       }
       const inside = relative(resolve(directory), file);
       return inside.startsWith("..") || isAbsolute(inside) ? file : inside;
+    },
+    get absolutePath() {
+      return file;
     },
     get problem() {
       return problem;

@@ -279,6 +279,7 @@ import type { SidekickLoopFile } from "./sidekick/loop-file.ts";
 import { LOOP_DOCUMENT } from "./sidekick/loop-record.ts";
 import {
   SidekickContinuationUnavailable,
+  SidekickLoopFailed,
   SidekickLoopStopped,
   SidekickOwnerError,
   SidekickStopped,
@@ -402,6 +403,7 @@ function skipCompletionNotice(error: Error): boolean {
     error instanceof SidekickStopped ||
     // The chat shows why, with what can be done about it.
     error instanceof SidekickLoopStopped ||
+    error instanceof SidekickLoopFailed ||
     (error instanceof SidekickOwnerError && error.failedTurn?.turn != null)
   );
 }
@@ -481,6 +483,8 @@ export interface ReplOutcome {
   readonly refusal: string | undefined;
   /** The project-relative path of an open document kept with unsaved edits, when leaving with one. */
   readonly unsavedDocument?: string;
+  /** The absolute path of the selected loop file, or none for the packaged loop. */
+  readonly loopPath?: string;
 }
 
 export interface ReplStartup {
@@ -6014,15 +6018,19 @@ function* drive(
   if (outcome.ok && departingQueue !== undefined) {
     yield* repository.saveSidekickQueue(execution, departingQueue);
   }
-  if (outcome.ok && documents !== undefined) {
-    if (documents.flush !== undefined) {
-      yield* documents.flush();
-    }
-    if (documents.current?.edited === true) {
-      return Ok({ ...outcome.value, unsavedDocument: documents.current.path });
-    }
+  if (outcome.ok && documents?.flush !== undefined) {
+    yield* documents.flush();
   }
-  return outcome;
+  if (!outcome.ok) {
+    return outcome;
+  }
+  const unsavedDocument = documents?.current?.edited === true ? documents.current.path : undefined;
+  const loopPath = loop.absolutePath;
+  return Ok({
+    ...outcome.value,
+    ...(unsavedDocument === undefined ? {} : { unsavedDocument }),
+    ...(loopPath === undefined ? {} : { loopPath }),
+  });
 }
 
 /**
@@ -6240,6 +6248,7 @@ function sidekickReadingOf(
     ...projectRows(read.value, owner.previewing, live),
     feedback: read.value.feedback,
     ...(owner.loopStopped === undefined ? {} : { loopStopped: loopProblemText(owner.loopStopped) }),
+    ...(owner.loopFailed === undefined ? {} : { loopFailed: loopProblemText(owner.loopFailed) }),
     responseActivity:
       live?.componentActivity !== undefined
         ? { reply: itemKey(live.conversation, live.response), activity: live.componentActivity }

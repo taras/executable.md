@@ -226,7 +226,7 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
     const busyControls = expectWholeTrayControls(busyPresenter, busy, {
       "sidekick:configure": "claude-opus-4-6",
       "sidekick:stop": "Stop Sidekick",
-      loop: "∞ Loop",
+      loop: "↻ Loop",
       "sidekick:send": "Enqueue",
       "sidekick:latest": "Jump to latest",
     });
@@ -271,7 +271,7 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
       }
       const controls = expectWholeTrayControls(idlePresenter, observed, {
         "sidekick:configure": "claude-opus-4-6 medium",
-        loop: "∞ Loop",
+        loop: "↻ Loop",
         "sidekick:send": "Send",
         "sidekick:latest": "Jump to latest",
       });
@@ -300,7 +300,7 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
     );
     const paddedControls = expectWholeTrayControls(presenter, padded, {
       "sidekick:configure": "claude-opus-4-6-20260514 high-reasoning",
-      loop: "∞ Loop",
+      loop: "↻ Loop",
       "sidekick:send": "Send",
     });
     expect(paddedControls.get("sidekick:configure")?.width).toBe(41);
@@ -326,7 +326,7 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
     );
     expectWholeTrayControls(presenter, elided, {
       "sidekick:configure": "…",
-      loop: "∞",
+      loop: "↻",
       "sidekick:send": "Send",
     });
 

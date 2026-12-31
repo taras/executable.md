@@ -22,6 +22,12 @@ selects that file. Later saves write to it. Nothing finds a loop by itself, and 
 session keeps no copy, so a later launch names the file again. Reopening a session
 accepts the option too.
 
+**The reopen command carries the selection.** As agreed in [#1966](https://github.com/taras/executable.md/issues/1966),
+the command includes the full path so it still selects the same program when
+run from another directory. A shared location cannot choose a program to run,
+so the path stays outside the URL. The button identifies the active text with
+one cell for either icon so changing revisions keeps neighboring controls in place.
+
 **Any valid change to that file is used.** The writer does not matter: the editor,
 another program and Sidekick's own tools are all trusted, because the person selected
 the file. Text the editor has not saved is not used, and the editor never saves
