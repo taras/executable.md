@@ -13,10 +13,9 @@ import {
   inlineSource,
   parseJson,
   SecretDetectedError,
-  SOURCE_POSITION_FIELD,
   validateDocument,
 } from "@executablemd/core";
-import type { Json, JsonObject } from "@executablemd/core";
+import type { Json, JsonObject, SourcePosition } from "@executablemd/core";
 import { Component, Execution } from "@executablemd/core/api";
 import type { GeneratedSelection } from "@executablemd/core/api";
 import { executeInstalled, SearchProject, useSecretInputs } from "@executablemd/core/host";
@@ -31,7 +30,6 @@ import {
 } from "@executablemd/durable-streams";
 import type { DurableEvent, DurableStream } from "@executablemd/durable-streams";
 import { Stdio } from "@effectionx/process";
-import { z } from "zod";
 import { API, useHostFiles } from "@executablemd/runtime";
 import type { HostFilesAccess } from "@executablemd/runtime";
 import { Err, Ok, race, resource, scoped, sleep } from "effection";
@@ -421,67 +419,59 @@ export function* checkLoop(
     : { reason: `The loop cannot be saved in the session: ${screened.error.message}` };
 }
 
-const authoredPosition = z.looseObject({
-  path: z.literal(INLINE_SOURCE_PATH),
-  line: z.number().int().positive(),
-});
-
-const codeBlock = z.looseObject({
-  type: z.enum(["exec", "eval"]),
-  [SOURCE_POSITION_FIELD]: authoredPosition,
-});
-
-const exitedBadly = z.looseObject({ exitCode: z.number().refine((code) => code !== 0) });
-
 /** Remember which line of the document the latest failure came from. */
 function locating(): {
   readonly installation: ExecutionInstallation;
-  line(error: Error, events: readonly DurableEvent[]): number | undefined;
+  line(error: Error): number | undefined;
 } {
   let caught: { readonly error: Error; readonly line: number | undefined } | undefined;
+  // A code block is no element, so the element around it is what catches its failure.
+  let block: number | undefined;
   return {
     installation: {
       *install() {
         yield* Component.around({
+          *applyModifiers([modifiers, context], next) {
+            block = lineOf(context.position);
+            const result = yield* next(modifiers, context);
+            if (result.exitCode === 0) {
+              block = undefined;
+            }
+            return result;
+          },
           *expand([request], next) {
+            block = undefined;
             try {
               yield* next(request);
+              // Whatever failed inside it was handled there.
+              caught = undefined;
+              block = undefined;
             } catch (error) {
-              const { position } = request.expansion;
-              // The innermost element of this document that failed is the one to name.
+              // The innermost step of this document that failed is the one to name.
               if (
                 error instanceof Error &&
                 (caught?.error !== error || caught.line === undefined)
               ) {
-                caught = {
-                  error,
-                  line: position?.path === INLINE_SOURCE_PATH ? position.line : undefined,
-                };
+                caught = { error, line: block ?? lineOf(request.expansion.position) };
               }
+              block = undefined;
               throw error;
             }
           },
         });
       },
     },
-    line(error, events) {
-      if (caught?.line !== undefined && error.message.includes(caught.error.message)) {
-        return caught.line;
-      }
-      // A code block is no element, so its line is only in its own event.
-      for (const event of events.toReversed()) {
-        const ran = event.type === "yield" ? codeBlock.safeParse(event.description) : undefined;
-        if (event.type === "yield" && ran?.success === true) {
-          const { status } = event.result;
-          const failed =
-            status === "err" ||
-            (status === "ok" && exitedBadly.safeParse(event.result.value).success);
-          return failed ? ran.data[SOURCE_POSITION_FIELD].line : undefined;
-        }
-      }
-      return undefined;
+    line(error) {
+      return caught?.line !== undefined && error.message.includes(caught.error.message)
+        ? caught.line
+        : block;
     },
   };
+}
+
+/** The line, where it is one of the loop's own document. */
+function lineOf(position: Readonly<SourcePosition> | undefined): number | undefined {
+  return position?.path === INLINE_SOURCE_PATH ? position.line : undefined;
 }
 
 /** Run the document to its end, which for the packaged one is being stopped. */
@@ -526,7 +516,7 @@ export function runSidekickLoop(
     if (end.ok) {
       return end;
     }
-    const line = failures.line(end.error, yield* stream.readAll());
+    const line = failures.line(end.error);
     return Err(
       new SidekickLoopError({
         reason: end.error.message,

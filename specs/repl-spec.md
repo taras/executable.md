@@ -1010,6 +1010,9 @@ A document that ends without asking for a message stops in the same way. One tha
 after its message was sent does not: the message reports the error, and the next
 message [continues the run](#the-conversation-loop).
 
+In both cases the line is that of the step that failed, an element or a code block, and
+not of a `<Loop>` or another element around it.
+
 ## Testing session components
 
 After ordinary File entries create a component and its companion test, a
