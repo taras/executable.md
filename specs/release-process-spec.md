@@ -583,18 +583,43 @@ digest carries valid provenance from this repository, not that it was attested
 exactly once — GitHub accepts more than one attestation for a subject, and
 verification is satisfied by any valid one.
 
-A rerun of a failed npm job re-observes the release run and downloads the same
-`bun-npm-rehearsal` artifact, so it republishes nothing and publishes the same
-bytes the first attempt would have. Two things make that hold. A rerun keeps its
-run's id, so a `release.yml` rerun does not move the id the gate reports; and a
-rerun of failed jobs in `publish-packages.yml` leaves the succeeded `version`
-job alone, so the id it already reported is the one the retried calls receive.
+A rerun of a failed npm job publishes the bytes the first attempt would have,
+because it reaches the same `bun-npm-rehearsal` artifact. Which run it reads
+depends on how the rerun was started, and both answers are the same run:
 
-What does expire is the artifact: `bun-npm-rehearsal` is retained for seven
-days. Past that the download fails and no package publishes — the refusal a
-missing artifact is owed, not a fallback build. Recovering a release that old
-means rerunning `release.yml` on the tag, which rebuilds and reuploads the
-artifact under the same run id, and then rerunning the npm jobs.
+- **Rerunning failed jobs** leaves the succeeded `version` job alone. Its
+  outputs persist, so the retried calls receive the run id it already reported
+  — the gate does not observe anything a second time.
+- **Rerunning all jobs** runs `version` again, which observes the release run
+  afresh. It selects on tag, commit, event and success, and a rerun of
+  `release.yml` keeps its own run id, so a second observation of a released tag
+  names the run the first one did.
+
+Each of those windows closes, and they close for different reasons. GitHub
+allows a run to be re-run for 30 days after it completes, which bounds every
+rerun above — the npm jobs, the `release` job and the rehearsal's own build and
+consumer jobs alike. `bun-npm-rehearsal` is retained for 30 days on a production
+tag build to match that window, so inside it the bytes are there whenever a
+rerun is possible at all (§15). A dispatched rehearsal keeps its copy for seven
+days, because it publishes nothing.
+
+**When the verified bytes are gone or the rerun window has closed, stop.** The
+download fails and no package publishes, which is the refusal a missing artifact
+is owed. Do not rerun `release.yml` on a published tag to replace the artifact:
+that run also re-runs the jobs that build, verify, attest and upload the
+executables, and it would overwrite the binaries and `checksums.txt` already
+attached to a published release with bytes nobody asked for. A retry of a
+package job never had any power over those binaries and must not be given one
+by that route. What is left is **§2's procedure, unchanged**: bump the manifests
+to a new version, merge, and publish a new draft release. Partial publication is
+safe to leave behind — npm's per-package guard and `deno publish`'s per-member
+filter mean the version that did publish stays published and a fresh version
+publishes normally — and §2 is the only supported way to put the missing
+packages on the registry.
+
+Nothing here lets a package republish a version npm already carries, and nothing
+here replaces a released binary. Both of those are properties of the tag that
+produced them; a release that cannot be completed is superseded, not repaired.
 
 ## 8. Preparation, build isolation, and release verification
 
@@ -1640,6 +1665,15 @@ as `bun-npm-rehearsal` ([§10](#npm-tarballs-for-a-bun-rehearsal)) — a release
 publishes those exact tarballs, so this job builds the npm half of a release as
 well as proving it. It also prepares the Markdown and terminal transfer packets
 on the native Linux x64 Bun producer.
+
+That artifact is the one upload here whose retention depends on who called the
+workflow. A tag build keeps it for 30 days, GitHub's whole rerun window, so a
+failed npm job can be retried for as long as it can be retried at all (§7); a
+dispatched rehearsal keeps it for seven, like everything else these jobs upload,
+because a rehearsal publishes nothing. The condition reads `github.event_name`
+and `github.ref_type`, which under `workflow_call` describe the *caller's* run:
+a tag push through `release.yml` and a manual rehearsal are distinguishable
+nowhere else in this file.
 
 Each release target prepares in its own native runner and builds through
 `scripts/build-bun.ts`. Receiving targets admit their packet through

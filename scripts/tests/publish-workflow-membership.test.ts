@@ -364,6 +364,65 @@ describe("publish-one.yml publication path", () => {
 });
 
 /**
+ * The one artifact two workflows have to agree about: the rehearsal uploads it
+ * and a tag publishes out of it.
+ *
+ * How long it is kept is a recovery guarantee, not housekeeping. GitHub lets a
+ * run be re-run for 30 days, so a tag build keeps these bytes for 30 days and a
+ * failed npm job finds them for as long as it can be retried at all (spec §7).
+ * Keeping them seven days instead leaves a window where a rerun is offered and
+ * the bytes are gone — and the only way back from that is a new version, since
+ * rerunning a published tag's release would overwrite binaries that are already
+ * attested and attached.
+ */
+describe("the npm tarball artifact", () => {
+  /** Every `upload-artifact` step in a workflow file, by the artifact's name. */
+  function* uploads(file: URL): Operation<Map<string, Record<string, unknown>>> {
+    const document = object(matter(`---\n${yield* readTextFile(file)}\n---`).data, "workflow");
+    const found = new Map<string, Record<string, unknown>>();
+    for (const [name, value] of Object.entries(object(document.jobs, "jobs"))) {
+      const steps = object(value, `jobs.${name}`).steps;
+      for (const step of Array.isArray(steps) ? steps : []) {
+        const entry = object(step, `jobs.${name} step`);
+        if (typeof entry.uses === "string" && entry.uses.startsWith("actions/upload-artifact")) {
+          const inputs = object(entry.with, `jobs.${name} upload`);
+          found.set(String(inputs.name), inputs);
+        }
+      }
+    }
+    return found;
+  }
+
+  it("is kept for the whole rerun window on a tag build, and stays scratch otherwise", function* () {
+    const uploaded = yield* uploads(REHEARSAL_WORKFLOW);
+    const npm = uploaded.get("bun-npm-rehearsal");
+
+    // Under `workflow_call` these two describe the caller's run, which is the
+    // only thing that distinguishes a tag build from a dispatched rehearsal.
+    expect(npm?.["retention-days"]).toBe(
+      "${{ (github.event_name == 'push' && github.ref_type == 'tag') && 30 || 7 }}",
+    );
+
+    // And it is the only upload that makes the distinction: the rest are
+    // scratch under either trigger, because nothing publishes out of them.
+    const others = [...uploaded]
+      .filter(([name]) => name !== "bun-npm-rehearsal")
+      .map(([name, inputs]) => [name, inputs["retention-days"]]);
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.filter(([, retention]) => retention !== 7)).toEqual([]);
+  });
+
+  /**
+   * Producer and consumer naming the same artifact. They are in different
+   * files, and a rename on one side is a tag-time failure on the other.
+   */
+  it("is downloaded by the publisher under the name the rehearsal uploads", function* () {
+    expect([...(yield* uploads(REHEARSAL_WORKFLOW)).keys()]).toContain("bun-npm-rehearsal");
+    expect(yield* readTextFile(PUBLISH_ONE_WORKFLOW)).toContain("name: bun-npm-rehearsal");
+  });
+});
+
+/**
  * Both workflows refuse a tag the manifests do not declare, and they have to
  * refuse it for the same set of manifests. v0.13.0 is what it costs when they
  * disagree: `release.yml` read `packages/cli/deno.json` alone, passed, and
@@ -553,21 +612,6 @@ describe("the binary-release gate", () => {
   });
 
   /**
-   * One request per poll, and the id, status and conclusion all come out of it.
-   * Two requests could answer about two different runs, and the id handed to
-   * the publish jobs would then name a run nothing had seen succeed. The count
-   * is what holds that: a second query per poll doubles it.
-   */
-  it("reads the run's identity and state from one request", function* () {
-    const outcome = yield* runWait([releaseRun(4242, "in_progress", null)]);
-
-    expect({ requests: outcome.requests, sleeps: outcome.sleeps }).toEqual({
-      requests: 180,
-      sleeps: 180,
-    });
-  });
-
-  /**
    * Waiting out the budget on a run that has already lost would delay the
    * refusal by an hour and a half and publish nothing either way.
    */
@@ -587,16 +631,23 @@ describe("the binary-release gate", () => {
    * 180 polls of a run still in progress, each followed by a 30-second sleep:
    * a 90-minute sleep budget, where 60 polls bounded the wait at 30 minutes and
    * refused releases that were still building correctly (#1835).
+   *
+   * One request per poll, and the id, status and conclusion all come out of it.
+   * Two requests could answer about two different runs, and the id handed to the
+   * publish jobs would then name a run nothing had seen succeed. The request
+   * count against the sleep count is what holds that: a second query per poll
+   * doubles the first without moving the second.
    */
-  it("sleeps 90 minutes away before failing closed", function* () {
+  it("sleeps 90 minutes away before failing closed, one request per poll", function* () {
     const outcome = yield* runWait([releaseRun(4242, "in_progress", null)]);
 
     expect({
       code: outcome.code,
       requests: outcome.requests,
+      sleeps: outcome.sleeps,
       minutes: (outcome.sleeps * 30) / 60,
       runId: outcome.runId,
-    }).toEqual({ code: 1, requests: 180, minutes: 90, runId: undefined });
+    }).toEqual({ code: 1, requests: 180, sleeps: 180, minutes: 90, runId: undefined });
     expect(outcome.output).toContain("timed out waiting for release.yml");
   });
 

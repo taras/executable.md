@@ -74,12 +74,22 @@ jobs:
           set -euo pipefail
           bun --no-install --no-env-file scripts/build-npm-bun.ts "$VERSION" "$RUNNER_TEMP/rehearsal-npm"
           bun --no-install --no-env-file scripts/verify-npm-bun.ts "$VERSION" "$RUNNER_TEMP/rehearsal-npm/tarballs"
+      # These tarballs are what a tag publishes to npm, so on a production tag
+      # build they are kept as long as GitHub will let the run be re-run at all
+      # — 30 days — and a failed npm job inside that window finds the bytes it
+      # is owed. A rehearsal run publishes nothing, so its copy stays scratch at
+      # seven days.
+      #
+      # `github.event_name` under `workflow_call` is the *caller's* event, not
+      # this file's trigger: a tag push through release.yml reports `push` with
+      # a `tag` ref, and a dispatched rehearsal reports `workflow_dispatch`.
+      # That is the only thing here that knows which of the two is running.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: bun-npm-rehearsal
           path: ${{ runner.temp }}/rehearsal-npm/tarballs
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ (github.event_name == 'push' && github.ref_type == 'tag') && 30 || 7 }}
           overwrite: true
       - name: Package the verified transfers
         shell: bash
