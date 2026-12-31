@@ -270,7 +270,7 @@ function* owned(machine: Machine, state: string): Operation<Record<string, unkno
 }
 
 /** The tray of a Sidekick at rest: a working one offers Enqueue where Send was. */
-const AT_REST = new RegExp(`∞ Loop\\s+${SEND}\\b`);
+const AT_REST = new RegExp(`↻ Loop\\s+${SEND}\\b`);
 
 /**
  * Wait until the chat shows this many replies, the retained ones included, and

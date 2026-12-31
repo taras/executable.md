@@ -1173,11 +1173,148 @@ printf "setup\\n" >> ${join(dirname(loop.path), "log")}
       error: { message: expect.stringContaining("Broken step.") },
     });
     expect(held.owner.loopStopped).toBeUndefined();
+    expect(held.owner.loopFailed).toMatchObject({ line: 8, reason: "Broken step." });
     held.fake.script({ reply: DONE });
     valueOf(yield* held.owner.message("two"));
+    expect(held.owner.loopFailed).toBeUndefined();
     expect(yield* loop.logged()).toEqual(["setup"]);
     expect(held.fake.prompts.map(said)).toEqual(["one", "two"]);
   });
+
+  const steps = {
+    "a command": ["```bash exec", "exit 3", "```"],
+    "a command in a component's content": [
+      "<TempDir>",
+      "",
+      "```bash exec",
+      "exit 3",
+      "```",
+      "",
+      "</TempDir>",
+    ],
+    "an element in a component's content": [
+      "<TempDir>",
+      "",
+      '<Fail message="Broken step." />',
+      "",
+      "</TempDir>",
+    ],
+    "an evaluation": ["```js eval", 'throw new Error("Broken step.");', "```"],
+    "an element after a command that failed and was handled": [
+      "<PrintErrors>",
+      "",
+      "```bash exec",
+      "exit 3",
+      "```",
+      "",
+      "</PrintErrors>",
+      "",
+      '<Fail message="Broken step." />',
+    ],
+  };
+  for (const [what, step] of Object.entries(steps)) {
+    it(`names the line of ${what} inside its loops`, function* () {
+      const loop = yield* useLoop();
+      const lines = [
+        "<Loop>",
+        '<Sidekick.NextMessage as="input" />',
+        "<Loop>",
+        '<Prompt as="code">{input}</Prompt>',
+        "",
+        ...step,
+        "</Loop>",
+        "</Loop>",
+        "",
+      ];
+      yield* loop.write(lines.join("\n"));
+      const held = yield* useHarness(undefined, { loopPath: loop.path });
+      held.fake.script({ reply: DONE });
+      const line = what.includes("content") ? 8 : what.startsWith("an element") ? 14 : 6;
+      expect(yield* held.owner.message("one")).toMatchObject({
+        ok: false,
+        error: { message: expect.stringContaining(`Sidekick's loop stopped: Line ${line}: `) },
+      });
+    });
+  }
+
+  const concurrent = {
+    "while another finishes": ["true"],
+    "after another failed and was handled": ["<PrintErrors>", "exit 4", "</PrintErrors>"],
+  };
+  for (const [what, sibling] of Object.entries(concurrent)) {
+    it(`names the line of a command that fails ${what} beside it`, function* () {
+      const loop = yield* useLoop();
+      const finished = join(dirname(loop.path), "finished");
+      const command = (text: string) => ["", "```bash exec", text, "```", ""];
+      const [open, run, close] = sibling.length === 1 ? ["", sibling[0], ""] : sibling;
+      const lines = [
+        "<Loop>",
+        '<Sidekick.NextMessage as="input" />',
+        '<Prompt as="code">{input}</Prompt>',
+        "<All>",
+        "<Spawn>",
+        ...command(`while ! test -e ${finished}; do sleep 0.02; done; sleep 0.2; exit 3`),
+        "</Spawn>",
+        "<Spawn>",
+        open,
+        ...command(run),
+        close,
+        "<TempDir>",
+        ...command(`touch ${finished}`),
+        "</TempDir>",
+        "</Spawn>",
+        "</All>",
+        "</Loop>",
+        "",
+      ];
+      yield* loop.write(lines.join("\n"));
+      const held = yield* useHarness(undefined, { loopPath: loop.path });
+      held.fake.script({ reply: DONE });
+      expect(yield* held.owner.message("one")).toMatchObject({
+        ok: false,
+        error: { message: expect.stringContaining("Line 7: Command failed (exit 3)") },
+      });
+    });
+  }
+
+  const wrapped = {
+    "a command whose failure an element around it reports": [
+      8,
+      ['<File path="out.txt">', "", "```bash exec", "exit 3", "```", "", "</File>"],
+    ],
+    "a command that binds its result and is stopped by its timeout": [
+      6,
+      ['```bash timeout=50ms exec as="slow"', "sleep 5", "```"],
+    ],
+    "an element after a command that bound its failure": [
+      10,
+      ['```bash exec as="probe"', "exit 3", "```", "", '<Fail message="Broken step." />'],
+    ],
+  } as const;
+  for (const [what, [line, step]] of Object.entries(wrapped)) {
+    it(`names the line of ${what}`, function* () {
+      const loop = yield* useLoop();
+      yield* loop.write(
+        [
+          "<Loop>",
+          '<Sidekick.NextMessage as="input" />',
+          "<Loop>",
+          '<Prompt as="code">{input}</Prompt>',
+          "",
+          ...step,
+          "</Loop>",
+          "</Loop>",
+          "",
+        ].join("\n"),
+      );
+      const held = yield* useHarness(undefined, { loopPath: loop.path });
+      held.fake.script({ reply: DONE });
+      expect(yield* held.owner.message("one")).toMatchObject({
+        ok: false,
+        error: { message: expect.stringContaining(`Line ${line}: `) },
+      });
+    });
+  }
 });
 
 describe("selecting a loop file", () => {

@@ -631,7 +631,7 @@ function inks(title: string, colour: number): number[] {
 }
 
 /** The Loop button at the default loop, where its whole label fits. */
-const LOOP_LABEL = "∞ Loop";
+const LOOP_LABEL = "↻ Loop";
 
 /** The revised Flow 1 spec's exact composer colours. */
 const SPEC = Object.freeze({
@@ -1527,7 +1527,7 @@ describe("Configure keyboard, retained values and window ownership", () => {
     page.repl.fake.configuration(ADVERTISED);
     yield* configureOpened(page);
     const reading = page.screen();
-    const trigger = reading.locate("scribe", { onRow: "∞" });
+    const trigger = reading.locate("scribe", { onRow: "↻" });
     const agent = reading.locate("Agent");
     const value = reading.locate("scribe", { onRow: "Agent" });
     const model = reading.locate("Model");

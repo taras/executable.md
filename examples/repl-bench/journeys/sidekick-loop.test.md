@@ -6,8 +6,8 @@
       <XMD.Repl columns={size[0]} rows={size[1]} scenario={checkout + "/examples/repl-bench/fixtures/observed-follow.md"} waitTimeout="15s" expectExit={true} as="closed">
         <Repl.Focus.Message />
         <Terminal.WaitForText text="Send sidekick a message" />
-        <Terminal.WaitForText text="∞" as="button" />
-        <Terminal.WaitForText text="∞+" present={false} />
+        <Terminal.WaitForText text="↻" as="button" />
+        <Terminal.WaitForText text="✎" present={false} />
         <Terminal.Screenshot name={"loop-default-" + size[0]} />
         <Terminal.Click at={button} />
         <Terminal.WaitForText text="Sidekick loop  Default" />
@@ -33,7 +33,7 @@
         <Terminal.Click at={close} />
         <Terminal.WaitForText text="Restore default" present={false} />
         <Repl.Focus.Message />
-        <Terminal.WaitForText text="∞+" />
+        <Terminal.WaitForText text="✎" />
         <Terminal.Screenshot name={"loop-customized-" + size[0]} />
         <Terminal.Key key="Ctrl+C" />
       </XMD.Repl>
@@ -44,7 +44,7 @@
       {/* A later launch names the file, and a later save goes back to it */}
       <XMD.Repl columns={size[0]} rows={size[1]} resume={closed.resume} sidekick-loop="./sidekick-loop.md" waitTimeout="15s" expectExit={true} as="again">
         <Repl.Focus.Message />
-        <Terminal.WaitForText text="∞+" as="button" />
+        <Terminal.WaitForText text="✎" as="button" />
         <Terminal.Click at={button} />
         <Terminal.WaitForText text="Checked by the loop." />
         <Terminal.WaitForText text="Restore default" as="restore" />
@@ -96,7 +96,7 @@
     <Let as="broken" value={held + "\n\n<Nowhere />\n"} />
     <File path="loops/held.md">{held}</File>
     <XMD.Repl columns={160} rows={36} sidekick-agent={"node " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop="./loops/held.md" waitTimeout="15s">
-      <Terminal.WaitForText text="∞+ Loop" as="button" />
+      <Terminal.WaitForText text="✎ Loop" as="button" />
       <Repl.Focus.Message />
       <Terminal.Type text="Start the held checkout round." />
       <Terminal.Key key="Enter" />
@@ -204,7 +204,7 @@
     </Let>
     <File path="mine.md">{mine}</File>
     <XMD.Repl columns={160} rows={36} scenario={checkout + "/examples/repl-bench/fixtures/observed-follow.md"} sidekick-loop="./mine.md" waitTimeout="15s">
-      <Terminal.WaitForText text="∞+ Loop" as="button" />
+      <Terminal.WaitForText text="✎ Loop" as="button" />
       <Terminal.Click at={button} />
       <Terminal.WaitForText text="Sidekick loop  Customized" />
       <Terminal.Type text="<Nowhere /> " />
@@ -212,7 +212,7 @@
       <Terminal.WaitForText text="Save" as="save" />
       <Terminal.Click at={save} />
       <Terminal.WaitForText text="× Saved, but not used. Line 1:" />
-      <Terminal.WaitForText text="∞+ Loop" />
+      <Terminal.WaitForText text="✎ Loop" />
       <Terminal.Screenshot name="loop-saved-not-used" />
 
       <Terminal.WaitForText text="Restore default" as="restore" />
@@ -222,7 +222,7 @@
       <Terminal.Click at={last} />
       <Terminal.WaitForText text="Sidekick loop  Default" />
       <Terminal.WaitForText text="Edited" present={false} />
-      <Terminal.WaitForText text="∞+" present={false} />
+      <Terminal.WaitForText text="✎" present={false} />
       <Terminal.Screenshot name="loop-restored" />
     </XMD.Repl>
   </TempDir>

@@ -83,7 +83,7 @@
         <Terminal.WaitForText text="Queue gate held" />
 
         <Terminal.Focus target="sidekick-composer" />
-        <Terminal.WaitForText text="∞" as="controls" />
+        <Terminal.WaitForText text="↻" as="controls" />
         <Terminal.WaitForText text="Stop Sidekick" row={controls.row} />
         <Terminal.WaitForText text="Enqueue" row={controls.row} />
         <Each in={["Wait for tax check.", "Send results later."]} let="message">
@@ -137,7 +137,7 @@
           <Terminal.Screenshot name={"wrapped-queue-" + size[0]} />
         </Each>
         <Terminal.WaitForText text="[U] Compare the parcel image." as="last" />
-        <Each in={["Stop Sidekick","Enqueue","∞","xmd-test-","X"]} let="control">
+        <Each in={["Stop Sidekick","Enqueue","↻","xmd-test-","X"]} let="control">
           <Terminal.Key key="Alt+ArrowUp" />
           <Terminal.WaitForText text={control} focused={true} />
         </Each>
