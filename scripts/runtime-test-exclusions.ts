@@ -284,12 +284,6 @@ const COMPILED_BINARY: RuntimeExclusion[] = [
  */
 const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
   {
-    path: "packages/cli/tests/retained-repository-selection.test.ts",
-    reason:
-      "the subject is a REPL entry's managed selection: it clones and adds worktrees with real `git` children, holds their slots under a kernel-released exclusive advisory lock taken through the Deno runtime, and interrupts those children to observe their close. The placement record and its admission are provider-neutral and are proven on every runtime by packages/cli/tests/retained-repository-records.test.ts; that a runtime without the provider refuses a managed selector before it reaches a clone is proven by packages/cli/tests/repl-repositories-pty.test.ts, which runs everywhere",
-    issue: DERIVED_SCOPE,
-  },
-  {
     path: "packages/cli/tests/retained-repository-lifecycle.test.ts",
     reason:
       "holds managed slots and the retired common-directory sidecar under kernel-released exclusive advisory locks taken through the Deno runtime, and spawns a second Deno process to hold one across processes; Node and Bun expose no equivalent",
@@ -472,5 +466,11 @@ exclusions.node.push(
     reason:
       "the lexical Repository cases require a kernel advisory lock, which Node cannot provide",
     issue: "https://github.com/taras/executable.md/issues/1815",
+  },
+  {
+    path: "packages/cli/tests/retained-repository-selection.test.ts",
+    reason:
+      "managed REPL selection holds checkout slots under kernel advisory locks, which Node cannot provide",
+    issue: DERIVED_SCOPE,
   },
 );
