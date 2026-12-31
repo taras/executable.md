@@ -16,7 +16,7 @@
 import { appendCheckedRecord } from "./repl/record-file.ts";
 import type { JournalAppend } from "./repl/record-file.ts";
 import { type Operation, until } from "effection";
-import { ReplHost } from "./repl/host.ts";
+import { RecordWrite, ReplHost } from "./repl/host.ts";
 import type { ReplHostFact } from "./repl/host.ts";
 import { ReplStorage } from "./repl/storage.ts";
 import {
@@ -91,7 +91,10 @@ export function* installReplHost(host: ReplHostCapabilities): Operation<void> {
         yield* until(host.createExclusive(path, mode));
       },
       *appendRecord([path, record]: [string, string]): Operation<void> {
-        yield* until(host.appendRecord(path, record));
+        const started = yield* RecordWrite.get();
+        const write = host.appendRecord(path, record);
+        started?.(write);
+        yield* until(write);
       },
       *appendEntryRecord([path, record, check]: [string, string, JournalAppend]): Operation<void> {
         yield* appendCheckedRecord(path, record, check);

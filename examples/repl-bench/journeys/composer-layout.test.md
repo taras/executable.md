@@ -90,7 +90,7 @@
           <Terminal.WaitForText text="└" row={box.bottom} />
           <Let as="line" value={controls - 1} />
           <Terminal.WaitForText text="────────────────" row={line} endOfLine={true} as="divider" />
-          <Terminal.WaitForText text="scripted  ∞" row={controls} as="settings" />
+          <Terminal.WaitForText text="scripted   ↻" row={controls} as="settings" />
           <Terminal.WaitForText text="Send sidekick a message" row={box.top} as="message" />
           <Terminal.WaitForText text="Jump to latest" present={false} />
           <Terminal.Screenshot name={"composer-working-" + size.join("x")} />
@@ -126,11 +126,11 @@
 
           {/* The keyboard walks the controls in the order they are drawn */}
           <Repl.Focus.Message />
-          <Each in={["Stop Sidekick","Enqueue","∞","scripted"]} let="control">
+          <Each in={["Stop Sidekick","Enqueue","↻","scripted"]} let="control">
             <Terminal.Key key="Alt+ArrowUp" />
             <Terminal.WaitForText text={control} row={controls} focused={true} />
           </Each>
-          <Each in={["∞","Enqueue","Stop Sidekick"]} let="control">
+          <Each in={["↻","Enqueue","Stop Sidekick"]} let="control">
             <Terminal.Key key="Alt+ArrowDown" />
             <Terminal.WaitForText text={control} row={controls} focused={true} />
           </Each>
@@ -143,7 +143,7 @@
           <Terminal.Scroll at={chat} delta={-1} />
           <Terminal.WaitForText text="Jump to latest" at={jump} />
           <Repl.Focus.Message />
-          <Each in={["Stop Sidekick","Enqueue","∞","scripted"]} let="control">
+          <Each in={["Stop Sidekick","Enqueue","↻","scripted"]} let="control">
             <Terminal.Key key="Alt+ArrowUp" />
             <Terminal.WaitForText text={control} row={controls} focused={true} />
           </Each>
@@ -170,7 +170,7 @@
         <Terminal.WaitForText text="Stop Sidekick" as="stop" />
         <Terminal.Click at={stop} />
         <Terminal.WaitForText text="Stop Sidekick" present={false} />
-        <Terminal.WaitForText text="  Send" row={stop.row} endOfLine={true} />
+        <Terminal.WaitForText text="  Send   Start Sidekick" row={stop.row} endOfLine={true} />
         <Terminal.Screenshot name="composer-idle-72x20" />
       </XMD.Repl>
     </XMD.Build>

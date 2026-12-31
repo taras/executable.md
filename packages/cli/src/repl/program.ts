@@ -131,7 +131,11 @@ import {
   ROUND_STACK,
   SIDEKICK_WINDOW,
   DOCUMENT_BODY,
+  documentFaultLine,
   documentPassageBars,
+  savePathRows,
+  documentTitle,
+  LOOP_BUTTON_WORD,
   documentPassageControlRowCount,
   documentPassageRowCount,
   passageControlCells,
@@ -232,6 +236,7 @@ import type {
   ReplSessionError,
   ReplState,
   ReplView,
+  ReplWorkspace,
 } from "./application.ts";
 import {
   decodeLocation,
@@ -260,7 +265,6 @@ import { rootReads } from "./sidekick/requests.ts";
 import type { RootReading } from "./sidekick/requests.ts";
 import type { SubmitReceipt } from "./sidekick/controls.ts";
 import { pairedReplRepository, type SavedSidekickQueue } from "./sidekick/repository.ts";
-import type { SidekickWriter } from "./sidekick/history.ts";
 import { pairedLocation, bindRetainedPrefix } from "./sidekick/history.ts";
 import type { RetainedPrefix } from "./sidekick/history.ts";
 import { cwd, captureHostFilesAccess } from "@executablemd/runtime";
@@ -269,8 +273,14 @@ import type {
   PairedReplExecution,
   PairedReplRepository,
 } from "./sidekick/repository.ts";
+import { loopProblemText } from "./sidekick/loop.ts";
+import { SidekickLoop, useSidekickLoopFile } from "./sidekick/loop-file.ts";
+import type { SidekickLoopFile } from "./sidekick/loop-file.ts";
+import { LOOP_DOCUMENT } from "./sidekick/loop-record.ts";
 import {
   SidekickContinuationUnavailable,
+  SidekickLoopFailed,
+  SidekickLoopStopped,
   SidekickOwnerError,
   SidekickStopped,
   useSidekickOwner,
@@ -364,6 +374,7 @@ import {
   type ReplSelectionPoint,
 } from "./selection.ts";
 import { caretFor, caretRow, moveCaret, moveCaretFromRows, selectedText } from "./caret.ts";
+import type { ReplCaret } from "./caret.ts";
 import { createDocumentLayout, createProposalLayout } from "./document-layout.ts";
 import type { ReplDocumentWindow, ReplFittedProposal } from "./document-layout.ts";
 import {
@@ -390,6 +401,9 @@ import type { ReplLiveScreen } from "./live-screen.ts";
 function skipCompletionNotice(error: Error): boolean {
   return (
     error instanceof SidekickStopped ||
+    // The chat shows why, with what can be done about it.
+    error instanceof SidekickLoopStopped ||
+    error instanceof SidekickLoopFailed ||
     (error instanceof SidekickOwnerError && error.failedTurn?.turn != null)
   );
 }
@@ -453,6 +467,8 @@ export interface ReplProgramOptions {
   readonly sidekickAcp?: string;
   /** The location to reopen, or none to start a fresh execution. */
   readonly location?: string;
+  /** The file that runs Sidekick's conversation, in place of the packaged loop. */
+  readonly loop?: string;
   /** The repository root. Defaults to this host's per-user data directory. */
   readonly root?: string;
   /** Everything this command settled before it opened a terminal. */
@@ -467,6 +483,8 @@ export interface ReplOutcome {
   readonly refusal: string | undefined;
   /** The project-relative path of an open document kept with unsaved edits, when leaving with one. */
   readonly unsavedDocument?: string;
+  /** The absolute path of the selected loop file, or none for the packaged loop. */
+  readonly loopPath?: string;
 }
 
 export interface ReplStartup {
@@ -1251,16 +1269,33 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
   }
   const root = startup?.root ?? options.root ?? (yield* useReplRoot());
   const repository = pairedReplRepository(root, options.pagedHistory);
-  const execution = startup?.execution ?? (yield* repository.create());
-  if (startup === undefined) {
-    state = initialState(execution.id);
-  }
-  const workspace = pairedLocation(root, execution.id).directory;
+  // Named before it is created, so a loop that cannot run is refused while there
+  // is still no session to leave behind.
+  const id = startup?.execution.id ?? (yield* ReplHost.operations.identify());
+  const workspace = pairedLocation(root, id).directory;
   const profile =
     "finalize" in options.profile
       ? yield* options.profile.finalize(workspace, root)
       : options.profile;
   const projectCwd = profile.projectCwd ?? (yield* cwd());
+  const loop = yield* useSidekickLoopFile({
+    environment: { ...profile, projectCwd },
+    directory: projectCwd,
+    ...(options.loop === undefined ? {} : { path: options.loop }),
+  });
+  if (!loop.ok) {
+    return Err(
+      new ReplRefusedError(
+        `cannot use --sidekick-loop ${options.loop}. ${loop.error.message}`,
+        encodeLocation(state.route),
+      ),
+    );
+  }
+  yield* SidekickLoop.set(loop.value);
+  const execution = startup?.execution ?? (yield* repository.create(id));
+  if (startup === undefined) {
+    state = initialState(execution.id);
+  }
   if (
     startup !== undefined &&
     (yield* canonicalProject(projectCwd)) !== (yield* canonicalProject(startup.projectCwd))
@@ -1466,6 +1501,7 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
     workspace,
     tabs,
     documents,
+    loop.value,
   );
 }
 
@@ -2001,11 +2037,11 @@ function* drive(
   workspace: string,
   tabs: readonly OpenReplTab[],
   documents: ReplDocumentMount | undefined,
+  loop: SidekickLoopFile,
 ): Operation<Result<ReplOutcome>> {
   let state = start;
   let savedMessage = start.message;
   let departingQueue: SavedSidekickQueue | undefined;
-  let follow = true;
   /**
    * The execution as it stands, which an upgrade replaces.
    *
@@ -2290,7 +2326,6 @@ function* drive(
         visibleWindows?.has(READING_WINDOW) === true &&
         state.route.at === undefined &&
         state.pinnedDocument === undefined,
-      () => follow,
     );
 
     /**
@@ -2451,22 +2486,15 @@ function* drive(
 
     const admissions = createSidekickAdmission();
 
-    /** The chat writer as it stands, for a departure that has to join a write. */
-    function chatWriter(): SidekickWriter | undefined {
-      return execution.chat.form === "paired" ? execution.chat.writer : undefined;
-    }
-
     /**
      * Let go of the configuration job this screen admitted, truthfully.
      *
      * Established before the loop returns and before anything is cancelled,
      * because this scope is what owns the writer and the provider: once it
-     * unwinds they are gone. A save whose record has reached the file is
-     * *joined* — its bytes are on their way and this writer's memory of them is
-     * not there yet, so letting go between the two would leave the file holding
-     * a record nothing acknowledged and the next append free to overtake it. A
-     * job still waiting its turn has written nothing, so it is cancelled and
-     * publishes nothing.
+     * unwinds they are gone. A save whose record the host has begun to write is
+     * *joined* by the writer as the job is halted, so the file and the writer's
+     * memory of it agree. One the host has not begun has written nothing, so it
+     * is cancelled and publishes nothing.
      */
     function* releasing(): Operation<void> {
       const held = admissions.configuration;
@@ -2476,10 +2504,6 @@ function* drive(
       admissions.releaseConfiguration(held);
       const task = held.task;
       if (task === undefined) {
-        return;
-      }
-      if (held.kind === "save" && chatWriter()?.appending === "preferences") {
-        yield* task;
         return;
       }
       yield* task.halt();
@@ -2624,7 +2648,7 @@ function* drive(
     /** Each request's outstanding Sidekick decision, owned by this loop's scope. */
     const delegations = new Map<string, Delegation>();
     const sidekick: SidekickOwner = yield* useSidekickOwner({
-      follow: () => follow,
+      loop: { file: loop, environment: options.profile },
       assembly: options.profile.sidekickAssembly,
       projectCwd: options.profile.projectCwd,
       workspace,
@@ -3191,6 +3215,10 @@ function* drive(
      * The document as this frame offers it. A passage still being chosen shows its
      * highlight alone, so nothing is drawn over text the selection is moving through.
      */
+    function loopInUse(): NonNullable<ReplWorkspace["loop"]> {
+      return loop.inUse.source === loop.packaged ? "default" : "customized";
+    }
+
     function documentShown(): ReplDocumentReading | undefined {
       const shown = documents?.current;
       const choosing =
@@ -3222,7 +3250,7 @@ function* drive(
       return view.ok
         ? withWorkspace(
             withView(view.value, { documentFit }),
-            projectWorkspace(resolved.model, sidekick, dispatch.queue, follow),
+            projectWorkspace(resolved.model, sidekick, dispatch.queue, loopInUse()),
           )
         : errorPage(candidate, view.error, at);
     }
@@ -3728,6 +3756,31 @@ function* drive(
       });
     }
 
+    /** Show Sidekick's loop in the Round pane, with the text ready to type in. */
+    function* openLoop(): Operation<void> {
+      const opened: Result<unknown> =
+        documents?.openLocation === undefined
+          ? Err(new Error("The document editor is unavailable in this session."))
+          : yield* documents.openLocation(LOOP_DOCUMENT);
+      if (!opened.ok && documents?.current === undefined) {
+        state = Object.freeze({
+          ...state,
+          refusal: opened.error.message,
+          refusalOwner: "sidekick",
+        });
+        yield* remount();
+        return;
+      }
+      state = reduceRepl(state, { kind: "open-document" }, reading.model, liveNow()).state;
+      if (documents?.current?.prompting === true) {
+        state = Object.freeze({
+          ...state,
+          restore: Object.freeze({ kind: "reveal" as const, key: "document:control:keep" }),
+        });
+      }
+      yield* remount();
+    }
+
     /**
      * Record what the screen shows, where Back and Forward are drawn.
      *
@@ -3792,6 +3845,10 @@ function* drive(
       }
       if (action?.kind === "travel") {
         yield* travel(action.direction);
+        return false;
+      }
+      if (action?.kind === "open-loop") {
+        yield* openLoop();
         return false;
       }
       // Consecutive arrows share the painted rows, but each starts at the
@@ -3870,12 +3927,12 @@ function* drive(
         if (action.field !== String(documents.current?.loaded)) {
           return false;
         }
-        const passage = documents.current?.passage;
-        if (passage?.kind !== "drafting") {
+        const asked = askedText(documents.current);
+        if (asked === undefined) {
           return false;
         }
         if (action.kind === "copy-selection") {
-          yield* requestClipboardCopy(selectedText(passage.caret));
+          yield* requestClipboardCopy(selectedText(asked));
         } else if (action.kind === "type") {
           documents.editAsk?.({ kind: "type", text: action.text });
         } else if (action.kind === "erase") {
@@ -4077,9 +4134,11 @@ function* drive(
       // the draft moves no window, and measuring the reading beside it was the
       // single most expensive thing a keystroke did.
       let geometry = NOTHING_ADMITTED;
-      const size = yield* screen.size();
+      const needsGeometry = readsGeometry(dispatched.value.action);
+      const size = wheeled !== undefined || needsGeometry ? yield* screen.size() : undefined;
       if (
         wheeled !== undefined &&
+        size !== undefined &&
         carried !== undefined &&
         carried.state === state &&
         carried.focused === focused &&
@@ -4090,7 +4149,7 @@ function* drive(
         // this batch, which moved only its own window, or by the frame that
         // settled before it.
         geometry = carried.admission;
-      } else if (readsGeometry(dispatched.value.action)) {
+      } else if (needsGeometry && size !== undefined) {
         const ready = yield* prepareFrame(
           yield* rendering(),
           withView(yield* inputView(state, size, true), { frameAt }),
@@ -4238,7 +4297,7 @@ function* drive(
               yield* ensure(function* () {
                 admissions.releaseConfiguration(job);
                 if (switched && dispatch.queue.pending.length === 0) {
-                  yield* dispatch.resume();
+                  yield* dispatch.start();
                 }
                 referenceWait = undefined;
                 wakes.send({ kind: "session" });
@@ -4417,7 +4476,9 @@ function* drive(
               );
               const sent = yield* dispatch.send(text, held);
               if (!sent.ok) {
-                sidekickReports.push({ kind: "refused", refusal: sent.error.message });
+                if (!skipCompletionNotice(sent.error)) {
+                  sidekickReports.push({ kind: "refused", refusal: sent.error.message });
+                }
                 if (sidekick.recoveryPending) {
                   const safe = yield* sidekick.inspectContinuation();
                   if (!safe.ok && referenceWait === undefined) {
@@ -4430,6 +4491,11 @@ function* drive(
                 }
                 wakes.send({ kind: "session" });
                 return;
+              }
+              // It waits its turn, so Message is free for the next instruction.
+              if (sent.value.snapshot.state === "queued") {
+                state = acceptedInstruction(state, held);
+                wakes.send({ kind: "session" });
               }
               const completed = yield* sent.value.completion;
               if (!completed.ok) {
@@ -4450,9 +4516,7 @@ function* drive(
               }
             });
           },
-          toggleFollow() {
-            follow = !follow;
-          },
+          retryLoop: sidekick.retryLoop,
           dispatch,
           refuse(refusal: string): void {
             sidekickReports.push({ kind: "refused", refusal });
@@ -4584,7 +4648,10 @@ function* drive(
       if (performed.refusal !== undefined) {
         const kind = transition.intent.kind;
         const sidekick =
-          kind === "send-message" || kind === "retry-message" || kind === "delegate-permission";
+          kind === "send-message" ||
+          kind === "retry-message" ||
+          kind === "retry-loop" ||
+          kind === "delegate-permission";
         state = Object.freeze({
           ...state,
           refusal: performed.refusal,
@@ -4624,7 +4691,7 @@ function* drive(
         if (tabs.length > 0 || movesWithinQuestion(before, state) || claimsFocus(before, state)) {
           focused = keyOfFocus(tree);
         }
-      } else if (wheeled !== undefined && geometry !== NOTHING_ADMITTED) {
+      } else if (wheeled !== undefined && size !== undefined && geometry !== NOTHING_ADMITTED) {
         // Read after `perform`, so anything it changed is a miss.
         const window = geometry.windows.get(wheeled.window);
         if (state === before) {
@@ -5590,6 +5657,7 @@ function* drive(
         if (cancelWaitingOnExit !== undefined) {
           yield* cancelWaitingOnExit();
         }
+        yield* dispatch.keepUnsent();
         departingQueue = dispatch.closeQueue();
       }
 
@@ -5950,15 +6018,19 @@ function* drive(
   if (outcome.ok && departingQueue !== undefined) {
     yield* repository.saveSidekickQueue(execution, departingQueue);
   }
-  if (outcome.ok && documents !== undefined) {
-    if (documents.flush !== undefined) {
-      yield* documents.flush();
-    }
-    if (documents.current?.edited === true) {
-      return Ok({ ...outcome.value, unsavedDocument: documents.current.path });
-    }
+  if (outcome.ok && documents?.flush !== undefined) {
+    yield* documents.flush();
   }
-  return outcome;
+  if (!outcome.ok) {
+    return outcome;
+  }
+  const unsavedDocument = documents?.current?.edited === true ? documents.current.path : undefined;
+  const loopPath = loop.absolutePath;
+  return Ok({
+    ...outcome.value,
+    ...(unsavedDocument === undefined ? {} : { unsavedDocument }),
+    ...(loopPath === undefined ? {} : { loopPath }),
+  });
 }
 
 /**
@@ -6175,7 +6247,8 @@ function sidekickReadingOf(
     uncertainFeedback: reading === undefined ? undefined : owner.uncertainFeedback(reading),
     ...projectRows(read.value, owner.previewing, live),
     feedback: read.value.feedback,
-    followSkipped: owner.followSkipped,
+    ...(owner.loopStopped === undefined ? {} : { loopStopped: loopProblemText(owner.loopStopped) }),
+    ...(owner.loopFailed === undefined ? {} : { loopFailed: loopProblemText(owner.loopFailed) }),
     responseActivity:
       live?.componentActivity !== undefined
         ? { reply: itemKey(live.conversation, live.response), activity: live.componentActivity }
@@ -6191,6 +6264,7 @@ function sidekickReadingOf(
             started: owner.busyStarted,
             response: live?.response,
             evaluating: live?.phase === "evaluating",
+            answered: owner.answered,
             asked: live?.asked,
             phase: live?.phase,
           },
@@ -6862,7 +6936,7 @@ function messageKey(conversation: string, message: number): string {
 function requestOf(
   known: SidekickReading,
   conversation: string,
-  turn: number,
+  turn: number | null,
 ): { readonly request?: string } {
   const answered = known.answers.find(
     (one) => one.conversation === conversation && one.turn === turn,
@@ -6950,7 +7024,8 @@ function createWorkspaceProjection() {
         readonly turns: ReplSidekickReading["turns"];
         readonly submits: ReplSidekickReading["submits"];
         readonly feedback: ReplSidekickReading["feedback"];
-        readonly follow: boolean;
+        readonly loop: ReplWorkspace["loop"];
+        readonly working: boolean;
         readonly workspace: ReturnType<typeof workspaceOf>;
       }
     | undefined;
@@ -6958,7 +7033,7 @@ function createWorkspaceProjection() {
     model: ReplReading["model"],
     sidekick: ReplSidekickReading,
     queue: SidekickDispatch["queue"],
-    follow: boolean,
+    loop: ReplWorkspace["loop"],
   ): ReturnType<typeof workspaceOf> => {
     // The owner's retained rows are immutable. A live overlay or a nonempty
     // queue has no corresponding stable identity at this boundary.
@@ -6971,7 +7046,8 @@ function createWorkspaceProjection() {
       retained.turns === sidekick.turns &&
       retained.submits === sidekick.submits &&
       retained.feedback === sidekick.feedback &&
-      retained.follow === follow &&
+      retained.loop === loop &&
+      retained.working === queue.working &&
       sameWorkspaceEntries(retained.entries, model.entries)
     ) {
       return retained.workspace;
@@ -6981,13 +7057,14 @@ function createWorkspaceProjection() {
       sidekick,
       {
         held: queue.held,
+        working: queue.working,
         pending: queue.pending.map(({ key, text, exchange }) => ({
           key,
           text,
           origin: exchange.snapshot.origin,
         })),
       },
-      follow,
+      loop,
     );
     retained = reusable
       ? {
@@ -6996,7 +7073,8 @@ function createWorkspaceProjection() {
           turns: sidekick.turns,
           submits: sidekick.submits,
           feedback: sidekick.feedback,
-          follow,
+          loop,
+          working: queue.working,
           workspace,
         }
       : undefined;
@@ -7010,7 +7088,6 @@ function* watch(
   wakes: Wakes,
   activityVisible: () => boolean,
   roundVisible: () => boolean,
-  follow: () => boolean,
 ): Operation<void> {
   const lifecycle = yield* session.lifecycleChanges;
   yield* spawn(function* () {
@@ -7048,11 +7125,9 @@ function* watch(
         return;
       }
       const requests = next.value.requests;
-      const arrivals = follow()
-        ? requests
-            .filter((one) => !previous.some((old) => old.key === one.key))
-            .map((one) => one.key)
-        : [];
+      const arrivals = requests
+        .filter((one) => !previous.some((old) => old.key === one.key))
+        .map((one) => one.key);
       previous = requests;
       wakes.send({ kind: "session", arrivals });
     }
@@ -7257,7 +7332,8 @@ function* perform(
     startNewChat(conversation: string): void;
     reference(accept: boolean, reference: string): void;
     sendRecovery(text: string, held: Instruction): void;
-    toggleFollow(): void;
+    /** Start the stopped loop again. */
+    retryLoop(): Operation<void>;
     readonly dispatch: SidekickDispatch;
     /** Say why the Sidekick refused, on the next pass of the loop. */
     refuse(refusal: string): void;
@@ -7394,15 +7470,15 @@ function* perform(
       }
       return { remounted: true };
     }
-    case "toggle-follow": {
-      chat.toggleFollow();
+    case "retry-loop": {
+      yield* spawn(chat.retryLoop);
       return { remounted: true };
     }
-    case "resume-sidekick-queue": {
+    case "start-sidekick": {
       yield* spawn(function* (): Operation<void> {
-        const resumed = yield* chat.dispatch.resume();
-        if (!resumed.ok) {
-          chat.refuse(resumed.error.message);
+        const started = yield* chat.dispatch.start();
+        if (!started.ok) {
+          chat.refuse(started.error.message);
         }
         wakes.send({ kind: "session" });
       });
@@ -7429,8 +7505,8 @@ function* perform(
       // wait for an entry's outcome — and returns only once all of it has come
       // down. A person who pressed it keeps a usable keyboard while it does.
       const exchange = chat.dispatch.current;
-      if (exchange !== undefined) {
-        chat.dispatch.hold();
+      if (chat.dispatch.queue.working) {
+        chat.dispatch.stop();
       }
       yield* spawn(function* (): Operation<void> {
         if (exchange !== undefined) {
@@ -8435,9 +8511,7 @@ export function* prepareFrame(
     }
     actionRefusal = fitted.value.text;
   }
-  const documentAsks = documentVisible(view)
-    ? documentAsked(view.live.document, profileFor(view.size) === "narrow")
-    : undefined;
+  const documentAsks = documentVisible(view) ? documentAsked(view.live.document) : undefined;
   // The question starts the row its answers end where it fits there whole, and
   // takes the rows above them where it does not.
   // No room at all there fits no row, so the question goes above.
@@ -8460,7 +8534,8 @@ export function* prepareFrame(
   if (!besideQuestion.ok) {
     return besideQuestion;
   }
-  const questionBeside = besideQuestion.value?.length === 1;
+  const savingTo = documentVisible(view) ? view.live.document?.savingTo : undefined;
+  const questionBeside = besideQuestion.value?.length === 1 && savingTo === undefined;
   const documentQuestion =
     documentAsks === undefined || questionBeside
       ? besideQuestion
@@ -8476,12 +8551,17 @@ export function* prepareFrame(
   const questionRows = documentQuestion.value?.map((one) => one.text);
   const said = documentVisible(view) ? view.live.document?.notice : undefined;
   const documentNotice =
-    said?.about !== "format"
+    said?.about !== "format" && said?.about !== "loop-refused"
       ? Ok(undefined)
       : yield* fitPlain(
           renderer,
           view.size,
-          [{ key: "document:notice", text: said.text }],
+          [
+            {
+              key: "document:notice",
+              text: said.about === "loop-refused" ? `× ${said.text}` : said.text,
+            },
+          ],
           (roundFooterWidth(widths.surface) ?? 0) - 1,
         );
   if (!documentNotice.ok) {
@@ -8510,7 +8590,13 @@ export function* prepareFrame(
     ) {
       documentLabel = held.text;
     } else {
-      const fitted = yield* fitCells(renderer, view.size, collapsed.path, state, labelRoom);
+      const fitted = yield* fitCells(
+        renderer,
+        view.size,
+        documentTitle(collapsed),
+        state,
+        labelRoom,
+      );
       if (!fitted.ok) {
         return fitted;
       }
@@ -8644,11 +8730,19 @@ export function* prepareFrame(
   const wrapped = new Set<string>();
   const initialHeaders = workspaceHeaderLines(view, headerContext, widths);
   const trayLine = initialHeaders.find((line) => line.key === "header:tray");
+  let loopBrief = false;
+  // The settings name comes first in the row and may hold the same word.
+  const loopWord = view.workspace?.loop === undefined ? "" : LOOP_BUTTON_WORD;
+  const wordAt = trayLine?.text.lastIndexOf(loopWord) ?? -1;
+  const briefTray =
+    trayLine === undefined || wordAt < 0
+      ? undefined
+      : trayLine.text.slice(0, wordAt) + trayLine.text.slice(wordAt + loopWord.length);
   const headerBatch = [
     ...initialHeaders.map((line) => line.text),
-    ...(trayLine === undefined || configureLabel === undefined
+    ...(briefTray === undefined
       ? []
-      : [trayLine.text.replace(configureLabel, () => "")]),
+      : [briefTray, briefTray.replace(configureLabel ?? "", () => "")]),
   ];
   if (headerBatch.length > 0) {
     const measuredHeaders = yield* measureCellWidths(renderer, view.size, headerBatch);
@@ -8661,7 +8755,13 @@ export function* prepareFrame(
       }
       if (line !== trayLine) {
         wrapped.add(line.key);
-      } else if (configureLabel !== undefined) {
+        continue;
+      }
+      // The loop's word goes before any of the settings name does. Without it the
+      // row is measured again, because a measurement stops at the window's width.
+      const [brief, others] = measuredHeaders.value.slice(initialHeaders.length);
+      loopBrief = loopWord !== "";
+      if (brief > line.room && configureLabel !== undefined) {
         // The settings name is the only part of this row without a fixed length,
         // and the panel it opens says all of it.
         const fitted = yield* fitCells(
@@ -8669,7 +8769,7 @@ export function* prepareFrame(
           view.size,
           configureLabel,
           "",
-          Math.max(1, line.room - measuredHeaders.value[initialHeaders.length]),
+          Math.max(1, line.room - others),
         );
         if (!fitted.ok) {
           return fitted;
@@ -8698,6 +8798,7 @@ export function* prepareFrame(
     ...(wrapped.size === 0 ? {} : { headers: wrapped }),
     ...(messageText === undefined ? {} : { queueText: messageText }),
     ...(configure === undefined ? {} : { configure }),
+    ...(loopBrief ? { loopBrief } : {}),
     ...(selector === undefined ? {} : { selector }),
   });
 
@@ -9329,6 +9430,7 @@ export function* prepareFrame(
           token: "successful-outcome" as const,
         })),
       ],
+      documentFaultLine(view.live.document),
     );
     if (!fitted.ok) {
       return fitted;
@@ -9413,6 +9515,7 @@ export function* prepareFrame(
     ...(sourceRows === undefined ? {} : { sourceRows }),
     ...(configure === undefined ? {} : { configure }),
     ...(selector === undefined ? {} : { selector }),
+    ...(loopBrief ? { loopBrief } : {}),
     draft: draftRows,
     draftFrom,
     ...(document === undefined ? {} : { document }),
@@ -9494,7 +9597,14 @@ export function* prepareFrame(
         const edited = yield* prepareField(
           read,
           read.key === DOCUMENT_ASK_INPUT && documentWidth !== undefined
-            ? instructionRoom(editors.get(DOCUMENT_INPUT), documentWidth)
+            ? view.live.document?.savingTo === undefined
+              ? instructionRoom(editors.get(DOCUMENT_INPUT), documentWidth)
+              : Math.max(
+                  1,
+                  (roundFooterWidth(widths.surface) ?? documentWidth) -
+                    DOCUMENT_QUESTION_INSET -
+                    (savePathRows(view.size) > 1 ? INSTRUCTION_BOX_CELLS : 0),
+                )
             : read.key.startsWith("asking:")
               ? askingRoom
               : read.key.startsWith("drawer:")
@@ -9514,8 +9624,9 @@ export function* prepareFrame(
   };
   const documentAskVisible =
     documentVisible(view) &&
-    view.live.document?.passage?.kind === "drafting" &&
-    (editors.get(DOCUMENT_INPUT)?.inlineGap?.rows ?? 0) > 0;
+    (view.live.document?.savingTo !== undefined ||
+      (view.live.document?.passage?.kind === "drafting" &&
+        (editors.get(DOCUMENT_INPUT)?.inlineGap?.rows ?? 0) > 0));
   // A question's fields can appear only after admission.
   const editorsPrepared =
     workspace &&
@@ -9543,6 +9654,14 @@ export function* prepareFrame(
     footerTop,
     followBounds,
   });
+}
+
+/** The one-line text the document's editor is asking for, and its caret. */
+function askedText(document: ReplDocumentReading | undefined): ReplCaret | undefined {
+  return (
+    document?.savingTo ??
+    (document?.passage?.kind === "drafting" ? document.passage.caret : undefined)
+  );
 }
 
 /** A question's message as the lines there are to fit. */

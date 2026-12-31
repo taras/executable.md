@@ -126,6 +126,8 @@ export interface PassageEditSpan {
 /** Input handed to a passage program for one change request. */
 export interface PassageRequest {
   readonly path: string;
+  /** What a person calls the document, where that is not its path. */
+  readonly title?: string;
   readonly range: PassageRange;
   readonly text: string;
   readonly instruction: string;
@@ -671,7 +673,7 @@ export function createPassageQuestion(
         return Err(new PassageRequestError("The selected passage is no longer open."));
       }
       const admitted = yield* dispatch.send(prompt.value, undefined, {
-        display: `${request.instruction}\n\n${request.path} · ${lines}`,
+        display: `${request.instruction}\n\n${request.title === undefined ? `${request.path} · ` : `${request.title}, `}${lines}`,
         answerOnly: true,
       });
       if (!admitted.ok) {
@@ -943,7 +945,11 @@ export function* createBuiltinPassageProgram(
         if (sent === undefined) {
           const sending = yield* dispatch.send(prompt, undefined, {
             replyPolicy,
-            display: `${request.instruction}\n\n${request.path} (${formatPassageLines(request.range)})`,
+            display: `${request.instruction}\n\n${
+              request.title === undefined
+                ? `${request.path} (${formatPassageLines(request.range)})`
+                : `${request.title}, ${formatPassageLines(request.range)}`
+            }`,
           });
           admitted.resolve(sending);
           if (!sending.ok) {

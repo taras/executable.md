@@ -5013,7 +5013,10 @@ begins with an environment of its own, so its bindings stay in it.
 
 **Generated placement.** Engine constructs use their ordinary source rules,
 including parent, loop and body constraints. Fragments support constructs such
-as `If` and `Loop` where their placement is valid. Fragments have no independent
+as `If` and `Loop` where their placement is valid. A `Loop` in a fragment or a
+generated root must state `max`; one that does not is refused as a structural
+mistake before any effect, wherever it is written and whether or not the run
+would reach it. Fragments have no independent
 `Output` context. A generated root also supports `Output` under the
 [ordinary declaration and selection rules](#generated-roots-and-preview).
 Neither has the caller context for `Content` or the value-body context for
@@ -7488,10 +7491,10 @@ effects in the chosen case from their own records, continuing live at the next
 effect; a completed replay returns the retained result without expanding
 anything.
 
-#### `<Loop>` bounded repetition directive
+#### `<Loop>` repetition directive
 
-`<Loop>` expands a region of a document more than once, under a bound the
-document states. Like `<Let>`, `<Each>` and `<If>` it is a native directive
+`<Loop>` expands a region of a document more than once: until a `<Break>` ends
+it or, where the document states a bound, at most that many times. Like `<Let>`, `<Each>` and `<If>` it is a native directive
 handled by the expansion engine, never resolved from the filesystem.
 
 ```markdown
@@ -7506,22 +7509,51 @@ handled by the expansion engine, never resolved from the filesystem.
 
 Props (only these two are accepted; any other prop is an error):
 
-- `max` — required. The bound on how many times the body expands. An eval
+- `max` — optional. The bound on how many times the body expands. An eval
   expression (`max={policy.attempts}`) resolves against the caller/projected
   env at expansion time, a JSON literal (`max={5}`) at scan time, and the
   result must be a **positive integer**. Zero, a negative number, a fraction, a
   non-finite number, and any non-number are errors rather than a bound to round
-  or coerce. There is no unbounded form of the directive.
+  or coerce. An expression that produces `undefined` is one of those errors: only
+  leaving `max` out omits the bound. [Generated XMD](#533-ordinary-generated-composition)
+  may not leave it out.
 - `name` — optional. A **string-literal**, non-empty label. It is diagnostic
   metadata: the loop's own errors name it, and nothing else observes it. It is
   not passed to descendants, and it creates no binding.
 
-The body expands in document order, at most `max` times. **Reaching `max`
-completes the loop normally** — exhaustion is not a failure and produces no
+The body expands in document order, at most `max` times where `max` is written.
+**Reaching `max` completes the loop normally** — exhaustion is not a failure and produces no
 printed error. Whether an exhausted bound means the work succeeded is the
 surrounding document's error mode to state, written as an ordinary `<If>` on
 whatever the body bound. Retry-limit failure is therefore something a document
 declares, not something `<Loop>` does.
+
+**Without `max`, the body repeats until a `<Break>` ends the loop, a failure
+leaves it, or the run is cancelled.** A document that reaches none of them keeps
+running, which is how it waits for work until it is stopped:
+
+```markdown
+<Loop>
+<NextMessage as="message" />
+<If condition={message.done}>
+<Break />
+</If>
+<Answer message={message.text} />
+</Loop>
+```
+
+Three rules keep such a loop healthy however long it runs. They apply only where
+`max` is absent.
+
+- **Cancellation reaches it.** Between iterations the loop regularly gives other
+  work in the process a turn, so it can be cancelled even when nothing in its
+  body waits.
+- **A failed run ends it.** A checked command failure that has failed the run
+  (§3.6) starts no later work, even where middleware answered it instead of
+  throwing it. The loop finishes there, with the outcome `error`.
+- **Empty text is not kept.** Text an iteration rendered as the empty string is
+  released once the iteration ends. Everything with content is kept in order, and
+  an `<Output>` region the iteration reached still counts as reached.
 
 **`<Loop>` opens no binding scope.** Every iteration expands in the enclosing
 environment, so an iteration reads what earlier ones bound, and the final
@@ -7573,7 +7605,7 @@ exists only for the three ways a loop reaches an end, and `outcome` says which:
 | --- | --- |
 | `exhausted` | The loop reached `max`. |
 | `break` | A `<Break>` ended it. |
-| `error` | A failure left the loop, under a throwing error mode. |
+| `error` | A failure left the loop, under a throwing error mode, or a checked command failure ended a loop that has no `max`. |
 
 `iterations` counts the iterations that were **entered**, so a loop that breaks
 on its final iteration and one that exhausts the same bound have identical
@@ -7688,7 +7720,7 @@ A `<Break>` outside any `<Loop>` is a printed error rather than a component
 invocation. **A malformed `<Break>` performs no control action**: props or
 content on the element mean it does not carry the author's instruction, so the
 printed error settles under the ambient error mode — aborting under a throwing one,
-rendering under a printing one while the loop runs to its bound — rather than
+rendering under a printing one while the loop runs on — rather than
 a rejected element also ending the loop.
 
 Printed errors from `<Loop>` and `<Break>` carry source locations on the same
@@ -14025,6 +14057,7 @@ itself, so an execution starting anywhere fails the row. Defined in §5.3.
 | DV8 | Definite wins | A refused authored form, and an independent body-shape defect, each keep an invocation `invalid` beside a dynamic prop, with indexes in code order; every independent static structural failure is reported rather than only the first |
 | DV9 | Origin-only TypeScript | Never imported, opaque with `origin-only-contract`, both reasons in canonical order with a dynamic prop, invalid on an engine-owned defect, and its authored children still validated |
 | DV10 | Root and definition ownership | Root props validate fully without stopping traversal; root and definition body-shape and return diagnostics keep their source, position and component ownership; a projection's clean body never answers for the full definition a component selected |
+| DV10b | Optional loop bound | A `<Loop>` without `max` is valid, nested or not; a written literal bound that is not a positive integer is a `structural-usage-invalid` |
 | DV11 | Order and determinism | Every record including structural sites is in source order; two validations are deep-equal; the closed code order is a direct unit, `component-ambiguous` included |
 | DV12 | One parser | Component-like text stays text, an executable block is neither a record nor run, and a spread keeps exactly the meaning execution's scanner gives it |
 | DV13 | The no-execution seam | Identity factories, registered bodies, eval and exec, providers, agents, elicitation, journal and document-authored filesystem effects all stay at zero while only root and selected Markdown sources are read |
@@ -14197,7 +14230,7 @@ through the captured capability because there is no other way to reach it.
 | FE31 | One fragment binds File and protected Syntax results locally and explicitly renders a chosen object through Json. Nested literal arrays and objects, binding shorthand, finite JSON numbers and a directly attached leading minus such as `<Json value={-1} />` work in scalar, array and object positions. `1e999`, `-1e999`, `+1`, `-note`, `!note`, `typeof note`, an unbound identifier, call, operator, spread, computed property, template or global reference is refused before any earlier effect. |
 | FE32 | Generated admission and effect events follow ordinary persist-before-resume publication. A later refusal, failure, cancellation or interruption retains completed effects, and continuation resumes at the occurrence's first unrecorded effect; Evaluate adds no staging or rollback. |
 | FE33 | Each Evaluate occurrence retains its admission and generated effects under identities belonging to that occurrence; two occurrences cannot consume one another's retained work, and no caller-controlled context, stream, replay cursor, coroutine identifier or durable owner participates. A projected body installs observable structured cleanup, and later parent work proves that cleanup completed before it began. No distinct child cursor, child `Close`, staging, rollback, provisional publication or second settlement protocol is required. |
-| FE35 | A fragment composes admitted reads with `<Let>`, `<Each>`, `<If>`/`<Else>` and `<Switch>`/`<Case>` under ordinary rules, performing exactly the reads the taken paths name. A prohibited component in an untaken `<Else>` arm or an unreached `<Case>` refuses the whole fragment with zero reads, and the refusal names the selected permission rather than the branch. An `<Each>` item binding does not escape its body while `<Each as>` does, and a binding the body itself makes cannot be read after the construct. Neither arm of an `<If>` nor either `<Case>` of a `<Switch>` can read a binding another alternative produces; each such refusal performs no read. A `<Loop>` holding a valid `<Break>` and a `<PrintErrors>` region around an admitted read completes, proving those constructs reach their own handlers rather than a generic structural refusal. A prohibited component inside a paired `<Answer>`'s template children, and one in the ordinary `<Answers>` body, are each refused before any effect. An untaken self-closing `<File />` before a selected paired `<File>` write does not surrender its admission to that write: the write performs, the read does not, and the untaken file is unchanged. A two-item `<Each>` around one `<File />` performs the read twice with no import refusal, an empty iteration consumes no admission, and a continuation cut between the two repeated effects restores the completed one and resumes at the second. An executable fence and an interpolated caller binding stay refused inside a construct. An ill-formed construct, one the generated root gives no context for, a stray branch and a `<Break>` outside every `<Loop>` are refused as structural mistakes rather than as withheld components. |
+| FE35 | A fragment composes admitted reads with `<Let>`, `<Each>`, `<If>`/`<Else>` and `<Switch>`/`<Case>` under ordinary rules, performing exactly the reads the taken paths name. A prohibited component in an untaken `<Else>` arm or an unreached `<Case>` refuses the whole fragment with zero reads, and the refusal names the selected permission rather than the branch. An `<Each>` item binding does not escape its body while `<Each as>` does, and a binding the body itself makes cannot be read after the construct. Neither arm of an `<If>` nor either `<Case>` of a `<Switch>` can read a binding another alternative produces; each such refusal performs no read. A `<Loop>` holding a valid `<Break>` and a `<PrintErrors>` region around an admitted read completes, proving those constructs reach their own handlers rather than a generic structural refusal. A `<Loop>` that states no `max` — at the top, inside a bounded loop or in a branch the run would not take — refuses the fragment with zero reads, as does an invalid literal bound; a bound the fragment computes is admitted and checked where it is reached. A prohibited component inside a paired `<Answer>`'s template children, and one in the ordinary `<Answers>` body, are each refused before any effect. An untaken self-closing `<File />` before a selected paired `<File>` write does not surrender its admission to that write: the write performs, the read does not, and the untaken file is unchanged. A two-item `<Each>` around one `<File />` performs the read twice with no import refusal, an empty iteration consumes no admission, and a continuation cut between the two repeated effects restores the completed one and resumes at the second. An executable fence and an interpolated caller binding stay refused inside a construct. An ill-formed construct, one the generated root gives no context for, a stray branch and a `<Break>` outside every `<Loop>` are refused as structural mistakes rather than as withheld components. |
 | FE34 | One fragment binds Glob, File and canonical Syntax and renders chosen findings through Json; an unmatched search binds `[]`. A search written without `as`, a paired search, and a paired `<File>` under a `read` selection each refuse before any operation. An unusable pattern refuses with the ordinary sentence before the search, and a provider failure becomes one safe sentence naming no path. The search reaches the installed `API.Files` provider and the contextual working directory, so one middleware around the document sees the fragment's request and a transformation it makes is what the provider performs. Bare generated Syntax reports the composition table plus the selected read vocabulary and not the unselected writing spellings; named Syntax describes a component that stays unavailable. Canonical Syntax resolves at core's own identity, and a middleware replacement of that answer refuses. Selecting `<Evaluate>` refuses at capture, because its declaration offers no generated form. `xmd run` and a `host="run"` child of `xmd test` offer the same selection. |
 
 Each refusal case needs a negative control proving no producer, middleware
@@ -14890,7 +14923,7 @@ Provider families carry the same contract in their own tiers: `AC20`
 `packages/testing/tests/assertions.test.ts`, and `TV12` (`<TestAgent>`
 configuration).
 
-### Tier LOOP / BREAK — bounded repetition directive
+### Tier LOOP / BREAK — repetition directive
 
 Identifiers match `packages/core/tests/loop.test.ts` one to one.
 
@@ -14909,7 +14942,9 @@ Identifiers match `packages/core/tests/loop.test.ts` one to one.
 | LOOP11 | Bindings survive the loop | The final value is readable after `</Loop>` |
 | LOOP12 | Last-iteration binding | A binding made in the final iteration survives |
 | LOOP13 | Body reads the shared env | An `<If>` in the body reads the string an earlier iteration bound as truthy |
-| LOOP14 | Missing `max` | Rejected; the body does not render |
+| LOOP14 | Omitted `max` | The body repeats until a `<Break>`; bindings carry forward and output keeps its order |
+| LOOP14b | Omitted `max`, immediate `<Break>` | The body expands once |
+| LOOP14c | Computed `max` that is `undefined` | Rejected as an invalid bound; the body does not render |
 | LOOP15 | Non-positive and fractional bounds | `0`, `-1`, and `1.5` are rejected |
 | LOOP16 | No coercion | String, boolean, `null`, array, and object bounds are rejected with their kind named |
 | LOOP17 | Non-finite bounds | `Infinity` and `NaN` are rejected |
@@ -14927,6 +14962,7 @@ Identifiers match `packages/core/tests/loop.test.ts` one to one.
 | BREAK4 | Unselected break | An unselected `<Break>` leaves the loop running |
 | BREAK5 | Bindings before the break | They remain available after the loop |
 | BREAK6 | Nearest loop only | An inner `<Break>` leaves the outer loop running |
+| BREAK6b | Nested loops, neither bounded | The inner `<Break>` ends only the inner loop, and the outer one ends at its own |
 | BREAK7 | Outer break after an inner loop | The outer loop exits |
 | BREAK8 | Break inside `<Each>` | The enclosing loop exits and the remaining items are skipped |
 | BREAK9 | Text after the break | Does not render |
@@ -14976,6 +15012,13 @@ Identifiers match `packages/core/tests/loop.test.ts` one to one.
 | LOOP57 | Mixed wrapper | A wrapper carrying a documentation failure *and* a durability failure yields the durability one, and the loop records no outcome |
 | LOOP53 | Agreeing partial replay | A journal whose terminal record matches what the run derives replays cleanly and closes `ok` |
 | LOOP49 | Resumption | An interrupted journal is accepted by a new execution: the recorded iteration entries replay in order, the interrupted iteration's body reruns live because it journaled nothing, the remaining iterations run live, the loop and iteration identities are unchanged, exactly one terminal record is written with `exhausted` and the right count, and the run ends with root `Close(ok)` |
+| LOOP58 | Omitted `max`, propagated failure | The loop ends at the failing iteration and records `error` |
+| LOOP59 | Omitted `max`, checked command failure that middleware answered | The command runs once, no further iteration is entered, the loop records `error` and the run fails |
+| LOOP60 | Omitted `max`, cancellation | An empty body, a body that never waits and a nested loop that breaks at once are each cancelled; every acquired resource is released, and no terminal record, root `Close` or later entry is written |
+| LOOP61 | Omitted `max`, outer resource | A resource acquired around the loop is opened once and closed after it, while each iteration's own is released before the next begins |
+| LOOP62 | Omitted `max`, resumption | A loop interrupted while an iteration waits resumes on the recorded identities, repeats none of its completed effects, and records `break` |
+| LOOP63 | Omitted `max`, sustained | Across 200 iterations that render nothing, the region holds only the text that rendered, in a document and in an `<Output>` region, for a component, an interpolation and a component that selects its own output |
+| LOOP64 | Omitted `max`, selected region with no text | An `<Output>` region reached in the loop still keeps the component around it |
 
 ### Tier SC — Sample component (integration)
 

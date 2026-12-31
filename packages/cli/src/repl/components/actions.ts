@@ -149,7 +149,10 @@ export type ReplAction =
    * goes on running, and leaving the command is `exit` — a control that meant
    * all three would be three decisions behind one key.
    */
-  | { readonly kind: "toggle-follow" }
+  /** Open the loop Sidekick runs, in the document editor. */
+  | { readonly kind: "open-loop" }
+  /** Start the stopped loop again. */
+  | { readonly kind: "retry-loop" }
   | { readonly kind: "toggle-usage" }
   /** Open the details under the XMD REPL button. */
   | { readonly kind: "open-details" }
@@ -158,7 +161,7 @@ export type ReplAction =
   | { readonly kind: "close-details" }
   | { readonly kind: "stop-sidekick" }
   | { readonly kind: "remove-sidekick-message"; readonly message: string }
-  | { readonly kind: "resume-sidekick-queue" }
+  | { readonly kind: "start-sidekick" }
   /**
    * Stop this exact entry's execution, and join everything it owned.
    *

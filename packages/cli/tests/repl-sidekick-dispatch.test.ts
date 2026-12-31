@@ -5,6 +5,7 @@ import { ensure, Ok, scoped, sleep, spawn, suspend, withResolvers } from "effect
 import type { Operation, Result } from "effection";
 import { parseDurableEvent } from "@executablemd/durable-streams";
 import { AGENT_PROMPT } from "@executablemd/agent/host";
+import { API } from "@executablemd/runtime";
 import { coldReservations, retainResolution } from "../src/repl/sidekick/admission.ts";
 import type { SidekickRecord } from "../src/repl/sidekick/history.ts";
 import { projectSidekick } from "../src/repl/sidekick/model.ts";
@@ -16,7 +17,7 @@ import {
 } from "../src/repl/sidekick/dispatch.ts";
 import type { SidekickDispatch, SidekickExchange } from "../src/repl/sidekick/dispatch.ts";
 import { ReplHost } from "../src/repl/host.ts";
-import { SidekickOwnerError } from "../src/repl/sidekick/owner.ts";
+import { SidekickOwnerError, SidekickStopped } from "../src/repl/sidekick/owner.ts";
 import { SIDEKICK_MESSAGE_BYTES } from "../src/repl/sidekick/repository.ts";
 import { records, useHarness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import type { Harness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
@@ -94,6 +95,14 @@ function fills(source: string): string {
 
 describe("shared Sidekick dispatch", () => {
   beforeEach(journalBeforeEach(OWNER));
+  // Message focus is read from the box's ink, which a run under NO_COLOR would leave out.
+  beforeEach(function* () {
+    yield* API.Env.around({
+      *env([name], next) {
+        return name === "NO_COLOR" ? "" : yield* next(name);
+      },
+    });
+  });
   for (const busy of [false, true]) {
     it(`keeps one pasted Message at its caret while ${busy ? "busy" : "idle"}`, function* () {
       const page = yield* useReplPage();
@@ -366,7 +375,7 @@ describe("shared Sidekick dispatch", () => {
     { columns: 120, rows: 30 },
     { columns: 72, rows: 20 },
   ]) {
-    it(`withdraws exact waiting UI work and resumes the held FIFO at ${size.columns}x${size.rows}`, function* () {
+    it(`withdraws exact waiting UI work and starts the held FIFO at ${size.columns}x${size.rows}`, function* () {
       const page = yield* useReplPage();
       yield* intoComposer(page);
       if (page.screen().size.columns !== size.columns || page.screen().size.rows !== size.rows) {
@@ -401,8 +410,8 @@ describe("shared Sidekick dispatch", () => {
       }
       yield* page.press(STOP, TRAY_CONTROLS);
       yield* page.until(
-        "fixed Resume after Stop",
-        (one) => one.shows("Resume queue") && !sidekickStopShown(one),
+        "fixed Start after Stop",
+        (one) => one.shows("Start Sidekick") && !sidekickStopShown(one),
       );
       expect(page.screen().shows("Held · Sidekick stopped")).toBe(true);
       yield* page.press("X", { onRow: "withdraw me" });
@@ -421,8 +430,8 @@ describe("shared Sidekick dispatch", () => {
       expect(page.repl.fake.prompts).toHaveLength(1);
       yield* queueComposer(page);
       yield* typed(page, "unsent newer text");
-      yield* page.press("Resume queue");
-      yield* page.until("resumed FIFO completion", (one) => one.shows("appended answer"));
+      yield* page.press("Start Sidekick");
+      yield* page.until("started FIFO completion", (one) => one.shows("appended answer"));
       expect(page.repl.fake.prompts).toHaveLength(3);
       expect(page.screen().found("unsent newer text", COMPOSER_VALUE)).toBe(1);
       const messages = (yield* settledReading(page.repl)).chat.filter(
@@ -522,7 +531,7 @@ describe("shared Sidekick dispatch", () => {
     expect(visibleWaiting()).toEqual(beforeSwitch);
   });
 
-  it("shows failure hold, preserves blocked Send text and resumes only remaining work", function* () {
+  it("shows failure hold, preserves blocked Send text and starts only remaining work", function* () {
     const page = yield* useReplPage();
     page.repl.fake.script({ reply: "incomplete", stopReason: "max_tokens", held: true });
     page.repl.fake.script({ reply: "<Output>next after failure</Output>" });
@@ -533,7 +542,7 @@ describe("shared Sidekick dispatch", () => {
       one.rows.some((row) => row.includes("next request") && /\sX\s*$/.test(row)),
     );
     page.repl.fake.releaseTurn();
-    yield* page.until("failure Resume", (one) => one.shows("Resume queue"));
+    yield* page.until("Start after failure", (one) => one.shows("Start Sidekick"));
     yield* queueSend(page, "blocked composer");
     yield* page.until(
       "blocked Send remains",
@@ -542,7 +551,7 @@ describe("shared Sidekick dispatch", () => {
         one.rows.some((row) => row.includes("next request") && /\sX\s*$/.test(row)),
     );
     expect(page.repl.fake.prompts).toHaveLength(1);
-    yield* page.press("Resume queue");
+    yield* page.press("Start Sidekick");
     yield* page.until("remaining item only", (one) => one.shows("next after failure"));
     expect(page.repl.fake.prompts).toHaveLength(2);
     expect(page.screen().found("blocked composer", COMPOSER_VALUE)).toBe(1);
@@ -568,12 +577,12 @@ describe("shared Sidekick dispatch", () => {
     yield* stopping;
     expect(next.snapshot.state).toBe("queued");
     expect(held.fake.prompts).toHaveLength(1);
-    expect((yield* dispatch.resume()).ok).toBe(true);
+    expect((yield* dispatch.start()).ok).toBe(true);
     expect((yield* next.completion).ok).toBe(true);
     expect(held.fake.prompts).toHaveLength(2);
   });
 
-  it("holds FIFO after human Stop, bounds waiting text, and resumes without retry", function* () {
+  it("holds FIFO after human Stop, bounds waiting text, and starts without retry", function* () {
     const held = yield* useHarness();
     held.fake.script({ reply: "", manual: true });
     held.fake.script({ reply: "<Output>next</Output>" });
@@ -603,7 +612,7 @@ describe("shared Sidekick dispatch", () => {
     for (const exchange of waiting.slice(1)) {
       yield* exchange.cancel();
     }
-    expect((yield* dispatch.resume()).ok).toBe(true);
+    expect((yield* dispatch.start()).ok).toBe(true);
     expect((yield* next.completion).ok).toBe(true);
     expect(held.fake.prompts).toHaveLength(2);
     yield* first.cancel();
@@ -664,10 +673,10 @@ describe("shared Sidekick dispatch", () => {
     expect(saved[2].origin).toEqual({ kind: "acp", attachment: "queued attachment" });
   });
 
-  it("holds ordinary failure until Resume and never retries the failed item", function* () {
+  it("holds ordinary failure until Start and never retries the failed item", function* () {
     const held = yield* useHarness();
     held.fake.script({ reply: "incomplete", stopReason: "max_tokens", held: true });
-    held.fake.script({ reply: "<Output>resumed successor</Output>" });
+    held.fake.script({ reply: "<Output>started successor</Output>" });
     const dispatch = yield* service(held);
     const first = yield* send(dispatch, "failed item");
     yield* held.fake.startedTurns(1);
@@ -677,7 +686,7 @@ describe("shared Sidekick dispatch", () => {
     expect(dispatch.queue.held?.kind).toBe("failure");
     expect((yield* dispatch.send("blocked new work")).ok).toBe(false);
     expect(held.fake.prompts).toHaveLength(1);
-    expect((yield* dispatch.resume()).ok).toBe(true);
+    expect((yield* dispatch.start()).ok).toBe(true);
     expect((yield* next.completion).ok).toBe(true);
     expect(held.fake.prompts).toHaveLength(2);
   });
@@ -1120,9 +1129,9 @@ describe("987 — held recovery admission and queue", () => {
         held.fake.script({ reply: "<Output>One.</Output>" });
         held.fake.script({ reply: "<Output>Two.</Output>" });
       }
-      const resumed = yield* dispatch.resume();
+      const started = yield* dispatch.start();
       if (replace) {
-        expect(resumed.ok).toBe(true);
+        expect(started.ok).toBe(true);
         yield* awaitedFact(
           "the original queue association refusing the new conversation",
           function* () {
@@ -1209,7 +1218,7 @@ describe("1151 — ordinary Send after a joined human Stop", () => {
     }).length;
   }
 
-  it("joins Stop before a fresh composer Send and keeps the older queue held", function* () {
+  it("queues a fresh composer Send behind older work after Stop, and Start delivers both once", function* () {
     const { held, effects } = yield* counted();
     held.fake.script({ reply: SUBMIT });
     held.fake.script({ deltas: ["<Output>Thinking", " further.</Output>"], holdAfter: 1 });
@@ -1221,7 +1230,7 @@ describe("1151 — ordinary Send after a joined human Stop", () => {
     const native = held.fake.turns[0]?.handle.sessionKey;
     const cleanup = held.fake.holdCancellation();
     yield* ensure(() => cleanup.release());
-    dispatch.hold();
+    dispatch.stop();
     const stop = yield* spawn(() => first.cancel("human"));
     yield* cleanup.reached;
     expect(held.fake.prompts).toHaveLength(2);
@@ -1229,12 +1238,7 @@ describe("1151 — ordinary Send after a joined human Stop", () => {
     cleanup.release();
     yield* stop;
     const instruction = { from: "composer" as const, message: 3, draft: 0 };
-    const stale = yield* SidekickRecoveryCurrent.with(
-      () => false,
-      () => dispatch.send("Stale instruction.", instruction),
-    );
-    expect(stale.ok).toBe(false);
-    const sent = yield* SidekickRecoveryCurrent.with(
+    const fresh = yield* SidekickRecoveryCurrent.with(
       () => true,
       function* () {
         const retry = yield* dispatch.send("Retry.", {
@@ -1249,26 +1253,46 @@ describe("1151 — ordinary Send after a joined human Stop", () => {
         yield* SidekickOrigin.with({ kind: "todo" }, function* () {
           expect((yield* dispatch.send("TODO instruction.", instruction)).ok).toBe(false);
         });
-        expect((yield* dispatch.send(oldPayload!, instruction)).ok).toBe(false);
-        held.fake.script({ reply: "<Output>Fresh only.</Output>" });
         return yield* dispatch.send("Fresh instruction.", instruction);
       },
     );
-    if (!sent.ok) {
-      throw sent.error;
+    if (!fresh.ok) {
+      throw fresh.error;
     }
-    expect((yield* sent.value.completion).ok).toBe(true);
-    expect(sent.value.snapshot.message?.conversation).toBe(first.snapshot.message?.conversation);
-    expect(held.fake.turns[2]?.handle.sessionKey).toBe(native);
-    expect(held.fake.prompts).toHaveLength(3);
-    expect(held.fake.prompts[2]).toContain("Fresh instruction.");
-    expect(held.fake.prompts[2]).not.toContain(oldPayload!);
-    expect(dispatch.queue.pending.map((one) => one.exchange)).toEqual([older]);
+    // Stopped: the fresh Send waits behind the older message rather than starting.
+    expect(fresh.value.snapshot.state).toBe("queued");
+    expect(dispatch.queue.pending.map((one) => one.exchange)).toEqual([older, fresh.value]);
     expect(dispatch.queue.held?.kind).toBe("stopped");
+    expect(held.fake.prompts).toHaveLength(2);
+
+    held.fake.script({ reply: "<Output>Older answer.</Output>" });
+    held.fake.script({ reply: "<Output>Fresh only.</Output>" });
+    expect((yield* dispatch.start()).ok).toBe(true);
+    for (const exchange of [older, fresh.value]) {
+      const done = yield* exchange.completion;
+      if (!done.ok) {
+        throw done.error;
+      }
+    }
+    expect(held.fake.prompts).toHaveLength(4);
+    expect(held.fake.prompts[2]).toContain("Keep this queued.");
+    expect(held.fake.prompts[2]).toContain("acceptance remains unknown");
+    expect(held.fake.prompts[2]).not.toContain(oldPayload!);
+    expect(held.fake.prompts[3]).toContain("Fresh instruction.");
+    expect(held.fake.prompts[3]).not.toContain(oldPayload!);
+    expect(held.fake.turns[3]?.handle.sessionKey).toBe(native);
+    const after = yield* records(held.execution);
+    expect(after.filter((one) => one.kind === "recovery-decision")).toHaveLength(1);
+    expect(after.flatMap((one) => (one.kind === "message" ? [one.text] : []))).toEqual([
+      "Run the counted effect.",
+      "Keep this queued.",
+      "Fresh instruction.",
+    ]);
+    expect(dispatch.queue.pending).toHaveLength(0);
+    expect(dispatch.queue.held).toBe(undefined);
     expect(effects()).toBe(1);
   });
-
-  it("A1: Resume sends only the post-Stop UI instruction once and keeps old acceptance unknown", function* () {
+  it("A1: Start sends only the post-Stop UI instruction once and keeps old acceptance unknown", function* () {
     const { held, effects } = yield* counted();
     held.fake.script({ reply: SUBMIT });
     held.fake.script({ deltas: ["<Output>Thinking", " further.</Output>"], holdAfter: 1 });
@@ -1278,7 +1302,7 @@ describe("1151 — ordinary Send after a joined human Stop", () => {
     expect(held.fake.prompts[1]).toContain("Entry entry-1 completed.");
     expect(held.fake.prompts[1]).toContain("Output length: 12 Unicode code points.");
     expect(held.fake.prompts[1]).not.toContain("counted once");
-    dispatch.hold();
+    dispatch.stop();
     yield* first.cancel("human");
     expect((yield* first.completion).ok).toBe(false);
     const stopped = yield* records(held.execution);
@@ -1310,7 +1334,7 @@ describe("1151 — ordinary Send after a joined human Stop", () => {
     expect(yield* records(held.execution)).toEqual(stopped);
 
     held.fake.script({ reply: "<Output>The next step.</Output>" });
-    expect((yield* dispatch.resume()).ok).toBe(true);
+    expect((yield* dispatch.start()).ok).toBe(true);
     const sent = yield* next.completion;
     if (!sent.ok) {
       throw sent.error;
@@ -1347,7 +1371,7 @@ describe("1151 — ordinary Send after a joined human Stop", () => {
     const dispatch = yield* stopping(held);
     const first = yield* send(dispatch, "Run the counted effect.");
     yield* held.fake.streamingTurns(1);
-    dispatch.hold();
+    dispatch.stop();
     yield* first.cancel("human");
     expect((yield* first.completion).ok).toBe(false);
     const stopped = yield* records(held.execution);
@@ -1374,7 +1398,7 @@ describe("1151 — ordinary Send after a joined human Stop", () => {
     expect(next.snapshot.state).toBe("queued");
     held.fake.script({ reply: "<REPL.Bindings />" });
     held.fake.script({ reply: "<Output>Read them.</Output>" });
-    expect((yield* dispatch.resume()).ok).toBe(true);
+    expect((yield* dispatch.start()).ok).toBe(true);
     const sent = yield* next.completion;
     if (!sent.ok) {
       throw sent.error;
@@ -1418,7 +1442,7 @@ describe("1151 — ordinary Send after a joined human Stop", () => {
     expect(fresh).toHaveLength(2);
     expect(fresh[0]?.response).toBe(reader);
     expect(fresh[1]?.response).not.toBe(reader);
-    expect(fresh[1]!.turn).toBe(fresh[0]!.turn + 1);
+    expect(fresh[1]!.turn).toBe(fresh[0]!.turn! + 1);
     const claims = after.flatMap((one) =>
       one.kind === "feedback" && one.turn !== null ? [[one.response, one.turn]] : [],
     );
@@ -1449,8 +1473,8 @@ describe("1151 — ordinary Send after a joined human Stop", () => {
     expect(effects()).toBe(1);
   });
 
-  it("A3: Resume lends no Stop consent to older UI or ACP work and keeps FIFO", function* () {
-    const { held } = yield* counted();
+  it("A3: Start consents for older UI work, then older ACP work follows in FIFO", function* () {
+    const { held, effects } = yield* counted();
     held.fake.script({ reply: SUBMIT, held: true });
     held.fake.script({ deltas: ["<Output>Thinking", " further.</Output>"], holdAfter: 1 });
     const dispatch = yield* stopping(held);
@@ -1461,7 +1485,7 @@ describe("1151 — ordinary Send after a joined human Stop", () => {
       yield* SidekickOrigin.set({ kind: "acp", attachment: "older attachment" });
       return yield* send(dispatch, "Older ACP work.");
     });
-    dispatch.hold();
+    dispatch.stop();
     held.fake.releaseTurn();
     yield* held.fake.streamingTurns(1);
     yield* first.cancel("human");
@@ -1471,38 +1495,297 @@ describe("1151 — ordinary Send after a joined human Stop", () => {
       yield* SidekickOrigin.set({ kind: "acp", attachment: "late attachment" });
       return yield* dispatch.send("Late ACP work.");
     });
-    expect(lateAcp.ok).toBe(false);
+    expect(lateAcp.ok ? "" : lateAcp.error.message).toContain("Feedback receipt is unknown");
     const fresh = yield* send(dispatch, "The post-Stop instruction.");
     const waiting = ["Older UI work.", "Older ACP work.", "The post-Stop instruction."];
     expect(dispatch.queue.pending.map((one) => one.text)).toEqual(waiting);
-    const refused = yield* dispatch.resume();
-    expect(refused.ok).toBe(false);
-    expect(refused.ok ? "" : refused.error.message).toContain("cannot be established");
-    expect(dispatch.queue.held?.kind).toBe("stopped");
-    expect(dispatch.queue.pending.map((one) => one.text)).toEqual(waiting);
     expect(held.fake.prompts).toHaveLength(2);
     expect(yield* records(held.execution)).toEqual(stopped);
-    yield* olderUi.cancel();
-    yield* olderAcp.cancel();
-    expect(dispatch.queue.pending.map((one) => one.text)).toEqual(["The post-Stop instruction."]);
+
+    held.fake.script({ reply: "<Output>Older UI answer.</Output>" });
+    held.fake.script({ reply: "<Output>Older ACP answer.</Output>" });
     held.fake.script({ reply: "<Output>The post-Stop answer.</Output>" });
-    expect((yield* dispatch.resume()).ok).toBe(true);
-    const sent = yield* fresh.completion;
-    if (!sent.ok) {
-      throw sent.error;
+    expect((yield* dispatch.start()).ok).toBe(true);
+    for (const exchange of [olderUi, olderAcp, fresh]) {
+      const done = yield* exchange.completion;
+      if (!done.ok) {
+        throw done.error;
+      }
     }
-    expect(held.fake.prompts).toHaveLength(3);
-    expect(held.fake.prompts[2]).toContain("The post-Stop instruction.");
+    expect(held.fake.prompts).toHaveLength(5);
+    expect(held.fake.prompts[2]).toContain("Older UI work.");
+    expect(held.fake.prompts[2]).toContain("acceptance remains unknown");
+    expect(held.fake.prompts[3]).toContain("Older ACP work.");
+    expect(held.fake.prompts[4]).toContain("The post-Stop instruction.");
     const after = yield* records(held.execution);
-    expect(after.filter((one) => one.kind === "recovery-decision")).toHaveLength(1);
-    expect(
-      after.flatMap((one) => (one.kind === "message" ? [[one.text, one.origin.kind]] : [])),
-    ).toEqual([
+    const decisions = after.flatMap((one) => (one.kind === "recovery-decision" ? [one] : []));
+    expect(decisions).toHaveLength(1);
+    const saved = after.flatMap((one) => (one.kind === "message" ? [one] : []));
+    expect(saved.map((one) => [one.text, one.origin.kind])).toEqual([
       ["Run the counted effect.", "ui"],
+      ["Older UI work.", "ui"],
+      ["Older ACP work.", "acp"],
       ["The post-Stop instruction.", "ui"],
     ]);
+    expect(saved[1]?.id).toBe(decisions[0]?.message);
+    expect(held.session.model.entries).toHaveLength(1);
+    expect(effects()).toBe(1);
+  });
+
+  it("A3: Start sends an admitted attachment head once with its own origin, then the local message", function* () {
+    const { held, effects } = yield* counted();
+    held.fake.script({ reply: SUBMIT, held: true });
+    held.fake.script({ deltas: ["<Output>Thinking", " further.</Output>"], holdAfter: 1 });
+    const dispatch = yield* stopping(held);
+    const first = yield* send(dispatch, "Run the counted effect.");
+    yield* held.fake.holdingTurns(1);
+    const olderAcp = yield* attached(dispatch, "Older ACP work.");
+    dispatch.stop();
+    held.fake.releaseTurn();
+    yield* held.fake.streamingTurns(1);
+    const old = held.fake.prompts[1] ?? "";
+    yield* first.cancel("human");
+    const local = yield* send(dispatch, "The local instruction.");
+    const late = yield* SidekickOrigin.with({ kind: "acp", attachment: "late attachment" }, () =>
+      dispatch.send("Late ACP work."),
+    );
+    expect(late.ok ? "" : late.error.message).toContain("Feedback receipt is unknown");
+
+    held.fake.script({ reply: "<Output>The attachment answer.</Output>" });
+    held.fake.script({ reply: "<Output>The local answer.</Output>" });
+    expect((yield* dispatch.start()).ok).toBe(true);
+    for (const exchange of [olderAcp, local]) {
+      yield* settledOk(exchange);
+    }
+    expect(held.fake.prompts).toHaveLength(4);
+    expect(held.fake.prompts[2]).toContain("Older ACP work.");
+    expect(held.fake.prompts[2]).toContain("acceptance remains unknown");
+    expect(held.fake.prompts[2]).not.toContain(old);
+    expect(held.fake.prompts[3]).toContain("The local instruction.");
+    const after = yield* records(held.execution);
+    const saved = after.flatMap((one) => (one.kind === "message" ? [one] : []));
+    expect(saved.map((one) => [one.text, one.origin])).toEqual([
+      ["Run the counted effect.", { kind: "ui" }],
+      ["Older ACP work.", { kind: "acp", attachment: "older attachment" }],
+      ["The local instruction.", { kind: "ui" }],
+    ]);
+    const decisions = after.flatMap((one) => (one.kind === "recovery-decision" ? [one] : []));
+    expect(decisions.map((one) => [one.message, one.action, one.origin])).toEqual([
+      [saved[1]?.id, "continue-original", { kind: "ui" }],
+    ]);
+    // The saved history reads the same way in a process that never sent it.
+    const reopened = projectSidekick(after);
+    if (!reopened.ok) {
+      throw reopened.error;
+    }
+    expect(reopened.value.recoveries.map((one) => one.used)).toEqual([true]);
+    expect(effects()).toBe(1);
+  });
+
+  it("passes Start on when the attachment cancels its head during preparation", function* () {
+    const { held, dispatch, first, gate } = yield* gatedStop();
+    const acp = yield* attached(dispatch, "Attachment head.");
+    const local = yield* send(dispatch, "The local instruction.");
+    dispatch.stop();
+    yield* first.cancel("human");
+    held.fake.script({ reply: "<Output>The local answer.</Output>" });
+    expect((yield* dispatch.start()).ok).toBe(true);
+    yield* gate.reached.operation;
+    const cancelling = yield* spawn(() => acp.cancel());
+    gate.open.resolve();
+    yield* cancelling;
+    expect((yield* acp.completion).ok).toBe(false);
+    yield* settledOk(local);
+    expect(held.fake.prompts).toHaveLength(3);
+    expect(held.fake.prompts.some((one) => one.includes("Attachment head."))).toBe(false);
+  });
+
+  it("keeps Start chosen during cleanup until the join, and a later Stop replaces it", function* () {
+    const { held } = yield* counted();
+    held.fake.script({ reply: SUBMIT });
+    held.fake.script({ deltas: ["<Output>Thinking", " further.</Output>"], holdAfter: 1 });
+    const dispatch = yield* stopping(held);
+    const first = yield* send(dispatch, "Run the counted effect.");
+    yield* held.fake.streamingTurns(1);
+    const next = yield* send(dispatch, "Waiting through the join.");
+    const cleanup = held.fake.holdCancellation();
+    yield* ensure(() => cleanup.release());
+    dispatch.stop();
+    const stop = yield* spawn(() => first.cancel("human"));
+    yield* cleanup.reached;
+    const replaced = yield* spawn(() => dispatch.start());
+    yield* sleep(0);
+    expect(dispatch.queue.held?.kind).toBe("stopped");
+    expect(dispatch.queue.working).toBe(true);
+    dispatch.stop();
+    cleanup.release();
+    yield* stop;
+    expect((yield* replaced).ok).toBe(true);
+    expect(dispatch.queue).toMatchObject({ held: { kind: "stopped" }, working: false });
+    expect(next.snapshot.state).toBe("queued");
+    expect(held.fake.prompts).toHaveLength(2);
+
+    const last = yield* send(dispatch, "After the second Stop.");
+    held.fake.script({ deltas: ["<Output>Delivered", ".</Output>"], holdAfter: 1 });
+    expect((yield* dispatch.start()).ok).toBe(true);
+    yield* held.fake.streamingTurns(2);
+    const again = held.fake.holdCancellation();
+    yield* ensure(() => again.release());
+    dispatch.stop();
+    const stopAgain = yield* spawn(() => next.cancel("human"));
+    yield* again.reached;
+    held.fake.script({ reply: "<Output>Started after the join.</Output>" });
+    const start = yield* spawn(() => dispatch.start());
+    yield* sleep(0);
+    expect(held.fake.prompts).toHaveLength(3);
+    again.release();
+    yield* stopAgain;
+    expect((yield* start).ok).toBe(true);
+    yield* settledOk(last);
+    expect(held.fake.prompts).toHaveLength(4);
+    expect(held.fake.prompts[3]).toContain("After the second Stop.");
+  });
+
+  it("keeps the head and sends nothing when Stop lands during preparation, then starts it once", function* () {
+    const { held, dispatch, first, gate } = yield* gatedStop();
+    const next = yield* send(dispatch, "Prepared once.");
+    dispatch.stop();
+    yield* first.cancel("human");
+    const stopped = yield* records(held.execution);
+    expect((yield* dispatch.start()).ok).toBe(true);
+    yield* gate.reached.operation;
+    expect(dispatch.queue).toMatchObject({ held: undefined, working: true });
+    dispatch.stop();
+    // Chosen before the stopped preparation has come down.
+    const start = yield* spawn(() => dispatch.start());
+    yield* sleep(0);
+    dispatch.stop();
+    gate.open.resolve();
+    expect((yield* start).ok).toBe(true);
+    yield* awaitedFact("the stopped preparation joining", function* () {
+      return !dispatch.queue.working;
+    });
+    expect(dispatch.queue.held?.kind).toBe("stopped");
+    expect(dispatch.queue.pending.map((one) => one.exchange)).toEqual([next]);
+    expect(yield* records(held.execution)).toEqual(stopped);
+    expect(held.fake.prompts).toHaveLength(2);
+
+    held.fake.script({ reply: "<Output>Prepared answer.</Output>" });
+    expect((yield* dispatch.start()).ok).toBe(true);
+    yield* settledOk(next);
+    expect(held.fake.prompts).toHaveLength(3);
+    const after = yield* records(held.execution);
+    expect(after.filter((one) => one.kind === "recovery-decision")).toHaveLength(1);
+    expect(after.filter((one) => one.kind === "message")).toHaveLength(2);
+  });
+
+  it("sends nothing when Stop lands while a composer recovery message is prepared", function* () {
+    const { held, dispatch, first, gate } = yield* gatedStop();
+    dispatch.stop();
+    yield* first.cancel("human");
+    expect((yield* dispatch.start()).ok).toBe(true);
+    const sending = yield* spawn(() => composed(dispatch, "Prepared from Message."));
+    yield* gate.reached.operation;
+    dispatch.stop();
+    gate.open.resolve();
+    const sent = yield* sending;
+    expect(sent.ok ? undefined : sent.error).toBeInstanceOf(SidekickStopped);
+    expect(dispatch.queue).toMatchObject({
+      held: { kind: "stopped" },
+      pending: [],
+      working: false,
+    });
+    expect(held.fake.prompts).toHaveLength(2);
+  });
+
+  it("starts the editor's next message after an empty Start, and keeps the stop through a failed transition", function* () {
+    const { held, dispatch, first, gate } = yield* gatedStop();
+    gate.open.resolve();
+    dispatch.stop();
+    yield* first.cancel("human");
+    // What Start new chat asks for; a transition that fails releases nothing.
+    dispatch.hold();
+    expect(dispatch.queue).toMatchObject({ held: { kind: "stopped" }, pending: [] });
+
+    expect((yield* dispatch.start()).ok).toBe(true);
+    expect(dispatch.queue).toMatchObject({ held: undefined, working: false });
+    const acp = yield* SidekickOrigin.with({ kind: "acp", attachment: "client" }, () =>
+      dispatch.send("New attachment work."),
+    );
+    expect(acp.ok ? "" : acp.error.message).toContain("Feedback receipt is unknown");
+    held.fake.script({ reply: "<Output>The editor answer.</Output>" });
+    const asked = yield* dispatch.send("The editor question.", undefined, {
+      display: "Question shown",
+      answerOnly: true,
+    });
+    if (!asked.ok) {
+      throw asked.error;
+    }
+    yield* settledOk(asked.value);
+    expect(held.fake.prompts).toHaveLength(3);
+  });
+
+  it("keeps a failure hold and FIFO when the composer sends behind an older message", function* () {
+    const { held } = yield* counted();
+    held.fake.script({ reply: SUBMIT });
+    held.fake.script({ reply: "", held: true, failure: "The provider failed the feedback." });
+    const dispatch = yield* stopping(held);
+    const first = yield* send(dispatch, "Run the counted effect.");
+    yield* held.fake.holdingTurns(1);
+    const older = yield* send(dispatch, "Older waiting message.");
+    held.fake.releaseTurn();
+    expect((yield* first.completion).ok).toBe(false);
+    const failure = dispatch.queue.held;
+    expect(failure?.kind).toBe("failure");
+    const newer = yield* composed(dispatch, "Newer composer message.");
+    expect(newer.ok ? "" : newer.error.message).toBe(failure?.reason);
+    expect(dispatch.queue.held).toEqual(failure);
+    expect(dispatch.queue.pending.map((one) => one.exchange)).toEqual([older]);
+    expect(held.fake.prompts).toHaveLength(2);
   });
 });
+
+function* settledOk(exchange: SidekickExchange): Operation<void> {
+  const done = yield* exchange.completion;
+  if (!done.ok) {
+    throw done.error;
+  }
+}
+function attached(dispatch: SidekickDispatch, text: string): Operation<SidekickExchange> {
+  return SidekickOrigin.with({ kind: "acp", attachment: "older attachment" }, () =>
+    send(dispatch, text),
+  );
+}
+/** The Message composer's own route while feedback receipt is unknown. */
+function composed(dispatch: SidekickDispatch, text: string): Operation<Result<SidekickExchange>> {
+  return SidekickRecoveryCurrent.with(
+    () => true,
+    () => dispatch.send(text, { from: "composer", message: 1, draft: 0 }),
+  );
+}
+/** Live automatic feedback to stop, and a gate every later preparation waits at. */
+function* gatedStop() {
+  const { held } = yield* counted();
+  held.fake.script({ reply: SUBMIT });
+  held.fake.script({ deltas: ["<Output>Thinking", " further.</Output>"], holdAfter: 1 });
+  const gate = { reached: withResolvers<void>(), open: withResolvers<void>() };
+  const reconcile = reconciling(held);
+  const dispatch = yield* useSidekickDispatch({
+    owner: held.owner,
+    admission: createSidekickAdmission(),
+    execution: held.execution.id,
+    workspace: held.workspace,
+    changed() {},
+    *reconcile() {
+      gate.reached.resolve();
+      yield* gate.open.operation;
+      return yield* reconcile();
+    },
+  });
+  const first = yield* send(dispatch, "Run the counted effect.");
+  yield* held.fake.streamingTurns(1);
+  return { held, dispatch, first, gate };
+}
 
 function conversationOf(held: Harness): string | undefined {
   const reading = held.owner.reading;
@@ -1596,7 +1879,7 @@ describe("1183 — admission behind live automatic feedback", () => {
     expect(effects()).toBe(1);
   });
 
-  it("A3: a failed live request holds the waiting message and keeps its recovery", function* () {
+  it("A3: a failed live request holds the waiting message, and Start delivers it once", function* () {
     const { held, effects } = yield* counted();
     held.fake.script({ reply: SUBMIT });
     held.fake.script({
@@ -1613,26 +1896,53 @@ describe("1183 — admission behind live automatic feedback", () => {
     expect(failed.ok ? "" : failed.error.message).toContain("The provider failed the feedback.");
     expect(dispatch.queue.held?.kind).toBe("failure");
     expect(dispatch.queue.pending.map((one) => one.text)).toEqual([FOLLOW_UP]);
-    expect(next.snapshot.state).toBe("queued");
     expect(held.owner.recoveryPending).toBe(true);
     const reading = held.owner.reading;
     if (!reading.ok) {
       throw reading.error;
     }
-    expect(reading.value.unestablished).toEqual([
-      { conversation: reading.value.active, turn: null },
-    ]);
-    const resumed = yield* dispatch.resume();
-    expect(resumed.ok ? "" : resumed.error.message).toContain("cannot be established");
+    const conversation = reading.value.active;
+    expect(reading.value.unestablished).toEqual([{ conversation, turn: null }]);
     const another = yield* dispatch.send("Another follow-up.");
-    expect(another.ok ? "" : another.error.message).toContain("cannot be established");
-    expect(dispatch.queue.pending.map((one) => one.text)).toEqual([FOLLOW_UP]);
+    expect(another.ok).toBe(false);
+    const stopped = yield* records(held.execution);
+    const old = stopped.find((one) => one.kind === "feedback");
+    if (old?.kind !== "feedback") {
+      throw new Error("Expected the retained feedback record.");
+    }
     expect(held.fake.prompts).toHaveLength(2);
+
+    held.fake.script({ reply: "<Output>Explained.</Output>" });
+    expect((yield* dispatch.start()).ok).toBe(true);
+    const sent = yield* next.completion;
+    if (!sent.ok) {
+      throw sent.error;
+    }
+    expect(held.fake.prompts).toHaveLength(3);
+    expect(held.fake.prompts[2]).toContain(FOLLOW_UP);
+    expect(held.fake.prompts[2]).toContain("acceptance remains unknown");
+    expect(held.fake.prompts[2]).not.toContain(old.text);
+    const after = yield* records(held.execution);
+    expect(
+      after.flatMap((one) => (one.kind === "recovery-decision" ? [[one.action, one.basis]] : [])),
+    ).toEqual([["continue-original", "joined-owned-exchange"]]);
+    expect(after.flatMap((one) => (one.kind === "message" ? [one.text] : []))).toEqual([
+      "Run the counted effect.",
+      FOLLOW_UP,
+    ]);
+    expect(after.filter((one) => one.kind === "feedback")).toEqual(
+      stopped.filter((one) => one.kind === "feedback"),
+    );
+    const settled = held.owner.reading;
+    if (!settled.ok) {
+      throw settled.error;
+    }
+    expect(settled.value.unestablished).toEqual([{ conversation, turn: null }]);
+    expect(held.owner.recoveryPending).toBe(false);
     expect(held.session.model.entries).toHaveLength(1);
     expect(effects()).toBe(1);
   });
-
-  it("A3: a human Stop of the live request joins and lends no consent to the waiting message", function* () {
+  it("A3: a human Stop of the live request joins, and Start delivers the waiting message once", function* () {
     const { held, effects } = yield* counted();
     held.fake.script({ reply: SUBMIT });
     held.fake.script({ deltas: ["<Output>Thinking", " further.</Output>"], holdAfter: 1 });
@@ -1642,30 +1952,23 @@ describe("1183 — admission behind live automatic feedback", () => {
     const older = yield* send(dispatch, FOLLOW_UP);
     expect(older.snapshot.state).toBe("queued");
     expect(held.owner.recoveryPending).toBe(false);
-    dispatch.hold();
+    dispatch.stop();
     yield* first.cancel("human");
     expect((yield* first.completion).ok).toBe(false);
     const stopped = yield* records(held.execution);
     expect(stopped.filter((one) => one.kind === "human-stop")).toHaveLength(1);
     expect(held.owner.recoveryPending).toBe(true);
     expect(dispatch.queue.held?.kind).toBe("stopped");
-    const refused = yield* dispatch.resume();
-    expect(refused.ok ? "" : refused.error.message).toContain("cannot be established");
-    expect(dispatch.queue.pending.map((one) => one.text)).toEqual([FOLLOW_UP]);
     expect(held.fake.prompts).toHaveLength(2);
-    expect(yield* records(held.execution)).toEqual(stopped);
 
-    const fresh = yield* send(dispatch, "The post-Stop instruction.");
-    yield* older.cancel();
-    held.fake.script({ reply: "<Output>The post-Stop answer.</Output>" });
-    expect((yield* dispatch.resume()).ok).toBe(true);
-    const sent = yield* fresh.completion;
+    held.fake.script({ reply: "<Output>The follow-up answer.</Output>" });
+    expect((yield* dispatch.start()).ok).toBe(true);
+    const sent = yield* older.completion;
     if (!sent.ok) {
       throw sent.error;
     }
     expect(held.fake.prompts).toHaveLength(3);
-    expect(held.fake.prompts[2]).toContain("The post-Stop instruction.");
-    expect(held.fake.prompts.some((one) => one.includes(FOLLOW_UP))).toBe(false);
+    expect(held.fake.prompts[2]).toContain(FOLLOW_UP);
     const after = yield* records(held.execution);
     expect(after.filter((one) => one.kind === "recovery-decision")).toHaveLength(1);
     expect(held.session.model.entries).toHaveLength(1);

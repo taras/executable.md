@@ -566,6 +566,7 @@ describe("REPL documentation: what it says is what the code does", () => {
       "--include",
       "--sidekick-acp",
       "--sidekick-agent",
+      "--sidekick-loop",
     ]);
 
     // Each is one the parser accepts, in both spellings a value option has.
@@ -573,7 +574,13 @@ describe("REPL documentation: what it says is what the code does", () => {
       expect([option, replGrammarError(["repl", option], undefined)]).toEqual([option, undefined]);
       expect(replGrammarError(["repl", `${option}=yes`], undefined)).toContain("takes no value");
     }
-    for (const option of ["--agent-provider", "--default-agent", "--sidekick-agent", "--include"]) {
+    for (const option of [
+      "--agent-provider",
+      "--default-agent",
+      "--sidekick-agent",
+      "--sidekick-loop",
+      "--include",
+    ]) {
       expect([option, replGrammarError(["repl", option, "acpx"], undefined)]).toEqual([
         option,
         undefined,

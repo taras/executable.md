@@ -145,7 +145,6 @@ import {
   TAB_INSET,
   BUTTON_GAP,
   BUTTON_PROPS,
-  LOOP_PROPS,
   workspaceBlockProps,
   workspaceBodyProps,
   workspaceColumnProps,
@@ -325,6 +324,7 @@ import type {
 import {
   DOCUMENT_ASK_INPUT,
   DOCUMENT_INPUT,
+  LOOP_BUTTON,
   DOCUMENT_PASSAGE_TRIGGER,
   DOCUMENT_QUESTION_TRIGGER,
 } from "./document-mount.ts";
@@ -670,8 +670,11 @@ export interface ReplSidekickSubmit {
 }
 
 export interface ReplSidekickReading {
+  /** Why the loop waits to be started again. */
+  readonly loopStopped?: string;
+  /** Which step of the loop failed after the last message was sent. */
+  readonly loopFailed?: string;
   readonly responseActivity?: { readonly reply: string; readonly activity: ReplActivity };
-  readonly followSkipped?: ReadonlySet<string>;
   readonly feedback?: readonly SidekickFeedback[];
   readonly liveRoundDelivery?: SidekickRoundDelivery & {
     readonly conversation: string;
@@ -709,6 +712,8 @@ export interface ReplSidekickReading {
     readonly started: number;
     readonly response?: string;
     readonly evaluating: boolean;
+    /** The message is answered, and only its document has steps left. */
+    readonly answered?: boolean;
     readonly asked?: "person" | "automatic";
     readonly phase?: "pending" | "generating" | "evaluating";
   };
@@ -1741,11 +1746,10 @@ export type ReplIntent =
       readonly text: string;
       readonly held: Instruction;
     }
-  | { readonly kind: "toggle-follow" }
   /** Stop the Sidekick's own work, and join it. */
   | { readonly kind: "stop-sidekick" }
   | { readonly kind: "remove-sidekick-message"; readonly message: string }
-  | { readonly kind: "resume-sidekick-queue" }
+  | { readonly kind: "start-sidekick" }
   /**
    * Stop this exact entry, and join everything it owned.
    *
@@ -1822,6 +1826,8 @@ export type ReplIntent =
       readonly conversation: string;
       readonly message: number;
     }
+  /** Start the stopped loop again. */
+  | { readonly kind: "retry-loop" }
   /**
    * Answer one pending permission request with one option it offered.
    *
@@ -2104,18 +2110,13 @@ interface ReplRecordedFeedback extends SidekickFeedback {
 
 /** Acknowledged work and live-only queue presentation. */
 export interface ReplWorkspace {
-  /**
-   * Whether this execution offers Follow at all, and how it stands.
-   *
-   * Absent is a build that does not have the continuation Follow would govern.
-   * Its control is then not drawn: a checkbox for behaviour that is not here
-   * would be a choice somebody could make and nothing would happen, and
-   * drawing it unchecked would say this execution had turned something off.
-   */
-  readonly follow?: boolean;
+  /** The loop in use, never one that is only edited or saved for later. */
+  readonly loop?: "default" | "customized";
   readonly queued: readonly ReplQueuedMessage[];
   /** The live queue hold, without an execution handle. */
   readonly queueHeld?: NonNullable<SidekickQueueSnapshot["held"]>;
+  /** Whether Sidekick has an exchange, or the preparation of one, to stop or to join. */
+  readonly working?: true;
   readonly work: readonly ReplAssociatedWork[];
   readonly feedback?: readonly ReplRecordedFeedback[];
   /** The saved response that started each Round, readable before its result is delivered. */
@@ -2167,15 +2168,17 @@ export function workspaceOf(
   queue?: {
     readonly pending: readonly ReplQueuedMessage[];
     readonly held: ReplWorkspace["queueHeld"];
+    readonly working?: boolean;
   },
-  follow?: boolean,
+  loop?: ReplWorkspace["loop"],
 ): ReplWorkspace {
   const work = associatedWork(model, sidekick);
   const feedback = recordedFeedback(model, sidekick, work);
   return Object.freeze({
-    ...(follow === undefined ? {} : { follow }),
+    ...(loop === undefined ? {} : { loop }),
     queued: Object.freeze((queue?.pending ?? []).map((one) => Object.freeze({ ...one }))),
     ...(queue?.held === undefined ? {} : { queueHeld: queue.held }),
+    ...(queue?.working === true ? { working: true as const } : {}),
     work,
     feedback,
     started: startedReceipts(model, sidekick, work, feedback),
@@ -3608,9 +3611,11 @@ function reduced(
       return settled({ ...messaging(state, "").state, messageCaret: { value: "", offset: 0 } });
     }
     case "remove-sidekick-message":
-    case "resume-sidekick-queue":
-    case "toggle-follow":
+    case "start-sidekick":
       return { state, intent: action };
+    // The root's: the loop's text is the editor's to read.
+    case "open-loop":
+      return settled(state);
     case "toggle-usage":
       return settled({ ...state, showUsage: !state.showUsage });
     case "open-details":
@@ -5146,6 +5151,8 @@ function reduced(
         },
       };
     }
+    case "retry-loop":
+      return { state: Object.freeze({ ...state, refusal: undefined }), intent: action };
     case "retry-message": {
       return {
         state: Object.freeze({ ...state, refusal: undefined }),
@@ -7216,8 +7223,6 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
       entry?.order,
       entry?.terminal?.status,
       entry?.terminal?.output,
-      staging?.follow,
-      reading?.followSkipped?.has(one.entry),
       entry === undefined || staging === undefined
         ? undefined
         : workState(entry, staging.model, staging.live).word,
@@ -7230,6 +7235,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
   for (const slot of staging?.activity ?? []) {
     facts.push(slot.key, slot.entry, slot.identity, slot.label, slot.time);
   }
+  facts.push(staging?.loopStopped, staging?.loopFailed);
   return facts;
 }
 
@@ -8119,6 +8125,12 @@ export function documentControlled(
   }
   if (control === "format") {
     return state;
+  }
+  if (document?.savingTo !== undefined) {
+    return Object.freeze({
+      ...state,
+      restore: Object.freeze({ kind: "reveal" as const, key: DOCUMENT_ASK_INPUT }),
+    });
   }
   if (
     (control === "ask-start" || control === "question-start" || control === "ask-again") &&
@@ -12613,7 +12625,8 @@ function detailsFor(view: ReplView): {
   readonly rows: readonly Described[];
 } {
   const maxInside = Math.max(1, view.size.columns - TAB_INSET - 2);
-  const unsaved = view.live.document?.edited === true ? view.live.document.path : undefined;
+  const unsaved =
+    view.live.document?.edited === true ? documentTitle(view.live.document) : undefined;
   const rows = [
     line(DETAILS_SESSION, ` Session ID · ${view.state.route.execution}`, styleOf("metadata")),
     ...(unsaved === undefined
@@ -14863,6 +14876,8 @@ export interface ReplPresentationContext {
   readonly documentQuestionBeside?: boolean;
   /** The rows of why the document cannot be formatted, fitted so where it fails always shows. */
   readonly documentNotice?: readonly string[];
+  /** Whether the loop's button is its icon alone, because its whole row does not fit. */
+  readonly loopBrief?: boolean;
   /** The collapsed document row's path and edited state, fitted in the cells the engine measured. */
   readonly documentLabel?: string;
   /** What stands under the document's passage about its request, fitted to its text. */
@@ -15394,7 +15409,7 @@ function slotOf(key: string): ReplSlot | undefined {
     key === "sidekick:send" ||
     key === "sidekick:latest" ||
     key === "sidekick:stop" ||
-    key === "sidekick:resume" ||
+    key === "sidekick:start" ||
     key === "sidekick:back" ||
     key.startsWith("sidekick:recovery:") ||
     key === "sidekick:working" ||
@@ -15459,7 +15474,7 @@ function slotOf(key: string): ReplSlot | undefined {
     key === "work:back" ||
     key.startsWith("work:receipt:") ||
     key.startsWith("draft:") ||
-    key === "follow" ||
+    key === LOOP_BUTTON ||
     key === "queue-overflow" ||
     key.startsWith("queue:") ||
     key.startsWith("queue-status:")
@@ -17745,6 +17760,8 @@ export function nextActivitySecond(view: ReplView, admission: ReplAdmission): nu
 
 /** What the staged chat adds to a reading: the work its messages submitted. */
 interface ReplChatStaging {
+  readonly loopStopped?: string;
+  readonly loopFailed?: string;
   readonly pendingStatus?: SidekickStatus;
   /** Whether the pane has few rows, so a request's command and buttons stand together. */
   readonly compact: boolean;
@@ -17752,7 +17769,6 @@ interface ReplChatStaging {
   readonly roundTotals: ReadonlyMap<string, string>;
   /** The Round that waits for a person, and what it waits for. */
   readonly waiting?: { readonly entry: string; readonly kind: ReplRoundWait["kind"] };
-  readonly follow?: boolean;
   readonly componentActivity?: ReplChatComponentActivity;
   readonly activity: readonly {
     key: string;
@@ -17845,6 +17861,10 @@ function pendingSidekickStatus(
     return undefined;
   }
   const pending = reading.pending;
+  // The reply is on the screen, so a last row here would only move it.
+  if (pending?.answered === true) {
+    return undefined;
+  }
   const response = pending?.response;
   const waiting =
     response === undefined
@@ -17907,6 +17927,12 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
               "running",
             ),
           },
+    ...(view.live.sidekick?.current === true && view.live.sidekick.loopStopped !== undefined
+      ? { loopStopped: view.live.sidekick.loopStopped }
+      : {}),
+    ...(view.live.sidekick?.current === true && view.live.sidekick.loopFailed !== undefined
+      ? { loopFailed: view.live.sidekick.loopFailed }
+      : {}),
     pendingStatus: pendingSidekickStatus(view, workspace),
     compact: profileFor(view.size) === "narrow",
     activity: chatActivity(view, workspace).map(({ slot, activity }) => ({
@@ -17927,7 +17953,6 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
     model: view.model,
     live: view.live,
     work: workspace.work,
-    follow: workspace.follow,
     feedback: workspace.feedback ?? [],
     started: workspace.started ?? [],
     inspection: presentedInspection(view),
@@ -18007,46 +18032,18 @@ function workComposed(
           : "? waiting for permission";
     const delivered = delivery?.entry === entry.key;
     const label = `${CONTROL_ROOM}${MARKER_ROOM}Round ${entry.order} · ${word}${running ? "" : " ›"}`;
-    const suffix = running && staging.follow === false ? " · Follow off, won’t continue" : "";
     const total = staging.roundTotals.get(entry.key);
-    const lines =
-      suffix && total === undefined
-        ? [
-            {
-              text: label + suffix,
-              runs: tokenRuns([
-                { text: label, token: style.role },
-                { text: suffix, token: "waiting" },
-              ]),
-            },
-          ]
-        : undefined;
     found.push(
       Object.freeze({
         kind: "text" as const,
         key: `sidekick:work:${entry.key}`,
-        text: total === undefined ? label + suffix : label,
-        lines,
+        text: label,
         total,
-        note:
-          suffix && total !== undefined ? { text: suffix, token: "waiting" as const } : undefined,
         style,
         mark: WORK_MARK,
         action: { select: "scope", scopes: [entry.key], revealEntries: true },
       }),
     );
-    if (
-      !delivered &&
-      entry.terminal?.status === "ok" &&
-      staging.live.sidekick?.followSkipped?.has(entry.key)
-    ) {
-      found.push({
-        kind: "text",
-        key: `sidekick:work:${entry.key}:follow-off`,
-        text: `${CONTROL_ROOM}${MARKER_ROOM}Round ${entry.order} completed · not sent, because Follow is off`,
-        style: styleOf("metadata"),
-      });
-    }
     for (const status of staging.activity) {
       if (status.entry === entry.key) {
         found.push({
@@ -18171,6 +18168,51 @@ function roundStartRows(
     });
   }
   return rows;
+}
+
+/**
+ * Why the loop ended, after everything the chat already says.
+ *
+ * One that stopped before it sent the message waits for **Retry**. One that failed later
+ * goes on with the next message, so it has nothing to retry.
+ */
+function loopEndedRows(reason: string, stopped: boolean): readonly ReplChatComposed[] {
+  const key = "sidekick:loop";
+  const open = {
+    kind: "control",
+    key: `${key}:open`,
+    label: "Open loop",
+    action: { select: "open-loop", buttonGroup: key },
+    style: styleOf("button-title"),
+    button: true,
+  } as const;
+  return [
+    {
+      kind: "text",
+      key: `${key}:stopped`,
+      text: insetChatText(stopped ? "× Loop stopped" : "× Loop step failed"),
+      style: styleOf("failed-outcome"),
+      mark: SIDEKICK_MARK,
+    },
+    {
+      kind: "text",
+      key: `${key}:reason`,
+      text: insetChatText(inertCommandText(reason)),
+      style: styleOf("output"),
+    },
+    chatSpace(`${key}:actions`),
+    stopped
+      ? {
+          kind: "control",
+          key: `${key}:retry`,
+          label: "Retry",
+          action: { select: "retry-loop", buttonGroup: key },
+          style: styleOf("button-title"),
+          button: true,
+          companion: open,
+        }
+      : open,
+  ];
 }
 
 /** The blank row that ends a Round's pending requests, where another row follows. */
@@ -18810,6 +18852,11 @@ function workspaceChatComposed(
         SIDEKICK_MARK,
       ),
     );
+  }
+  if (staging.loopStopped !== undefined) {
+    items.push(...loopEndedRows(staging.loopStopped, true));
+  } else if (staging.loopFailed !== undefined) {
+    items.push(...loopEndedRows(staging.loopFailed, false));
   }
   if (staging.pendingStatus !== undefined) {
     const response = reading.pending?.response;
@@ -20390,15 +20437,13 @@ function workspaceControls(
       },
     ),
   );
-  if (workspace.follow !== undefined) {
+  if (workspace.loop !== undefined) {
     items.push(
-      // Only the glyph is drawn: its name and whether it is pressed travel
-      // with the control rather than as words on the row.
       row(
-        "follow",
-        "∞",
-        { select: "toggle-follow", name: "loop", pressed: workspace.follow },
-        styleOf(workspace.follow ? "loop-on" : "loop-off"),
+        LOOP_BUTTON,
+        loopButtonLabel(workspace.loop, context.loopBrief === true),
+        { select: "open-loop", name: `Loop, ${workspace.loop}` },
+        styleOf(workspace.loop === "default" ? "button-title" : "loop-customized"),
         { button: true },
       ),
     );
@@ -20406,24 +20451,25 @@ function workspaceControls(
   if (answerAmong) {
     items.push(...answer);
   }
+  const working = reading.busy || workspace.working === true;
   items.push(
     row(
       "sidekick:send",
-      reading.busy ? "Enqueue" : "Send",
+      working ? "Enqueue" : "Send",
       { select: "send-message" },
       styleOf(state.message.length === 0 ? "inactive" : "button-title"),
       { button: true },
     ),
   );
-  if (reading.busy && presentedConfiguring(view) === undefined) {
+  if (working && presentedConfiguring(view) === undefined) {
     items.push(sidekickStop());
   }
-  if (workspace.queueHeld !== undefined) {
+  if (workspace.queueHeld !== undefined && !working) {
     items.push(
       row(
-        "sidekick:resume",
-        "Resume queue",
-        { select: "resume-sidekick-queue" },
+        "sidekick:start",
+        "Start Sidekick",
+        { select: "start-sidekick" },
         styleOf("button-title"),
         { button: true },
       ),
@@ -20459,6 +20505,14 @@ function workspaceControls(
     }
   }
   return items;
+}
+
+/** What the loop's button drops where the whole row does not fit. */
+export const LOOP_BUTTON_WORD = " Loop";
+
+/** The loop's button: one cell of icon says which loop is in use, whatever its colour shows as. */
+function loopButtonLabel(loop: NonNullable<ReplWorkspace["loop"]>, brief: boolean): string {
+  return `${loop === "default" ? "↻" : "✎"}${brief ? "" : LOOP_BUTTON_WORD}`;
 }
 
 /** What an empty instruction box shows. Presentation only: never part of the instruction. */
@@ -20582,9 +20636,17 @@ export interface ReplDocumentLabelFit {
   readonly text: string;
 }
 
-/** What follows the open document's path while it holds unsaved edits. */
+/** What the open document's heading calls it. */
+export function documentTitle(document: ReplDocumentReading): string {
+  return document.title ?? document.path;
+}
+
+const LOOP_WORDS = { default: "  Default", customized: "  Customized" } as const;
+
+/** What follows the open document's title: which loop it is, and that it holds unsaved edits. */
 export function documentState(document: ReplDocumentReading): string {
-  return document.edited ? "  Edited" : "";
+  const loop = document.loop === undefined ? "" : LOOP_WORDS[document.loop];
+  return loop + (document.edited ? "  Edited" : "");
 }
 
 /**
@@ -20612,17 +20674,23 @@ function documentName(
   const label =
     fitted ??
     `${fitLine(
-      [{ text: document.path, elide: true }],
+      [{ text: documentTitle(document), elide: true }],
       room === undefined ? undefined : room - state.length,
     )}${state}`;
   const path = state.length > 0 && label.endsWith(state) ? label.slice(0, -state.length) : label;
+  const loop = document.loop === undefined || path === label ? 0 : LOOP_WORDS[document.loop].length;
   return tokenRuns([
     { text: path, token: "pane-heading" },
-    { text: label.slice(path.length), token: "metadata" },
+    {
+      text: label.slice(path.length, path.length + loop),
+      token: document.loop === "customized" ? "loop-customized" : "metadata",
+    },
+    { text: label.slice(path.length + loop), token: "metadata" },
   ]);
 }
 
 const DOCUMENT_CONTROL = "document:control:";
+const DOCUMENT_RESTORE = "document:control:restore-default";
 const DOCUMENT_PASSAGE_CONTROL = "document:passage:control:";
 
 const DOCUMENT_CONTROL_ROLES = {
@@ -20678,6 +20746,11 @@ const PASSAGE_TOKENS = {
   cancelled: "metadata",
   failed: "failed-outcome",
 } as const;
+
+/** The line whose number says it is where the saved loop cannot run. */
+export function documentFaultLine(document: ReplDocumentReading): number | undefined {
+  return document.notice?.about === "loop-refused" ? document.notice.line : undefined;
+}
 
 /** The bar beside a passage's lines while a request about it is unanswered or unsettled. */
 export function documentPassageBars(
@@ -20885,18 +20958,18 @@ function documentPassageItems(
 /** Cells the document's question stands in from its row's edge, under the pane's title. */
 export const DOCUMENT_QUESTION_INSET = 1;
 
+/** Rows of the field that asks where to save, which has its box only where rows are to spare. */
+export function savePathRows(size: ReplTerminalSize): number {
+  return documentTextSpacing(size) > 0 ? INSTRUCTION_BOX_ROWS : 1;
+}
+
 /** What the open document asks in its action row: its question, or the disk conflict Save met. */
-export function documentAsked(
-  document: ReplDocumentReading | undefined,
-  narrow: boolean,
-): string | undefined {
+export function documentAsked(document: ReplDocumentReading | undefined): string | undefined {
   if (document?.question !== undefined) {
     return document.question;
   }
   const notice = document?.notice;
-  return document?.prompting === true && notice !== undefined
-    ? `× ${narrow ? (notice.short ?? notice.text) : notice.text}`
-    : undefined;
+  return document?.prompting === true && notice !== undefined ? `× ${notice.text}` : undefined;
 }
 
 /** Why the document's last action did not do what it says. */
@@ -20907,10 +20980,13 @@ function documentNotice(
   narrow: boolean,
 ): readonly Described[] {
   const text = narrow ? (short ?? full) : full;
-  const style = styleOf(about === "unsaved" ? "waiting" : "failed-outcome");
+  const style = styleOf(about === "loop-waiting" ? "lifecycle-active" : "failed-outcome");
   // One cell further out than the text, where every choice's reason fits whole.
   const rows = fitted ?? [
-    fitLine([{ text: about === "refusal" ? `× ${text}` : text, elide: true }], room),
+    fitLine(
+      [{ text: about === "refusal" || about === "loop-refused" ? `× ${text}` : text, elide: true }],
+      room,
+    ),
   ];
   return rows.map((own, at) => line(`document:notice:${at}`, ` ${own}`, style));
 }
@@ -20923,31 +20999,34 @@ function documentAnswers(
   /** Digits in the document's last line number. */
   lineDigits: number,
   narrow: boolean,
+  focused: string | undefined,
 ): readonly Described[] {
   const { notice, loaded, changed } = document;
   const inset = " ".repeat(BODY_GUTTER);
   const within = room === undefined ? undefined : room - BODY_GUTTER;
   // A disk conflict is asked by the refusal that names it.
   const conflict = document.prompting === true && document.question === undefined;
-  const copyControls: readonly Described[] = document.prompting
-    ? []
-    : [
-        row(
-          `${DOCUMENT_CONTROL}copy-link`,
-          "Copy link",
-          { select: "copy-document-location", target: "document", loaded },
-          styleOf("button-title"),
-          { inline: true },
-        ),
-        row(
-          `${DOCUMENT_CONTROL}copy-line`,
-          // As wide for every line, so moving the caret never wraps these buttons again.
-          `Copy #L${String(document.line).padEnd(lineDigits)}`,
-          { select: "copy-document-location", target: "line", loaded },
-          styleOf("button-title"),
-          { inline: true },
-        ),
-      ];
+  // A loop is not a project file, so it has no address to copy.
+  const copyControls: readonly Described[] =
+    document.prompting || document.loop !== undefined
+      ? []
+      : [
+          row(
+            `${DOCUMENT_CONTROL}copy-link`,
+            "Copy link",
+            { select: "copy-document-location", target: "document", loaded },
+            styleOf("button-title"),
+            { inline: true },
+          ),
+          row(
+            `${DOCUMENT_CONTROL}copy-line`,
+            // As wide for every line, so moving the caret never wraps these buttons again.
+            `Copy #L${String(document.line).padEnd(lineDigits)}`,
+            { select: "copy-document-location", target: "line", loaded },
+            styleOf("button-title"),
+            { inline: true },
+          ),
+        ];
   return [
     ...question.map((own, at) =>
       line(
@@ -20969,6 +21048,22 @@ function documentAnswers(
               styleOf("metadata"),
             ),
           ]),
+    ...(document.savingTo === undefined
+      ? []
+      : [
+          field(
+            DOCUMENT_ASK_INPUT,
+            "",
+            document.savingTo.value,
+            "document-ask",
+            styleOf("field-value"),
+            {
+              field: String(loaded),
+              caret: document.savingTo,
+              here: focused,
+            },
+          ),
+        ]),
     ...copyControls,
     ...document.controls.map(({ id, label, role, available }) =>
       available
@@ -21012,6 +21107,7 @@ function workspaceDraft(
         room,
         lineDigits,
         profileFor(view.size) === "narrow",
+        focusClaim(view) ?? view.focused,
       ),
     );
     const documentEditor = context.editors?.get(DOCUMENT_INPUT);
@@ -21608,11 +21704,10 @@ const WORKSPACE_HEADERS: readonly {
     gap: BUTTON_GAP,
     // Every key this row can hold, in its order, though **Answer Sidekick** is
     // only on it where there is room. A key the composition did not
-    // describe — a tray this execution does not offer, a Follow it does not
-    // have — contributes no part, so the row is built from what is actually
+    // describe — a tray this execution does not offer — contributes no part, so the row is built from what is actually
     // there rather than from what a wider build would have put there.
-    left: Object.freeze(["sidekick:configure", "follow", "sidekick:answer"]),
-    right: Object.freeze(["sidekick:send", "sidekick:stop", "sidekick:resume"]),
+    left: Object.freeze(["sidekick:configure", LOOP_BUTTON, "sidekick:answer"]),
+    right: Object.freeze(["sidekick:send", "sidekick:stop", "sidekick:start"]),
   }),
 ]);
 
@@ -21752,11 +21847,6 @@ function headerKeysOf(
   });
 }
 
-/** The cells between the settings button, `∞` and **Answer Sidekick**: `∞` brings its own. */
-function trayLeftGap(follow: boolean): number {
-  return follow ? 0 : BUTTON_GAP;
-}
-
 /** Which measured width one staged header's row is built to. */
 function headerRoomOf(id: string, widths: ReplMeasuredWidths): number {
   const inset = id === "conversation" ? TAB_INSET : WORKSPACE_LIST_GUTTER;
@@ -21826,7 +21916,7 @@ export function workspaceHeaderLines(
       }
       // The buttons' fill after their labels is a cell of the row, and so is
       // the place kept for **Answer Sidekick** while nothing is asked: a name
-      // fitted without it would move `∞` when a question arrives.
+      // fitted without it would move the loop button when a question arrives.
       const named = (key: string): string => {
         const said = text.get(key) ?? "";
         return statedButton(key) ? said : `${said} `;
@@ -21835,7 +21925,7 @@ export function workspaceHeaderLines(
       const left = [
         ...leftKeys.filter((key) => key !== "sidekick:answer").map(named),
         ...answer,
-      ].join(" ".repeat(trayLeftGap(leftKeys.includes("follow"))));
+      ].join(" ".repeat(BUTTON_GAP));
       lines.push({
         key: "header:tray",
         // Two gaps, not one: the spacer between the groups has one on each side.
@@ -22092,9 +22182,7 @@ function workspacePresentation(input: {
       }
       const filled = (group: readonly ReplBox[]): readonly ReplBox[] =>
         group.map((one) =>
-          one.key === "sidekick:answer"
-            ? one
-            : box({ ...one, props: one.key === "follow" ? LOOP_PROPS : BUTTON_PROPS }),
+          one.key === "sidekick:answer" ? one : box({ ...one, props: BUTTON_PROPS }),
         );
       const among = answerAmongControls(context.widths);
       return [
@@ -22112,7 +22200,7 @@ function workspacePresentation(input: {
             box({
               id: "box:tray:settings",
               region,
-              props: fittedRowProps(trayLeftGap(left.some((one) => one.key === "follow"))),
+              props: fittedRowProps(BUTTON_GAP),
               children: filled(left.filter((one) => among || one.key !== "sidekick:answer")),
             }),
             spacer("box:tray:controls:space", region),
@@ -22359,6 +22447,11 @@ function workspacePresentation(input: {
   ): readonly ReplBox[] => {
     const rows: ReplCandidate[][] = [];
     const inset = align === "footer" ? 0 : leftInset;
+    // A row that fills the footer has no cell for the gap after a spacer.
+    const filled = (own: readonly ReplCandidate[]): boolean =>
+      align === "footer" &&
+      own.reduce((cells, one) => cells + one.text.length + WORKSPACE_DRAFT_GAP, 0) >
+        (room ?? Infinity);
     let left = 0;
     for (const one of items) {
       const cells = one.text.length + WORKSPACE_DRAFT_GAP;
@@ -22386,12 +22479,14 @@ function workspacePresentation(input: {
                 region,
                 props: statedPartProps(Math.max(0, inset - WORKSPACE_DRAFT_GAP)),
               })
-            : spacer(`${idPrefix}:${at}:space`, region),
+            : filled(own)
+              ? undefined
+              : spacer(`${idPrefix}:${at}:space`, region),
           ...parts(
             own.map((one) => one.key),
             region,
           ),
-        ],
+        ].filter((one) => one !== undefined),
       }),
     );
   };
@@ -22400,9 +22495,21 @@ function workspacePresentation(input: {
    * The document's buttons, in as many rows as the pane's width makes of them,
    * after the question they answer: at the start of their row where it fits.
    */
-  const documentActions = (region: ReplRegion, room: number | undefined): readonly ReplBox[] => {
+  const documentActions = (
+    region: ReplRegion,
+    room: number | undefined,
+    /** The field the question is about, between it and the buttons. */
+    asked: readonly ReplBox[],
+  ): readonly ReplBox[] => {
     const question = startingWith("document:question:");
     const controls = startingWith(DOCUMENT_CONTROL);
+    // Restore default takes a row of its own rather than moving the others.
+    const restore = controls.filter((one) => one.key === DOCUMENT_RESTORE);
+    const apart =
+      restore.length > 0 &&
+      controls.reduce((cells, one) => cells + one.text.length + WORKSPACE_DRAFT_GAP, 0) -
+        WORKSPACE_DRAFT_GAP >
+        (room ?? Infinity);
     if (question.length === 1 && context.documentQuestionBeside === true) {
       return [
         box({
@@ -22420,6 +22527,10 @@ function workspacePresentation(input: {
         }),
       ];
     }
+    const gap = (id: string): readonly ReplBox[] =>
+      documentTextSpacing(view.size) > 0
+        ? [box({ id: `box:document:restore:${id}`, region, props: partsRowProps(1, 0) })]
+        : [];
     return [
       ...question.map((one) =>
         box({
@@ -22429,7 +22540,21 @@ function workspacePresentation(input: {
           children: parts([one.key], region),
         }),
       ),
-      ...controlRows(controls, "box:document:actions", region, room, "footer"),
+      ...asked,
+      ...(apart
+        ? [
+            ...(startingWith("document:notice:").length > 0 ? gap("above") : []),
+            ...controlRows(restore, "box:document:restore", region, room, "footer"),
+            ...gap("below"),
+          ]
+        : []),
+      ...controlRows(
+        apart ? controls.slice(restore.length) : controls,
+        "box:document:actions",
+        region,
+        room,
+        "footer",
+      ),
     ];
   };
 
@@ -22789,7 +22914,18 @@ function workspacePresentation(input: {
                       children: parts([one.key], region),
                     }),
                   ),
-                  ...documentActions(region, footer),
+                  ...documentActions(
+                    region,
+                    footer,
+                    document.savingTo === undefined
+                      ? []
+                      : instructionBoxes(
+                          region,
+                          footer,
+                          DOCUMENT_QUESTION_INSET,
+                          savePathRows(view.size),
+                        ),
+                  ),
                 ]
               : []),
           ]
@@ -22953,10 +23089,10 @@ function workspacePresentation(input: {
     }
     const room = context.widths?.body;
     const tray = [
-      ...byKey("follow"),
+      ...byKey(LOOP_BUTTON),
       ...byKey("sidekick:stop"),
       ...byKey("sidekick:send"),
-      ...byKey("sidekick:resume"),
+      ...byKey("sidekick:start"),
     ];
     const held = staged(view);
     // One box per row this frame described, walked in description order so the
@@ -23689,7 +23825,8 @@ export type { ReplDrawerRef };
 export function queueStatusLinesOf(
   view: ReplView,
 ): readonly { readonly key: string; readonly text: string }[] {
-  const reason = staged(view)?.queueHeld?.reason;
+  const reason =
+    (staged(view)?.queued.length ?? 0) > 0 ? staged(view)?.queueHeld?.reason : undefined;
   return [
     ...((staged(view)?.queued.length ?? 0) > 0
       ? [{ key: "queue-heading", text: CONTROL_ROOM + "Queue" }]

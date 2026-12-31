@@ -1076,8 +1076,9 @@ describe("headless live UI", () => {
       reply: `<Let as="code" select="code">\n\x60\x60\x60xmd\n${source}\n\x60\x60\x60\n</Let><REPL.EntryInput>{code}</REPL.EntryInput><REPL.Submit />`,
     });
     held.host.fake.script({ requestsTool: "Write", reply: "Synthetic native work completed." });
+    // Sidekick is asked first and names no choice, which leaves the request to the person.
+    held.host.fake.script({ reply: "The person decides this one." });
     held.host.fake.script({ reply: "<Output>Permission round completed.</Output>" });
-    yield* click("∞");
     const working = yield* held.root.session.submit(promptChild("Run the permission entry."));
     if (!working.ok) {
       throw working.error;
@@ -1094,6 +1095,7 @@ describe("headless live UI", () => {
       );
     expect(stalePermission.presentationId).not.toBe(permission.presentationId);
     // The live request opened its own drawer on the attached screen.
+    yield* visible(terminal.terminal, "Sidekick could not decide");
     const actionRow = " Allow   Reject   Let Sidekick decide ";
     yield* visible(terminal.terminal, actionRow);
     const buttons = yield* locate(terminal.terminal, actionRow);

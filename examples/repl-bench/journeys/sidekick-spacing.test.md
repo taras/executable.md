@@ -35,7 +35,7 @@
       </Each>
       <Terminal.WaitForText text={"Queued parcel " + (size.shown + 1)} present={false} />
       <Terminal.WaitForText text={" ".repeat(50)} at={{row:cue.row + 1,column:cue.column}} />
-      <Terminal.WaitForText text={size.divider ? "Answer Sidekick" : "  ∞  Answer Sidekick "} row={answer} />
+      <Terminal.WaitForText text={size.divider ? "Answer Sidekick" : "↻   Answer Sidekick "} row={answer} />
       <Terminal.WaitForText text="Enqueue   Stop Sidekick" row={controls} endOfLine={true} />
       <Terminal.WaitForText text={size.divider ? "Gate log 45." : "? Sidekick asks"} />
       <Terminal.Screenshot name={"queue-" + name} />
@@ -59,7 +59,7 @@
 
       {/* The keyboard walks up from the box, through the controls, to the first message */}
       <Terminal.Type text="kept" />
-      <Each in={size.divider ? ["Stop Sidekick","Enqueue","∞","xmd-test-","Answer Sidekick"] : ["Stop Sidekick","Enqueue","Answer Sidekick","∞","xmd-test-"]} let="control">
+      <Each in={size.divider ? ["Stop Sidekick","Enqueue","↻","xmd-test-","Answer Sidekick"] : ["Stop Sidekick","Enqueue","Answer Sidekick","↻","xmd-test-"]} let="control">
         <Terminal.Key key="Alt+ArrowUp" />
         <Terminal.WaitForText text={control} row={control === "Answer Sidekick" ? answer : controls} focused={true} />
       </Each>
@@ -158,17 +158,17 @@
           <Repl.Focus.Message />
           <Repl.Sidekick.ReadComposer as="box" />
           <Terminal.WaitForText text="alanced" row={box.top - 2} />
-          <Terminal.WaitForText text="  Send   Resume queue" row={box.top - 2} endOfLine={true} />
+          <Terminal.WaitForText text="  Send   Start Sidekick" row={box.top - 2} endOfLine={true} />
           <Terminal.WaitForText text="Held · Sidekick stopped" />
           <Terminal.WaitForText text="the Sidekick was stopped" present={false} />
           <Terminal.WaitForText text="Sidekick" row={2} />
           <Terminal.Screenshot name={"model-held-" + size.join("x")} />
         </Each>
-        <Terminal.WaitForText text="Resume queue" as="resume" />
+        <Terminal.WaitForText text="Start Sidekick" as="resume" />
         {/* Let the external peer finish closing its cancelled session before reusing it. */}
         <Sleep duration="1s" />
         <Terminal.Click at={resume} />
-        <Terminal.WaitForText text="Resume queue" present={false} />
+        <Terminal.WaitForText text="Start Sidekick" present={false} />
         <Terminal.WaitForText text="Fixture confirmed." />
         <Terminal.WaitForText text="Stop Sidekick" present={false} />
         <Repl.Focus.Message />
@@ -178,17 +178,17 @@
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Stop Sidekick" />
         <Terminal.WaitForText text="Answer Sidekick" present={false} />
-        <Terminal.WaitForText text="∞" as="loop" />
+        <Terminal.WaitForText text="↻" as="loop" />
         <Terminal.WaitForText text="…" row={loop.row} as="shortened" />
         <Terminal.Screenshot name="model-before-question-72x20" />
-        <Terminal.WaitForText text="∞  Answer Sidekick " at={loop} as="asked" />
+        <Terminal.WaitForText text="↻   Answer Sidekick " at={loop} as="asked" />
         <Terminal.WaitForText text="…" at={shortened} />
         <Terminal.WaitForText text="Enqueue   Stop Sidekick" row={loop.row} endOfLine={true} />
         <Terminal.Screenshot name="model-question-72x20" />
         <Terminal.Resize columns={120} rows={30} />
         <Repl.Focus.Message />
         <Repl.Sidekick.ReadComposer as="separate" />
-        <Terminal.WaitForText text="∞  " row={separate.top - 2} />
+        <Terminal.WaitForText text="↻" row={separate.top - 2} />
         <Terminal.WaitForText text="Answer Sidekick" row={separate.top - 3} />
         <Terminal.WaitForText text="Enqueue   Stop Sidekick" row={separate.top - 2} endOfLine={true} />
         <Terminal.Screenshot name="model-question-120x30" />

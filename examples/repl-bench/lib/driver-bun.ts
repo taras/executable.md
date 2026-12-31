@@ -162,7 +162,7 @@ function finalOutput(raw: string): string {
 function reopenLocation(raw: string): string | null {
   const output = afterRestore(raw);
   const hint =
-    /(?:^|\n)(?:Reopen this view with:\r?\n  .+ repl |Reopen command unavailable\. Saved view location:\r?\n  )'(xmd:\/\/repl\/[^'\r\n]+)'(?:\r?\n)?$/u;
+    /(?:^|\n)(?:Reopen this view with:\r?\n  .+ repl |Reopen command unavailable\. Saved view location:\r?\n  )'(xmd:\/\/repl\/[^'\r\n]+)'(?: --sidekick-loop '[^\r\n]+')?(?:\r?\n)?$/u;
   const location = hint.exec(output)?.[1];
   return location !== undefined && decodeLocation(location).ok ? location : null;
 }

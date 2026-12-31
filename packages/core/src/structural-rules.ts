@@ -975,12 +975,14 @@ export function loopBound(segment: ComponentElement, max: Json): Result<number> 
   return Ok(max);
 }
 
-/** What a `<Loop>` naming no bound at all says. */
-export function loopMissingBoundMessage(segment: ComponentElement): string {
-  return (
-    `${loopTag(segment)} requires a "max" prop (a positive integer). Repetition is ` +
-    "always bounded — there is no unbounded loop."
-  );
+/**
+ * Whether a `<Loop>` was written with a `max`, whatever its value.
+ *
+ * Read from what was written rather than from what an expression produces, so a
+ * computed `max` that comes to nothing is an invalid bound and not an omitted one.
+ */
+export function loopStatesBound(segment: ComponentElement): boolean {
+  return "max" in segment.props || "max" in segment.expressions;
 }
 
 /**
@@ -1000,8 +1002,6 @@ export function loopViolations(segment: ComponentElement): StructuralViolation[]
     if (!bound.ok) {
       found.push(violation("structural-usage-invalid", "Loop", bound.error.message));
     }
-  } else if (!("max" in segment.expressions)) {
-    found.push(violation("structural-usage-invalid", "Loop", loopMissingBoundMessage(segment)));
   }
   return found;
 }

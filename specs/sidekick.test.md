@@ -11,7 +11,7 @@
       <Repl.Sidekick.ReadComposer as="empty" />
       <AssertEquals actual={empty.rows.length} expected={3} msg="Empty editable rows inside the border" />
       <AssertEquals actual={empty.rows.map(row => row.trim())} expected={["Send sidekick a message", "", ""]} />
-      <Terminal.WaitForText text="∞" row={empty.top - 2} as="loop" />
+      <Terminal.WaitForText text="↻" row={empty.top - 2} as="loop" />
       <Terminal.WaitForText text="Send" row={loop.row} as="send" />
 
       <Each in={[1, 2, 3, 4, 5, 6, 7]} let="line">
@@ -26,7 +26,7 @@
         <Let as="height" value={Math.min(6, Math.max(3, line))} />
         <Let as="rows" value={Array.from({length: height}, (_, index) => index < line ? "L" + (Math.max(0, line - height) + index + 1) : "")} />
         <AssertEquals actual={{top: frame.top, bottom: frame.bottom, rows: frame.rows.map(row => row.trim())}} expected={{top: empty.bottom - height, bottom: empty.bottom, rows}} msg={"Displayed rows after typing line " + line} />
-        <Terminal.WaitForText text="∞" at={{row: frame.top - 2, column: loop.column}} />
+        <Terminal.WaitForText text="↻" at={{row: frame.top - 2, column: loop.column}} />
         <Terminal.WaitForText text="Send" at={{row: frame.top - 2, column: send.column}} />
         <If condition={line === 7}>
           <AssertEquals actual={frame.caret?.row} expected={frame.bottom - 1} msg="The caret is visible on line seven" />
@@ -61,7 +61,7 @@
         <Let as="height" value={Math.max(3, line - 1)} />
         <Let as="rows" value={Array.from({length: height}, (_, index) => index < line - 1 ? "L" + (index + 1) : "")} />
         <AssertEquals actual={{top: frame.top, bottom: frame.bottom, rows: frame.rows.map(row => row.trim())}} expected={{top: empty.bottom - height, bottom: empty.bottom, rows}} msg={"Displayed rows after deleting line " + line} />
-        <Terminal.WaitForText text="∞" at={{row: frame.top - 2, column: loop.column}} />
+        <Terminal.WaitForText text="↻" at={{row: frame.top - 2, column: loop.column}} />
         <Terminal.WaitForText text="Send" at={{row: frame.top - 2, column: send.column}} />
       </Each>
 
@@ -87,7 +87,7 @@
       <Repl.Sidekick.ReadComposer as="grown" />
       <AssertEquals actual={{top: grown.top, bottom: grown.bottom, rows: grown.rows.length, draft: grown.rows.map(row => row.trim()).join("")}} expected={{top: empty.top - 1, bottom: empty.bottom, rows: 4, draft: draft + extension}} />
       <AssertEquals actual={grown.caret?.row} expected={grown.bottom - 1} />
-      <Terminal.WaitForText text="∞" at={{row: grown.top - 2, column: loop.column}} />
+      <Terminal.WaitForText text="↻" at={{row: grown.top - 2, column: loop.column}} />
       <Terminal.WaitForText text="Send" at={{row: grown.top - 2, column: send.column}} />
       <Terminal.Screenshot name="composer-wrap-grown" />
 
@@ -99,7 +99,7 @@
       </Terminal.Region>
       <Repl.Sidekick.ReadComposer as="shrunk" />
       <AssertEquals actual={shrunk} expected={wrapped} msg="Deleting across the soft wrap restores the three-row frame" />
-      <Terminal.WaitForText text="∞" at={{row: shrunk.top - 2, column: loop.column}} />
+      <Terminal.WaitForText text="↻" at={{row: shrunk.top - 2, column: loop.column}} />
       <Terminal.WaitForText text="Send" at={{row: shrunk.top - 2, column: send.column}} />
       <Terminal.Screenshot name="composer-wrap-shrunk" />
     </XMD.Repl>
@@ -650,7 +650,7 @@
   ~~~~~~
 </Let>
 
-<Test name="Follow associates a delivered waiting message with its Round result" timeout="120s">
+<Test name="A delivered waiting message is shown with its Round result" timeout="120s">
   <Cwd as="checkout" />
   <TempDir>
     <File path="queue-follow.md">{combinedRoundPeer}</File>
@@ -807,14 +807,14 @@
     <File path="sidekick.md">{heldSidekick}</File>
     <XMD.Build checkout={checkout}>
       <XMD.Repl columns={160} rows={36} sidekick-agent={scratch + "/sidekick.md"}>
-        <Terminal.WaitForText text="∞" as="controls" />
+        <Terminal.WaitForText text="↻" as="controls" />
         <Terminal.WaitForText text="Send" row={controls.row} />
         <Terminal.Screenshot name="queue-idle" />
         <Terminal.Type text="Hello World!" />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Sidekick · working" />
         <Terminal.WaitForText text="Stop Sidekick" row={controls.row} as="stop" />
-        <Terminal.WaitForText text="∞" row={controls.row} as="loop" />
+        <Terminal.WaitForText text="↻" row={controls.row} as="loop" />
         <Terminal.WaitForText text="Enqueue" row={controls.row} as="emptyEnqueue" />
         <AssertEquals actual={loop.column < emptyEnqueue.column && emptyEnqueue.column < stop.column} expected={true} />
         <Terminal.Screenshot name="queue-empty-working" />
@@ -951,10 +951,10 @@
 
 <Cwd as="checkout" />
 <Each in={[{name: "empty", waiting: false, message: "Observation barrier."}, {name: "waiting", waiting: true, message: "Check the tax first."}]} let="mode">
-  <Test name={"Turning Follow off lets the Round finish with the " + mode.name + " queue"} timeout="90s">
+  <Test name={"A loop that sends no result lets the Round finish with the " + mode.name + " queue"} timeout="90s">
     <TempDir>
       <XMD.Build checkout={checkout}>
-        <XMD.Repl columns={160} rows={36} plugins={[checkout + "/examples/repl-bench/fixtures/follow-off.ts"]} sidekick-agent="bench-follow-off" waitTimeout="12s" expectExit={true} as="closed">
+        <XMD.Repl columns={160} rows={36} plugins={[checkout + "/examples/repl-bench/fixtures/held-round.ts"]} sidekick-agent="bench-held-round" sidekick-loop={checkout + "/examples/repl-bench/fixtures/reply-only-loop.md"} waitTimeout="12s" expectExit={true} as="closed">
           <Terminal.Type text="Start the held checkout round." />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="Round 1 · ● running" />
@@ -967,18 +967,19 @@
             <Terminal.WaitForText text="X" row={waiting.row} />
           </If>
 
-          <Terminal.WaitForText text="∞" as="toggle" />
-          <Terminal.WaitForText text="· Follow off, won’t continue" present={false} />
-          <Terminal.Click at={toggle} />
-          <Terminal.WaitForText text="Round 1 · ● running · Follow off, won’t continue" />
-          <Terminal.Screenshot name={mode.name + "-running-off"} />
+          <Terminal.WaitForText text="✎ Loop" />
+          <Terminal.Screenshot name={mode.name + "-running"} />
 
           <File path="queue-release">release</File>
           <Terminal.WaitForText text="Round 1 · ✓ completed ›" />
-          <Terminal.WaitForText text="Round 1 completed · not sent, because Follow is off" />
-          <Terminal.WaitForText text="[X]" present={false} />
           <If condition={mode.waiting}>
+            {/* The waiting message carries the result, whatever the loop does with one */}
+            <Terminal.WaitForText text="↳ Result sent to Sidekick with 1 waiting message" />
             <Terminal.WaitForText text={"[U] " + mode.message} />
+            <Else>
+              <Terminal.WaitForText text="Result sent to Sidekick" present={false} />
+              <Terminal.WaitForText text="[X]" present={false} />
+            </Else>
           </If>
           <Terminal.Screenshot name={mode.name + "-completed"} />
           <Terminal.WaitForText text="+ New Round" as="newRound" />
@@ -997,7 +998,6 @@
           </If>
           <File path="acknowledge-request">release</File>
           <Terminal.WaitForText text="[S] Ordinary request received." />
-          <Terminal.WaitForText text="[X]" present={false} />
           <Terminal.Screenshot name={mode.name + "-acknowledged"} />
           <Repl.Focus.Message />
           <Terminal.Key key="Ctrl+C" />
@@ -1006,17 +1006,17 @@
         <File path="requests.json" as="records" />
         <Let as="requests" value={JSON.parse(records)} />
         <AssertEquals actual={requests.map(request => request.split("The person says:\n\n").at(-1))} expected={["Start the held checkout round.", mode.message]} />
-        <AssertEquals actual={requests.some(request => request.includes("Entry entry-1 completed.") || request.includes("Queue gate released"))} expected={false} />
+        <AssertEquals actual={requests.some(request => request.includes("Entry entry-1 completed.") || request.includes("Queue gate released"))} expected={mode.waiting} />
         <Json value={requests} />
       </XMD.Build>
     </TempDir>
   </Test>
 </Each>
 
-<Test name="Follow on sends the completed Round result without a skipped-delivery note" timeout="90s">
+<Test name="The default loop sends the completed Round result back" timeout="90s">
   <TempDir>
     <XMD.Build checkout={checkout}>
-      <XMD.Repl columns={160} rows={36} plugins={[checkout + "/examples/repl-bench/fixtures/follow-off.ts"]} sidekick-agent="bench-follow-off" waitTimeout="12s" expectExit={true} as="closed">
+      <XMD.Repl columns={160} rows={36} plugins={[checkout + "/examples/repl-bench/fixtures/held-round.ts"]} sidekick-agent="bench-held-round" waitTimeout="12s" expectExit={true} as="closed">
         <Terminal.Type text="Start the held checkout round." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Round 1 · ● running" />
@@ -1028,8 +1028,8 @@
         <File path="acknowledge-request">release</File>
         <Terminal.WaitForText text="[S] Ordinary request received." />
         <Terminal.WaitForText text="↳ Result sent to Sidekick" />
-        <Terminal.WaitForText text="Round 1 completed · not sent, because Follow is off" present={false} />
-        <Terminal.Screenshot name="follow-on-completed" />
+        <Terminal.WaitForText text="↻ Loop" />
+        <Terminal.Screenshot name="default-loop-completed" />
         <Repl.Focus.Message />
         <Terminal.Key key="Ctrl+C" />
       </XMD.Repl>
@@ -1045,37 +1045,13 @@
   </TempDir>
 </Test>
 
-<Test name="A held Sidekick Round renders Follow on and the gold Follow-off suffix" timeout="90s">
-  <Cwd as="checkout" />
-  <TempDir as="captures">
-    <XMD.Build checkout={checkout}>
-      <XMD.Repl columns={160} rows={36} plugins={[checkout + "/examples/repl-bench/fixtures/follow-off.ts"]} sidekick-agent="bench-follow-off" waitTimeout="12s">
-        <Terminal.Type text="Start the held checkout round." />
-        <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="Round 1 · ● running" />
-        <Terminal.WaitForText text="Queue gate held" />
-        <Terminal.WaitForText text="∞" as="toggle" />
-        <Terminal.Screenshot name="held-follow-on" />
-        <Terminal.WaitForText text="· Follow off, won’t continue" present={false} />
-        <Terminal.Click at={toggle} />
-        <Terminal.WaitForText text="Round 1 · ● running · Follow off, won’t continue" />
-        <Terminal.Screenshot name="held-follow-off" />
-      </XMD.Repl>
-    </XMD.Build>
-  </TempDir>
-  <Let as="images" value={captures.split("\n").map(line => line.trim()).filter(line => line.startsWith(checkout + "/.bench/") && line.endsWith(".svg"))} />
-  <AssertEquals actual={images.map(path => path.slice(path.lastIndexOf("/") + 1))} expected={["held-follow-on.svg", "held-follow-off.svg"]} />
-  <File path={images[0].slice(checkout.length + 1)} as="before" />
-  <File path={images[1].slice(checkout.length + 1)} as="after" />
-  <AssertMatch actual={before.match(/<tspan[^>]*> *∞ *<\/tspan>/)?.[0] ?? ""} expected={/<tspan[^>]*fill="#7ed3e8"[^>]*> *∞ *<\/tspan>/} />
-  <AssertMatch actual={after.match(/<tspan[^>]*> · Follow off, won’t continue<\/tspan>/)?.[0] ?? ""} expected={/<tspan[^>]*fill="#c99a3f"[^>]*> · Follow off, won’t continue<\/tspan>/} />
-</Test>
-
 ## Queue hold after Stop or reply failure
 
 Each case starts with a provider-acknowledged turn that stays active until
 Stop or a controlled reply failure. The provider records the ordered messages
-before allowing their replies to stream.
+before allowing their replies to stream. After Stop, **Start Sidekick** stays
+offered until it is pressed, even with nothing waiting, and the next message
+is sent only after it. A reply failure leaves an empty queue unheld.
 
 <Each in={["empty-stop", "last-after-stop", "failure", "resume"]} let="mode">
   <Test name={"Sidekick queue hold: " + mode} timeout="90s">
@@ -1083,12 +1059,11 @@ before allowing their replies to stream.
       <File path="queue-case">{mode}</File>
       <XMD.Build checkout={checkout}>
         <XMD.Repl columns={160} rows={36} sidekick-agent="bench-queue-hold" plugins={[checkout + "/examples/repl-bench/fixtures/queue-hold.ts"]}>
-          <Terminal.WaitForText text="∞" as="controls" />
+          <Terminal.WaitForText text="↻" as="controls" />
           <If condition={mode === "resume"}>
             <Terminal.WaitForText text="+ New Round" as="round" />
             <Terminal.Click at={round} />
             <Terminal.WaitForText text="New round draft" focused={true} />
-            <Terminal.Click at={controls} />
             <Terminal.Type text={"```sh exec\nprintf '%s\\n' 'Independent Round running.'\nwhile [ ! -f round-release ]; do sleep 0.05; done\nprintf '%s\\n' 'Round finished.'\n```"} />
             <Terminal.WaitForText text="'Round finished.'" />
             <Terminal.WaitForText text="Discard" as="draft" />
@@ -1122,9 +1097,12 @@ before allowing their replies to stream.
           </If>
           <Terminal.WaitForText text="Enqueue" row={controls.row} present={false} />
           <Terminal.WaitForText text="Send" row={controls.row} />
+          <If condition={mode !== "failure"}>
+            <Terminal.WaitForText text="Start Sidekick" row={controls.row} />
+          </If>
           <Terminal.Screenshot name={mode + "-settled"} />
           <If condition={mode !== "empty-stop"}>
-            <Terminal.WaitForText text="Resume queue" row={controls.row} />
+            <Terminal.WaitForText text="Start Sidekick" row={controls.row} />
             <Terminal.WaitForText text="[U] Withdraw the first message." as="first" />
             <Terminal.WaitForText text={mode === "resume" ? "[U] Deliver the next message." : "[U] Withdraw the last message."} as="second" />
             <AssertEquals actual={second.row} expected={first.row + 1} />
@@ -1132,7 +1110,7 @@ before allowing their replies to stream.
             <Terminal.Click at={removeFirst} />
             <Terminal.WaitForText text="[U] Withdraw the first message." present={false} />
             <Terminal.WaitForText text={mode === "resume" ? "[U] Deliver the next message." : "[U] Withdraw the last message."} as="remaining" />
-            <Terminal.WaitForText text="Resume queue" row={controls.row} />
+            <Terminal.WaitForText text="Start Sidekick" row={controls.row} />
             <Terminal.Screenshot name={mode + "-one-waiting"} />
             <Terminal.WaitForText text={mode === "failure" ? "Held · Sidekick reply failed" : "Held · Sidekick stopped"} />
             <If condition={mode !== "resume"}>
@@ -1146,12 +1124,17 @@ before allowing their replies to stream.
           <AssertEquals actual={before} expected={'["Hold the active request."]'} />
           <If condition={mode === "resume"}>
             <Terminal.WaitForText text="● Round 1  " />
-            <Terminal.WaitForText text="Resume queue" row={controls.row} as="resume" />
+            <Terminal.WaitForText text="Start Sidekick" row={controls.row} as="resume" />
             <Terminal.Click at={resume} />
           </If>
           <Let as="witness" value={mode === "resume" ? "Deliver the next message." : "Fresh question " + mode + "?"} />
           <If condition={mode !== "resume"}>
-            <Terminal.WaitForText text="Resume queue" present={false} />
+            <If condition={mode !== "failure"}>
+              <Terminal.WaitForText text="Held · Sidekick" present={false} />
+              <Terminal.WaitForText text="Start Sidekick" row={controls.row} as="startSidekick" />
+              <Terminal.Click at={startSidekick} />
+            </If>
+            <Terminal.WaitForText text="Start Sidekick" present={false} />
             <Terminal.WaitForText text="Held · Sidekick" present={false} />
             <Repl.Focus.Message />
             <Terminal.Type text={witness} />
@@ -1163,7 +1146,7 @@ before allowing their replies to stream.
           </If>
           <Terminal.WaitForText text="[S] Next message acknowledged." count={1} />
           <Terminal.WaitForText text="Send" row={controls.row} />
-          <Terminal.WaitForText text="Resume queue" present={false} />
+          <Terminal.WaitForText text="Start Sidekick" present={false} />
           <File path="provider-records.json" as="after" />
           <AssertEquals actual={after} expected={'["Hold the active request.","' + witness + '"]'} />
           <If condition={mode === "resume"}>
@@ -1526,6 +1509,29 @@ before allowing their replies to stream.
   </TempDir>
 </Test>
 
+## Two searches in one response
+
+<Test name="Sidekick answers from two searches it asked for together, then takes the next message" timeout="90s">
+  <Cwd as="checkout" />
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <File path="parcels.txt">Parcel A17 is in bay 4.</File>
+      <XMD.Repl columns={160} rows={36} sidekick-agent={checkout + "/examples/repl-bench/fixtures/repl-two-searches.md"}>
+        <XMD.Repl.SidekickPrompt text="Where are parcels A17 and B99?" as="found" />
+        <AssertEquals actual={found.ending.outcome} expected="completed" />
+        <Terminal.WaitForText text="[S] Parcel A17 is in bay 4. No file mentions B99." count={1} />
+        <Terminal.Screenshot name="two-searches-answered" />
+
+        <XMD.Repl.SidekickPrompt text="Thank you." as="thanked" />
+        <AssertEquals actual={thanked.ending.outcome} expected="completed" />
+        <Terminal.WaitForText text="[S] You are welcome." count={1} />
+        <XMD.Repl.SidekickStatus as="status" />
+        <AssertEquals actual={status.entries.length} expected={0} />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
 ## Configure from the composer
 
 <Test name="Configure anchors to the composer and returns focus after Close and Escape" timeout="90s">
@@ -1541,7 +1547,7 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="Unsent draft" />
         <Repl.Sidekick.ReadComposer as="composer" />
         <Terminal.WaitForText text="sidekick-config-peer.cjs" row={composer.top - 2} as="opener" />
-        <Terminal.WaitForText text="∞" row={opener.row} as="loop" />
+        <Terminal.WaitForText text="↻" row={opener.row} as="loop" />
         <Terminal.WaitForText text="Send" row={opener.row} as="send" />
         <AssertEquals actual={opener.column < loop.column && loop.column < send.column} expected={true} />
         <Terminal.Click at={opener} />
@@ -1784,7 +1790,7 @@ before allowing their replies to stream.
           <Terminal.WaitForText text="[S] × Reply failed" />
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" />
-          <Terminal.WaitForText text="Resume queue" />
+          <Terminal.WaitForText text="Start Sidekick" />
           <Terminal.WaitForText text={"[U] " + subtotal} />
           <Terminal.Screenshot name="inline-failure-retry" />
 
@@ -1800,7 +1806,7 @@ before allowing their replies to stream.
 
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" />
-          <Terminal.WaitForText text="Resume queue" />
+          <Terminal.WaitForText text="Start Sidekick" />
           <Terminal.WaitForText text={"[U] " + subtotal} />
           <Terminal.Screenshot name="retried-held" />
 
@@ -1812,13 +1818,13 @@ before allowing their replies to stream.
           <AssertEquals actual={retriedTurns.every(turn => turn.session === session)} expected={true} />
           <AssertEquals actual={retriedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Invoice acknowledged.</Output>"]} />
 
-          <Terminal.WaitForText text="Resume queue" as="resume" />
+          <Terminal.WaitForText text="Start Sidekick" as="resume" />
           <Terminal.Click at={resume} />
           <Terminal.WaitForText text="[S] Subtotal acknowledged." />
 
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
-          <Terminal.WaitForText text="Resume queue" present={false} />
+          <Terminal.WaitForText text="Start Sidekick" present={false} />
           <Terminal.Screenshot name="resumed" />
 
           <ReplBench.SidekickProvider.Requests method="session/prompt" as="resumedTurns" />
@@ -1865,7 +1871,7 @@ before allowing their replies to stream.
           <Terminal.WaitForText text="[S] × Reply failed" />
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" />
-          <Terminal.WaitForText text="Resume queue" />
+          <Terminal.WaitForText text="Start Sidekick" />
           <Terminal.WaitForText text={"[U] " + subtotal} />
           <Terminal.Screenshot name="failed" />
 
@@ -1882,7 +1888,7 @@ before allowing their replies to stream.
 
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
-          <Terminal.WaitForText text="Resume queue" present={false} />
+          <Terminal.WaitForText text="Start Sidekick" present={false} />
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
           <Terminal.Screenshot name="removed" />
 
@@ -1895,14 +1901,14 @@ before allowing their replies to stream.
           <Terminal.WaitForText text="Send sidekick a message" as="input" />
           <Terminal.Click at={input} />
           <Terminal.Type text={shipping} />
-          <Terminal.WaitForText text="∞" as="controls" />
+          <Terminal.WaitForText text="↻" as="controls" />
           <Terminal.WaitForText text="Send" row={controls.row} as="send" />
           <Terminal.Click at={send} />
           <Terminal.WaitForText text="[S] Shipping acknowledged." />
 
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
-          <Terminal.WaitForText text="Resume queue" present={false} />
+          <Terminal.WaitForText text="Start Sidekick" present={false} />
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
           <Terminal.WaitForText text="[S] × Reply failed" as="failedReply" />
           <Terminal.WaitForText text="Invoice provider failure." row={failedReply.row + 1} />
@@ -1921,7 +1927,7 @@ before allowing their replies to stream.
 
           <Terminal.WaitForText text="Sidekick · working" present={false} />
           <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
-          <Terminal.WaitForText text="Resume queue" present={false} />
+          <Terminal.WaitForText text="Start Sidekick" present={false} />
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
           <Terminal.Screenshot name="retried-late" />
 
@@ -2001,7 +2007,7 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="[U] Tax beta." row={first.row + 1} />
             <Terminal.WaitForText text="X" row={first.row} />
             <Terminal.WaitForText text="X" row={first.row + 1} />
-            <Terminal.WaitForText text="Resume queue" row={first.row + 3} as="resume" />
+            <Terminal.WaitForText text="Start Sidekick" row={first.row + 3} as="resume" />
             <Terminal.WaitForText text="Exit saves local waiting messages." present={false} />
             <Terminal.WaitForText text="Held · Saved on Exit" present={false} />
             <Terminal.Screenshot name={"queue-" + choice + "-reopened"} />
@@ -2025,7 +2031,7 @@ before allowing their replies to stream.
                 <Terminal.Click at={remove} />
                 <Terminal.WaitForText text={"[U] " + question} present={false} />
               </Each>
-              <Terminal.WaitForText text="Resume queue" present={false} />
+              <Terminal.WaitForText text="Start Sidekick" present={false} />
               <Terminal.WaitForText text="Draft gamma.!" as="draft" />
               <Terminal.Click at={draft} />
               <Terminal.Key key="Ctrl+C" />
@@ -2052,7 +2058,7 @@ before allowing their replies to stream.
             <AssertEquals actual={afterThirdLaunch.map(m => m.payload)} expected={["Hello World!", ...questions]} />
             <AssertEquals actual={retained} expected={["Hello World!", ...questions]} />
             <Terminal.WaitForText text="Sidekick" row={2} />
-            <Terminal.WaitForText text="Resume queue" present={false} />
+            <Terminal.WaitForText text="Start Sidekick" present={false} />
             <Terminal.WaitForText text="XMD REPL" row={0} as="details" />
             <Terminal.Click at={details} />
             <Terminal.WaitForText text="Exit REPL" as="exit" />
@@ -2079,7 +2085,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
       <XMD.Build checkout={checkout}>
         <XMD.Repl columns={160} rows={36} sidekick-agent="node ./agent.cjs">
           <Terminal.WaitForText text="Sidekick" row={2} as="pane" />
-          <Terminal.WaitForText text="∞" as="controls" />
+          <Terminal.WaitForText text="↻" as="controls" />
           <Terminal.Type text="Hold the active reply." />
           <If condition={method === "Enter"}>
             <Terminal.Key key="Enter" />
@@ -2143,7 +2149,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="Log row 19" as="older" />
         <Terminal.WaitForText text="Jump to latest" as="jump" />
         <Terminal.WaitForText text="── Jump to latest ↓ ──" row={jump.row} endOfLine={true} />
-        <Terminal.WaitForText text="∞" as="controls" />
+        <Terminal.WaitForText text="↻" as="controls" />
         <Repl.Sidekick.ReadComposer as="box" />
         <AssertEquals actual={jump.row + 1} expected={controls.row} msg="Jump to latest sits in the divider directly above the controls" />
         <AssertEquals actual={controls.row + 2} expected={box.top} />
@@ -2640,7 +2646,8 @@ the sent draft and show one pending message, with a spinner and elapsed time.
 
 A Round Sidekick submitted can ask for a native tool permission while that
 Submit is still waiting. The submitting chat names the request beside the
-drawer, and Follow starts one consultation at arrival. With Follow off the person answers directly or delegates explicitly.
+drawer, and one consultation starts at arrival. The person can answer while Sidekick
+decides, and can ask Sidekick again after it could not decide.
 The controlled entry peer `examples/repl-bench/lib/audit-permission.ts` offers the audit choices and records the exact option ID each
 request receives, its own withdrawal, and nothing else, starting from an empty
 log. The controlled Sidekick `examples/repl-bench/fixtures/permission-sidekick.cjs`
@@ -2656,31 +2663,34 @@ decision prompt while its exchange waits in Submit.
   <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
   <TempDir>
     <File path="permission-sidekick.cjs">{sidekickPeer}</File>
-    <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
+    <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} sidekick-loop={checkout + "/examples/repl-bench/fixtures/reply-only-loop.md"} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
       <ReplBench.WaitForText text="Sidekick" row={2} as="pane" />
       <ReplBench.Type text="Say hello first." />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="Earlier exchange complete." />
-      <ReplBench.WaitForText text="∞" as="follow" />
-      <ReplBench.Click at={follow} />
       <Repl.Focus.Message />
       <ReplBench.Type text="Run the audit round." />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="Deny once" as="denyChoice" />
-      <ReplBench.WaitForText text="Let Sidekick decide" row={denyChoice.row} as="delegate" />
-      <ReplBench.WaitForText text="Let Sidekick decide" count={2} />
+      <ReplBench.WaitForText text="Sidekick is deciding…" count={2} />
+      <ReplBench.WaitForText text="Let Sidekick decide" present={false} />
       <ReplBench.WaitForText text="Allow once" row={denyChoice.row} />
       <ReplBench.WaitForText text="Allow" focused={true} present={false} />
       <ReplBench.WaitForText text="Answer permission" as="pending" />
       <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
       <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 2} />
+      <Loop max={1200}>
+        <File path="sidekick-prompts.jsonl" as="asking" />
+        <If condition={asking.includes("Permission decision request")}><Break /></If>
+        <Sleep duration="50ms" />
+      </Loop>
       <File path="permission-peer.log" as="early" />
       <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
       <ReplBench.WaitForText text="Read the current Git revision and working-tree status?" />
       <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" />
       <Each in={[{columns:160,rows:36}, {columns:120,rows:30}, {columns:72,rows:20}]} let="size">
         <ReplBench.Resize columns={size.columns} rows={size.rows} />
-        <ReplBench.WaitForText text=" Allow once   Deny once   Let Sidekick decide " />
+        <ReplBench.WaitForText text=" Allow once   Deny once " />
       </Each>
       <ReplBench.WaitForText text="Sessions" row={0} bold={true} />
       <ReplBench.WaitForText text="Allow once" as="button" />
@@ -2689,17 +2699,16 @@ decision prompt while its exchange waits in Submit.
       <AssertEquals actual={enter} expected="" msg="Enter on the opened reading decides nothing" />
       <ReplBench.Click at={button} />
       <ReplBench.Resize columns={120} rows={30} />
-      <ReplBench.WaitForText text="Round 1 completed · not sent" />
+      <ReplBench.WaitForText text="Round 1 · ✓ completed" />
       <ReplBench.WaitForText text="audit A complete" />
       <ReplBench.WaitForText text="decided by you" count={1} />
       <ReplBench.WaitForText text="Allowed by you" count={1} />
-      <ReplBench.WaitForText text="Allow once chosen" as="chosen" />
-      <ReplBench.WaitForText text="decided by you" row={chosen.row} as="by" />
+      <ReplBench.WaitForText text="Allow once chosen · decided by you" as="by" />
       <AssertEquals actual={by.column >= pane.column} expected={true} />
       <File path="permission-peer.log" as="decided" />
       <AssertEquals actual={decided.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn: "audit-A", optionId: "allow-A"}]} />
       <File path="sidekick-prompts.jsonl" as="log" />
-      <AssertEquals actual={log.includes("Permission decision request")} expected={false} />
+      <AssertEquals actual={log.split("\n").filter(line => line.includes("Permission decision request")).length} expected={1} msg="The answer ended the one consultation" />
     </ReplBench>
   </TempDir>
 </Test>
@@ -2709,19 +2718,16 @@ decision prompt while its exchange waits in Submit.
   <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
   <TempDir>
     <File path="permission-sidekick.cjs">{sidekickPeer}</File>
-    <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
+    <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} sidekick-loop={checkout + "/examples/repl-bench/fixtures/reply-only-loop.md"} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
       <ReplBench.WaitForText text="Sidekick" row={2} as="pane" />
       <ReplBench.Type text="Say hello first." />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="Earlier exchange complete." />
-      <ReplBench.WaitForText text="∞" as="follow" />
-      <ReplBench.Click at={follow} />
       <Repl.Focus.Message />
       <ReplBench.Type text="Run both audit rounds." />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="Deny once" as="denyChoice" />
-      <ReplBench.WaitForText text="Let Sidekick decide" row={denyChoice.row} as="delegate" />
-      <ReplBench.WaitForText text="Let Sidekick decide" count={2} />
+      <ReplBench.WaitForText text="Sidekick is deciding…" count={2} />
       <ReplBench.WaitForText text="Allow once" row={denyChoice.row} />
       <ReplBench.WaitForText text="Allow" focused={true} present={false} />
       <ReplBench.WaitForText text="Answer permission" as="pending" />
@@ -2729,22 +2735,6 @@ decision prompt while its exchange waits in Submit.
       <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 2} />
       <File path="permission-peer.log" as="early" />
       <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
-      <File path="sidekick-prompts.jsonl" as="manual" />
-      <AssertEquals actual={manual.includes("Permission decision request")} expected={false} />
-      <ReplBench.Key key="ArrowDown" />
-      <ReplBench.WaitForText text="Allow once" focused={true} />
-      <ReplBench.Key key="ArrowRight" />
-      <ReplBench.WaitForText text="Deny once" focused={true} />
-      <ReplBench.Key key="ArrowRight" />
-      <ReplBench.WaitForText text="Let Sidekick decide" focused={true} />
-      <ReplBench.Resize columns={72} rows={20} />
-      <ReplBench.WaitForText text="Sessions" row={0} bold={true} />
-      <ReplBench.WaitForText text=" Allow once   Deny once   Let Sidekick decide " />
-      <ReplBench.WaitForText text="Let Sidekick decide" focused={true} />
-      <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text="Sidekick is deciding" />
-      <ReplBench.Resize columns={120} rows={30} />
-      <ReplBench.WaitForText text="Sidekick is deciding" />
       <ReplBench.WaitForText text="Let Sidekick decide" present={false} />
       <Loop max={1200}>
         <Try>
@@ -2771,7 +2761,19 @@ decision prompt while its exchange waits in Submit.
       <File path="permission-peer.log" as="unknown" />
       <AssertEquals actual={unknown} expected="" msg="An unknown option reached nothing" />
 
-      <ReplBench.Click at={{row:again.row,column:again.column-1}} />
+      <ReplBench.Key key="ArrowDown" />
+      <ReplBench.WaitForText text="Allow once" focused={true} />
+      <ReplBench.Key key="ArrowRight" />
+      <ReplBench.WaitForText text="Deny once" focused={true} />
+      <ReplBench.Key key="ArrowRight" />
+      <ReplBench.WaitForText text="Let Sidekick decide" focused={true} row={again.row} />
+      <ReplBench.Resize columns={72} rows={20} />
+      <ReplBench.WaitForText text="Sessions" row={0} bold={true} />
+      <ReplBench.WaitForText text=" Allow once   Deny once   Let Sidekick decide " />
+      <ReplBench.WaitForText text="Let Sidekick decide" focused={true} />
+      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Sidekick is deciding" />
+      <ReplBench.Resize columns={120} rows={30} />
       <ReplBench.WaitForText text="Sidekick is deciding" />
       <Loop max={1200}>
         <Try>
@@ -2828,7 +2830,7 @@ decision prompt while its exchange waits in Submit.
         <If condition={log.includes("Permission decision request")}><Break /></If>
         <Sleep duration="50ms" />
       </Loop>
-      <ReplBench.WaitForText text="∞" as="follow" />
+      <ReplBench.WaitForText text="↻" as="follow" />
       <ReplBench.WaitForText text="Stop Sidekick" row={follow.row} as="stop" />
       <ReplBench.Click at={stop} />
 
@@ -2934,9 +2936,13 @@ decision prompt while its exchange waits in Submit.
         </Loop>
         <File path="sidekick-prompts.jsonl" as="next" />
         <AssertEquals actual={next.includes('"gate":"submit-B"')} expected={true} msg="The next prompt starts after cancellation joins" />
-        <ReplBench.WaitForText text="∞" as="follow" />
-        <ReplBench.Click at={follow} />
+        {/* The next request starts a consultation of its own, which the late answer is not for */}
         <File path="submit-B">go</File>
+        <Loop max={300}>
+          <File path="sidekick-prompts.jsonl" as="calls" />
+          <If condition={calls.split("\n").filter(line => line.includes("Permission decision request")).length === 2}><Break /></If>
+          <Sleep duration="50ms" />
+        </Loop>
         <ReplBench.WaitForText text="Answer" row={29} endOfLine={true} />
         <ReplBench.WaitForText text="Allow log once" present={false} />
 
@@ -2952,7 +2958,8 @@ decision prompt while its exchange waits in Submit.
         <File path="permission-peer.log" as="finished" />
         <AssertEquals actual={finished.trim().split("\n").map(line => JSON.parse(line))} expected={[...a,{turn:"audit-B",optionId:"allow-B"}]} />
         <File path="sidekick-prompts.jsonl" as="calls" />
-        <AssertEquals actual={calls.split("\n").filter(line => line.includes("Permission decision request")).length} expected={1} />
+        <AssertEquals actual={calls.split("\n").filter(line => line.includes("Permission decision request")).length} expected={2} />
+        <File path="release-2">{lateChoice}</File>
       </ReplBench>
     </TempDir>
   </Each>
@@ -2963,9 +2970,7 @@ decision prompt while its exchange waits in Submit.
   <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
   <TempDir>
     <File path="permission-sidekick.cjs">{sidekickPeer}</File>
-    <ReplBench columns={160} rows={36} waitTimeout="15s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
-      <ReplBench.WaitForText text="∞" as="follow" />
-      <ReplBench.Click at={follow} />
+    <ReplBench columns={160} rows={36} waitTimeout="15s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} sidekick-loop={checkout + "/examples/repl-bench/fixtures/reply-only-loop.md"} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
       <Repl.Focus.Message />
       <ReplBench.Type text="Run the two audit checks together." />
       <ReplBench.Key key="Enter" />
@@ -2973,20 +2978,14 @@ decision prompt while its exchange waits in Submit.
       <ReplBench.Type text="still typing" />
       <ReplBench.WaitForText text="still typing" />
       <File path="submit-A">go</File>
-      <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={1} />
+      <ReplBench.WaitForText text="Answer permission" count={1} />
       <ReplBench.WaitForText text="git log -1 --oneline" present={false} />
-      <ReplBench.WaitForText text="∞" as="toggle" />
-      <ReplBench.Click at={toggle} />
-      <ReplBench.WaitForText text="Follow off, won’t continue" present={false} />
       <ReplBench.Resize columns={160} rows={38} />
       <ReplBench.WaitForText text="1 " row={37} />
-      <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" />
-      <ReplBench.WaitForText text="∞" as="toggleBack" />
-      <ReplBench.Click at={toggleBack} />
-      <ReplBench.WaitForText text="Follow off, won’t continue" />
+      <ReplBench.WaitForText text="Answer permission" />
       <ReplBench.Resize columns={160} rows={36} />
       <File path="ask-B">go</File>
-      <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={2} />
+      <ReplBench.WaitForText text="Answer permission" count={2} />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="[U] still typing" />
       <ReplBench.WaitForText text="[R] Round 1 · ? waiting for permission" as="round" />
@@ -3000,9 +2999,10 @@ decision prompt while its exchange waits in Submit.
         <If condition={size.columns === 72}>
           {/* Six rows of conversation hold only the newer request whole, and the queue shows one message */}
           <ReplBench.WaitForText text="│ git log -1 --oneline" as="newer" />
-          <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={1} row={newer.row + 1} />
-          <ReplBench.WaitForText text="↳ Started by Sidekick" row={newer.row + 3} />
-          <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={newer.row + 4} />
+          <ReplBench.WaitForText text="Answer permission" count={1} row={newer.row + 1} />
+          <ReplBench.WaitForText text="Sidekick is deciding…" row={newer.row + 2} />
+          <ReplBench.WaitForText text="↳ Started by Sidekick" row={newer.row + 4} />
+          <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={newer.row + 5} />
           <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" present={false} />
           <ReplBench.WaitForText text="Answer" row={size.rows - 1} />
           <ReplBench.WaitForText text="Jump to latest" present={false} />
@@ -3011,14 +3011,14 @@ decision prompt while its exchange waits in Submit.
           <Loop max={4}>
             <ReplBench.Key key="ArrowUp" />
             <Try>
-              <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={2} timeout="200ms" />
+              <ReplBench.WaitForText text="Answer permission" count={2} timeout="200ms" />
               <Break />
               <Catch></Catch>
             </Try>
           </Loop>
           <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" as="older" />
-          <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={2} />
-          <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" row={older.row + 1} />
+          <ReplBench.WaitForText text="Answer permission" count={2} />
+          <ReplBench.WaitForText text="Answer permission" row={older.row + 1} />
           <ReplBench.WaitForText text="── Jump to latest ↓ ──" endOfLine={true} />
           <ReplBench.Screenshot name="chat-permission-72-scrolled" />
           <ReplBench.WaitForText text="Jump to latest" as="jump" />
@@ -3031,7 +3031,9 @@ decision prompt while its exchange waits in Submit.
           <ReplBench.WaitForText text="↓ 1 more" as="cue" />
           <ReplBench.WaitForText text="[U] still typing" row={cue.row - 1} as="queued" />
           <ReplBench.WaitForText text="[U] One more." present={false} />
-          <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={1} row={newer.row} />
+          {/* The queue takes the command's row, so its buttons are out of the chat too */}
+          <ReplBench.WaitForText text="Sidekick is deciding…" row={newer.row + 1} />
+          <ReplBench.WaitForText text="Answer permission" present={false} />
           <ReplBench.Screenshot name="chat-permission-72-queue" />
           <ReplBench.Scroll at={queued} delta={1} />
           <ReplBench.WaitForText text="[U] One more." at={queued} />
@@ -3042,24 +3044,27 @@ decision prompt while its exchange waits in Submit.
           <ReplBench.WaitForText text="[U] still typing" />
           <Else>
             <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" as="first" />
-            <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={first.row + 2} />
-            <ReplBench.WaitForText text="│ git log -1 --oneline" row={first.row + 4} as="second" />
-            <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={second.row + 2} />
-            <ReplBench.WaitForText text="↳ Started by Sidekick" row={second.row + 4} />
-            <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={second.row + 5} />
+            <ReplBench.WaitForText text=" Answer permission " row={first.row + 2} />
+            <ReplBench.WaitForText text="Sidekick is deciding…" row={first.row + 3} />
+            <ReplBench.WaitForText text="│ git log -1 --oneline" row={first.row + 5} as="second" />
+            <ReplBench.WaitForText text=" Answer permission " row={second.row + 2} />
+            <ReplBench.WaitForText text="↳ Started by Sidekick" row={second.row + 5} />
+            <ReplBench.WaitForText text="Sidekick · waiting for Round 1" row={second.row + 6} />
             <ReplBench.Screenshot name={"chat-permission-" + size.columns} />
           </Else>
         </If>
       </Each>
-      <File path="sidekick-prompts.jsonl" as="before" />
-      <AssertEquals actual={before.includes("Permission decision request")} expected={false} />
       <File path="permission-peer.log" as="held" />
       <AssertEquals actual={held} expected="" />
       <ReplBench.Resize columns={160} rows={36} />
       <ReplBench.WaitForText text="Transcript" />
-      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" as="firstChat" />
-      <ReplBench.WaitForText text="git log -1 --oneline" row={firstChat.row + 4} as="commandB" />
-      <ReplBench.WaitForText text="Let Sidekick decide" row={commandB.row + 2} as="delegateB" />
+      {/* Neither consultation can decide, so each request offers Sidekick again beside it */}
+      <Let as="unknownChoice" value={JSON.stringify({optionId: "approve-all"})} />
+      <File path="release-1">{unknownChoice}</File>
+      <File path="release-2">{unknownChoice}</File>
+      <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={2} />
+      <ReplBench.WaitForText text="│ git log -1 --oneline" as="commandB" />
+      <ReplBench.WaitForText text="Let Sidekick decide" row={commandB.row + 4} as="delegateB" />
       <Repl.Focus.RightReading />
       <ReplBench.Key key="Alt+ArrowDown" />
       <ReplBench.Key key="ArrowDown" />
@@ -3072,23 +3077,23 @@ decision prompt while its exchange waits in Submit.
       <ReplBench.WaitForText text="Sidekick is deciding" />
       <Loop max={300}>
         <File path="sidekick-prompts.jsonl" as="calls" />
-        <If condition={calls.includes("Permission decision request")}><Break /></If>
+        <If condition={calls.split("\n").filter(line => line.includes("Permission decision request")).length === 3}><Break /></If>
         <Sleep duration="50ms" />
       </Loop>
       <File path="sidekick-prompts.jsonl" as="calls" />
-      <AssertEquals actual={calls.split("\n").filter(line => line.includes("Permission decision request")).length} expected={1} />
-      <Let as="decisionPrompt" value={calls.trim().split("\n").map(line => JSON.parse(line)).find(one => one.prompt?.startsWith("Permission decision request")).prompt} />
+      <AssertEquals actual={calls.split("\n").filter(line => line.includes("Permission decision request")).length} expected={3} />
+      <Let as="decisionPrompt" value={calls.trim().split("\n").map(line => JSON.parse(line)).findLast(one => one.prompt?.startsWith("Permission decision request")).prompt} />
       <Let as="decisionData" value={JSON.parse(decisionPrompt.split("<<<UNTRUSTED_DATA\n")[1].split("\nUNTRUSTED_DATA>>>")[0])} />
       <AssertEquals actual={decisionData.task.turn} expected="audit-B" />
       <Let as="choice" value={JSON.stringify({optionId: "deny-B"})} />
-      <File path="release-1">{choice}</File>
+      <File path="release-3">{choice}</File>
       <ReplBench.WaitForText text="Sidekick" row={2} as="pane" />
       <ReplBench.WaitForText text="Deny log once chosen · decided by Sidekick" as="byB" />
       <AssertEquals actual={byB.column >= pane.column} expected={true} />
 
       <ReplBench.WaitForText text="Session (first) › Prompt" />
       <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" as="commandA" />
-      <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" row={commandA.row + 2} as="actions" />
+      <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" row={commandA.row + 4} as="actions" />
       <File path="permission-peer.log" as="pending" />
       <AssertEquals actual={pending.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn:"audit-B",optionId:"deny-B"}]} />
       <ReplBench.Click at={{row:actions.row,column:actions.column + "Answer permission".length}} />
@@ -3117,7 +3122,9 @@ decision prompt while its exchange waits in Submit.
   requests = []
   exchanges = []
   for line in logs[0].read_text().splitlines():
-      event = json.loads(json.loads(line).get("event", "{}"))
+      row = json.loads(line)
+      # The document that runs the conversation journals its own Prompts.
+      event = json.loads(row["event"]) if row["kind"] == "event" else {}
       call = event.get("description", {})
       if call.get("type") == "agent_prompt":
           requests.append(call["input"])

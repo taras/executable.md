@@ -1,5 +1,5 @@
 <Cwd as="checkout" />
-<Test name="A failed Follow turn marks Sidekick once and keeps its reason in chat" timeout="90s">
+<Test name="A failed automatic turn marks Sidekick once and keeps its reason in chat" timeout="90s">
   <TempDir>
     <XMD.Repl columns={72} rows={20} sidekick-agent={checkout + "/examples/repl-bench/fixtures/failing-follow.md"} waitTimeout="12s" expectExit={true} as="closed">
       <Terminal.WaitForText text="Parcel review ready." />
@@ -80,7 +80,7 @@
         <AssertEquals actual={start.column} expected={use.column+24} />
       </Each>
       <Repl.Focus.Message />
-      <Each in={["Send","∞","xmd-test-","Start new chat","Use saved instruction"]} let="focused">
+      <Each in={["Send","↻","xmd-test-","Start new chat","Use saved instruction"]} let="focused">
         <Terminal.Key key="Alt+ArrowUp" />
         <Terminal.WaitForText text={focused} focused={true} />
       </Each>

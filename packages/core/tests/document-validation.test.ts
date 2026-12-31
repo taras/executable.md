@@ -1178,6 +1178,18 @@ describe("Tier DV: root ownership and body contracts", () => {
   });
 });
 
+describe("Tier DV: the bound of a <Loop>", () => {
+  it("DV10b: an omitted max is valid, and a written one still has to be a count", function* () {
+    const omitted = yield* validateText("<Loop>\n<Loop>\n<Break />\n</Loop>\n<Break />\n</Loop>\n");
+    expect(codes(omitted.result)).toEqual([]);
+
+    for (const max of ["{0}", "{-1}", "{1.5}", "{null}", '"3"']) {
+      const { result } = yield* validateText(`<Loop>\n<Loop max=${max}>\n</Loop>\n</Loop>\n`);
+      expect(codes(result)).toEqual(["structural-usage-invalid"]);
+    }
+  });
+});
+
 describe("Tier DV: ordering and determinism", () => {
   const NESTED = [
     "<Loop max={2}>",

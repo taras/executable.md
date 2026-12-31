@@ -125,7 +125,7 @@ import {
   entrySettles,
   intoComposer,
   intoDraft,
-  LOOP,
+  REPLY_ONLY_LOOP,
   paneLines,
   pasteDraft,
   RAIL,
@@ -2755,7 +2755,11 @@ describe("Tier TE — a published binding becomes real greetings, and then a rea
     repl.fake.script({ reply: "<Output>Table receipt.</Output>\n" });
 
     yield* sendMessage(page, "table");
-    yield* page.until("the table being answered", (one) => saidBySidekick(one, "Table receipt."));
+    // The loop's pass ends just after its last reply shows, and the working row goes with it.
+    yield* page.until(
+      "the table answered and the loop's pass over",
+      (one) => saidBySidekick(one, "Table receipt.") && sidekickIdle(one),
+    );
 
     const finished = yield* settledReading(repl);
     const conversations = new Set(
@@ -4742,18 +4746,20 @@ describe("Follow: submitted rounds in the running command", () => {
     expect(associated.filter((row) => row.kind === "person")).toHaveLength(1);
   });
 
-  it("Follow: mounted off waits for the admitted round, preserves unsent results, and keeps ordinary reads and manual Draft Send", function* () {
+  it("a loop that prompts once waits for the admitted round, sends back neither its result nor a reading, and keeps manual Draft Send", function* () {
     const cleaning = withResolvers<void>();
     const release = withResolvers<void>();
     yield* ensure(() => release.resolve());
     let first = true;
     const page = yield* useReplPage({
-      *entryInstallation() {
+      loop: REPLY_ONLY_LOOP,
+      *entryInstallation(owner) {
         return {
           *install() {
             yield* Execution.around({
               *document([request], next) {
-                if (first) {
+                // Sidekick's loop has this installation too, and no Round of its own.
+                if (first && !owner.startsWith("sidekick:")) {
                   first = false;
                   yield* ensure(function* () {
                     cleaning.resolve();
@@ -4770,8 +4776,6 @@ describe("Follow: submitted rounds in the running command", () => {
     page.repl.fake.script({ reply: followSubmission("<Output>OFF-ROUND</Output>") });
     yield* sendMessage(page, "one round only");
     yield* cleaning.operation;
-    yield* page.press(LOOP, TRAY_CONTROLS);
-    yield* page.until("unchecked live Follow", (one) => one.loop === "released");
     expect(page.repl.fake.prompts).toHaveLength(1);
     release.resolve();
     yield* savedReplies(page.repl, 1);
@@ -4781,18 +4785,17 @@ describe("Follow: submitted rounds in the running command", () => {
     expect(stopped.chat.filter((record) => record.kind === "feedback")).toHaveLength(0);
     expect(stopped.chat.filter((record) => record.kind === "control-outcome")).toHaveLength(2);
     page.repl.fake.script({ reply: "<REPL.Bindings />" });
-    page.repl.fake.script({ reply: "<Output>Ordinary read answered with Follow off.</Output>" });
     yield* sendMessage(page, "read bindings");
-    yield* savedReplies(page.repl, 3);
+    yield* savedReplies(page.repl, 2);
     yield* page.until("ordinary read joined", sidekickIdle);
-    expect(page.repl.fake.prompts).toHaveLength(3);
+    expect(page.repl.fake.prompts).toHaveLength(2);
     yield* draftText(page, "<Output>MANUAL-ONLY</Output>");
     yield* page.press("Submit", { onRow: "Discard" });
     yield* awaitedFact("manual entry settles", function* () {
       return (yield* settledReading(page.repl)).model.entries[1]?.terminal?.status === "ok";
     });
-    expect(page.repl.fake.prompts).toHaveLength(3);
-    expect(page.screen().loop).toBe("released");
+    expect(page.repl.fake.prompts).toHaveLength(2);
+    expect(page.screen().loop).toBe("customized");
   });
 });
 

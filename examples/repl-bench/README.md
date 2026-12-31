@@ -623,6 +623,11 @@ a REPL entry or inside a test:
 </Terminal>
 ```
 
+Set `sidekick-loop` to an XMD file to run Sidekick's conversation with that file
+instead of the default loop. Its path resolves the same way, and a resumed REPL
+takes it too. `fixtures/reply-only-loop.md` answers each message and sends nothing
+back, so a finished Round stays with the person.
+
 A scripted launch starts in a private home and waits for its ACP attachment
 before running the body. The REPL opens its terminal, finishes the Sidekick's
 initialization message and publishes the attachment before it draws its first

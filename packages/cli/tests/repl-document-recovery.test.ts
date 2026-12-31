@@ -78,8 +78,8 @@ function* intoMessage(page: ReplPage): Operation<void> {
     return yield* intoComposer(page);
   }
   yield* page.press("Sidekick", { onRow: "Sessions" });
-  const shown = yield* page.until("the Sidekick view", (one) => one.shows("scribe  ∞"));
-  const agent = shown.locate("scribe  ∞");
+  const shown = yield* page.until("the Sidekick view", (one) => one.shows("scribe   ↻"));
+  const agent = shown.locate("scribe   ↻");
   yield* page.click({ row: agent.row + 2, column: agent.column + 2 });
   yield* page.after(shown.index);
 }
@@ -113,9 +113,9 @@ function* clickLineText(
   yield* showRounds(page, size);
   const shown = yield* page.until(`document showing ${snippet}`, (one) => one.shows(snippet));
   const at = shown.locate(snippet);
-  const { index } = page.screen();
+  const line = /(?:^|│)\s*(\d+) /.exec(shown.rows[at.row] ?? "")?.[1];
   yield* page.click(at);
-  yield* page.after(index);
+  yield* page.until("the caret on that line", (one) => one.shows(`Copy #L${line}`));
   return shown;
 }
 
@@ -313,6 +313,103 @@ describe("Unsaved document recovery", () => {
           one.shows("Tell the release channel."),
       );
     });
+  });
+
+  for (const disk of ["unchanged", "changed", "deleted"] as const) {
+    it(`recovers a patch to a freshly opened document over ${disk === "unchanged" ? "an" : "a"} ${disk} file, and leaves the file to Save`, function* () {
+      const { project, dataRoot } = yield* setupProject();
+      const file = join(project, "docs/release.md");
+      const size = { columns: 160, rows: 36 };
+      const PATCHED = SOURCE.replace("the channel", "the release channel");
+      const NEWER = SOURCE.replace("# Release", "# Newer release");
+      let execution = "";
+
+      yield* scoped(function* () {
+        const page = yield* useReplPage({
+          size,
+          projectCwd: project,
+          dataRoot,
+          plugins: [editorPlugin],
+        });
+        yield* openDocument(page, "docs/release.md", "Opened.");
+        execution = yield* mountedExecution(page.repl);
+        yield* exchange(
+          page,
+          [
+            editorPatch(
+              "docs/release.md",
+              "@@ -5,1 +5,1 @@\n-Tell the channel.\n+Tell the release channel.\n",
+            ),
+          ],
+          "Patched in editor.",
+        );
+        const workspace = join(page.repl.root, PAIRED_DIRECTORY, execution);
+        expect((yield* readRecovery(workspace))?.text).toBe(PATCHED);
+      });
+      expect(yield* readTextFile(file)).toBe(SOURCE);
+      if (disk === "changed") {
+        yield* writeTextFile(file, NEWER);
+      } else if (disk === "deleted") {
+        yield* rm(file);
+      }
+
+      yield* scoped(function* () {
+        const reopened = yield* useReplPage({
+          size,
+          projectCwd: project,
+          dataRoot,
+          location: `xmd://repl/${execution}/entries`,
+          plugins: [editorPlugin],
+        });
+        yield* reopened.until(
+          "the recovered patch",
+          (one) => one.shows("docs/release.md  Edited") && one.shows("5 Tell the release channel."),
+        );
+        yield* reopened.press("Save");
+        if (disk === "unchanged") {
+          yield* reopened.until("the save", (one) => !one.shows("Edited"));
+          expect(yield* readTextFile(file)).toBe(PATCHED);
+        } else if (disk === "changed") {
+          yield* reopened.until(
+            "the conflict choices",
+            (one) =>
+              one.shows("× Changed on disk") && one.shows("Reload") && one.shows("Overwrite"),
+          );
+          expect(yield* readTextFile(file)).toBe(NEWER);
+        } else {
+          yield* reopened.until(
+            "the deletion choices",
+            (one) => one.shows("× Deleted on disk") && one.focuses("Cancel"),
+          );
+          expect(yield* exists(file)).toBe(false);
+        }
+      });
+    });
+  }
+
+  it("removes the kept recovery copy when a patch restores the saved text", function* () {
+    const { project, dataRoot } = yield* setupProject();
+    const page = yield* useReplPage({
+      size: { columns: 160, rows: 36 },
+      projectCwd: project,
+      dataRoot,
+      plugins: [editorPlugin],
+    });
+    yield* openDocument(page, "docs/release.md", "Opened.");
+    const workspace = yield* sessionWorkspace(page);
+    yield* exchange(
+      page,
+      [editorPatch("docs/release.md", "@@ -5,1 +5,1 @@\n-Tell the channel.\n+Tell everyone.\n")],
+      "Patched.",
+    );
+    expect(yield* exists(recoveryPath(workspace))).toBe(true);
+    yield* exchange(
+      page,
+      [editorPatch("docs/release.md", "@@ -5,1 +5,1 @@\n-Tell everyone.\n+Tell the channel.\n")],
+      "Restored.",
+    );
+    expect(page.screen().shows("Edited")).toBe(false);
+    expect(yield* exists(recoveryPath(workspace))).toBe(false);
   });
 
   it("removes the kept recovery copy on save, reload, discard, close without saving, and undo back to clean", function* () {

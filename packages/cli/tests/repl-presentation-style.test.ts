@@ -1079,45 +1079,41 @@ describe("REPL appearance - the shipping profiles' geometry", () => {
 describe("REPL appearance - the archive's inks, from the mounted terminal", () => {
   beforeAll(() => useTempFileCompiler());
 
-  it("F1: the loop toggle draws only its glyph, names itself loop and exposes whether it is pressed", function* () {
+  it("F1: the Loop button is filled, and its glyph, ink and name say which loop runs", function* () {
     const model = yield* settledFailedAndRunning();
     const presenter = yield* usePresenter(WIDE);
     const live: ReplLive = { ...NOTHING_LIVE, sidekick: SIDEKICK_QUIET };
-    for (const follow of [true, false]) {
+    for (const loop of ["default", "customized"] as const) {
       const view = withWorkspace(reading(stateWith({}), model, live, WIDE), {
         ...workspaceOf(model),
-        follow,
+        loop,
       });
       const found: { key: string; input: unknown }[] = [];
       const walk = (description: ReplDescription<ReplAction>): void => {
         const read = readDescription(description);
-        if (read.key === "follow") {
+        if (read.key === "loop") {
           found.push({ key: read.key, input: read.input });
         }
         read.children.forEach(walk);
       };
       presentationFor(view, measuringContext(WIDE)).descriptions.forEach(walk);
+      const label = loop === "default" ? "↻ Loop" : "✎ Loop";
       expect(found).toEqual([
         {
-          key: "follow",
-          input: expect.objectContaining({
-            label: "∞",
-            name: "loop",
-            pressed: follow,
-            select: "toggle-follow",
-          }),
+          key: "loop",
+          input: expect.objectContaining({ label, name: `Loop, ${loop}`, select: "open-loop" }),
         },
       ]);
       const observed = yield* presenter.commit(view);
-      const toggle = placed(observed, "follow");
-      // Marker cell, glyph, one cell after: all on the unshaded pane.
-      expect(toggle.width).toBe(3);
-      expect(presenter.grid.at(toggle.x + 1, toggle.y)).toBe("∞");
-      expect(presenter.grid.styleAt(toggle.x + 1, toggle.y).foreground).toBe(
-        follow ? 0x7ed3e8 : 0x7b858d,
+      const button = placed(observed, "loop");
+      expect(textOf(presenter.grid, button).trim()).toBe(label);
+      // One cell of fill, one of icon, the word, and one of fill, whichever loop is in use.
+      expect(button.width).toBe(8);
+      expect(presenter.grid.styleAt(button.x + 1, button.y).foreground).toBe(
+        loop === "default" ? 0xe6ecf0 : 0xb8a8ec,
       );
-      for (let x = toggle.x; x < toggle.x + toggle.width; x += 1) {
-        expect(presenter.grid.styleAt(x, toggle.y).background).toBe(0x0a0c0e);
+      for (let x = button.x; x < button.x + button.width; x += 1) {
+        expect(presenter.grid.styleAt(x, button.y).background).toBe(0x26343e);
       }
     }
   });
@@ -5862,7 +5858,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     expect(sidekickTab.x).toBeLessThan(todo.x);
     expect(todo.x).toBeLessThan(bindings.x);
     expect(observed.keys).not.toContain("tray:queue");
-    expect(observed.keys).not.toContain("follow");
+    expect(observed.keys).not.toContain("loop");
     const sidekickStop = placed(observed, "sidekick:stop");
     expect(sidekickStop.y).toBe(placed(observed, "sidekick:send").y);
     expect(textOf(grid, sidekickStop)).toContain("Stop Sidekick");

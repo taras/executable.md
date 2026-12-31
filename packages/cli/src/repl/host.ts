@@ -18,7 +18,7 @@
  */
 
 import { type Api, createApi } from "@effectionx/context-api";
-import { Err, type Operation, type Result } from "effection";
+import { createContext, Err, type Operation, type Result } from "effection";
 import { formatReopenCommand } from "./reopen-command.ts";
 import type { JournalAppend } from "./record-file.ts";
 
@@ -58,6 +58,21 @@ export interface PrivateFileWriteRequest {
   readonly content: string;
   readonly shouldPublish?: () => boolean;
 }
+
+/**
+ * Told of each record write as the host starts it.
+ *
+ * Until then a halted append has written nothing. From then on the bytes arrive
+ * whoever is waiting, so a writer that keeps its records in step with the file
+ * has to see the write end.
+ *
+ * Middleware that writes a record itself, in place of the host, tells of its write
+ * here too. Middleware that is only suspended looks the same without it, and is
+ * cancelled.
+ */
+export const RecordWrite = createContext<(write: Promise<void>) => void>(
+  "executablemd.cli.repl.record-write",
+);
 
 export interface ReplHostApi {
   /** Refuse a project directory this process cannot read and search. */

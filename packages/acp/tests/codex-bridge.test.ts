@@ -407,6 +407,70 @@ describe(
   "Tier CB — the conversation the worker itself serves",
   { sanitizeOps: false, sanitizeResources: false },
   () => {
+    it("forwards ACP prompt text and ordered images in one Codex turn", function* () {
+      const dir = yield* useTempDirectory("xmd-bridge-images-");
+      const host = join(dir, "codex.jsonl");
+      const store = createAcpxSessionStore(dir);
+      const entry = join(dir, "adapters", CODEX.sha256, "index.js");
+      const registry: AcpAgentRegistry = {
+        resolve: () =>
+          tagCarriedAgentArgv({
+            legacyCommand: `node "${entry}"`,
+            argv: ["node", entry],
+            live: [
+              "/usr/bin/env",
+              `CODEX_PATH=${FAKE_CODEX}`,
+              `FAKE_CODEX_LOG=${host}`,
+              ...WORKER_LAUNCH,
+              BUILD,
+            ],
+            bridge: BUILD,
+          }),
+        list: () => ["codex"],
+      };
+      const runtime = createAcpRuntime({
+        cwd: dir,
+        sessionStore: carriedSessionStore(store, registry, "codex"),
+        agentRegistry: registry,
+        permissionMode: "deny-all",
+        nonInteractivePermissions: "deny",
+      });
+      yield* ensure(() => until(runtime.shutdown()));
+      const handle = yield* until(
+        runtime.ensureSession({ sessionKey: "bridged-images", agent: "codex", mode: "persistent" }),
+      );
+      const attachments = [
+        { mediaType: "image/png", data: "iVBORw0KGgoB" },
+        { mediaType: "image/png", data: "iVBORw0KGgoC" },
+      ];
+      const turn = runtime.startTurn({
+        handle,
+        text: "Compare these images",
+        attachments,
+        requestId: "images",
+        mode: "prompt",
+      });
+      for (const _event of yield* each(stream(turn.events))) {
+        yield* each.next();
+      }
+      const result = yield* until(turn.result);
+      expect(result.status).toBe("completed");
+      const requests = (yield* readTextFile(host))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+        .filter((message) => message.method === "turn/start");
+      expect(requests.map((message) => message.params.input)).toEqual([
+        [
+          { type: "text", text: "Compare these images", text_elements: [] },
+          ...attachments.map(({ mediaType, data }) => ({
+            type: "image",
+            url: `data:${mediaType};base64,${data}`,
+          })),
+        ],
+      ]);
+    });
+
     for (const [mode, decision, ran] of [
       ["approve-all", "accept", true],
       ["deny-all", "decline", false],

@@ -525,10 +525,10 @@ describe("TODO human semantic actions", () => {
     yield* page.type("renamed ");
     yield* page.resize({ columns: 120, rows: 30 });
     yield* page.until("Configure is visible after resize", (one) =>
-      one.rows.some((row) => row.includes("∞") && row.includes("scribe")),
+      one.rows.some((row) => row.includes("↻") && row.includes("scribe")),
     );
     inputCount++;
-    yield* page.press("scribe", { onRow: "∞" });
+    yield* page.press("scribe", { onRow: "↻" });
     yield* page.until("Configure covers task editor", (one) => one.shows("Refresh"));
     inputCount++;
     yield* page.press("Close", { onRow: "Refresh" });

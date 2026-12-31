@@ -14,7 +14,7 @@ import {
   makeStore,
 } from "../../../packages/cli/tests/support/fake-acp.ts";
 
-const name = "bench-follow-off";
+const name = "bench-held-round";
 const round = [
   '<Let as="entry" select="code">',
   "````xmd",

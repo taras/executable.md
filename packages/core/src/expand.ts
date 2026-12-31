@@ -26,6 +26,7 @@ import {
   Err,
   Ok,
   scoped,
+  sleep,
   spawn as spawnTask,
   useScope,
   withResolvers,
@@ -68,8 +69,8 @@ import {
   letBindingName,
   letViolations,
   loopBound,
-  loopMissingBoundMessage,
   loopPropsViolation,
+  loopStatesBound,
   printErrorsViolations,
   strayBreakMessage,
   strayCaseMessage,
@@ -371,6 +372,8 @@ function expandChildrenScoped(
 
 export interface OutputFrame {
   readonly source: string;
+  /** This body's source and every enclosing one's: all that may still read a mark made here. */
+  readonly sources: readonly string[];
   readonly declared: boolean;
   readonly active: boolean;
   readonly private: boolean;
@@ -513,6 +516,7 @@ function* withExecutingOutput<T>(
 function bodyOutput(segments: Segment[], path: string, inherited?: OutputFrame): OutputFrame {
   return {
     source: path,
+    sources: [...(inherited?.sources ?? []), path],
     declared: bodyHasOutput(segments),
     active: false,
     private: false,
@@ -545,6 +549,38 @@ function selectedOutput(frame: OutputFrame | undefined, segments: Segment[]): Se
   return frame === undefined || !frame.declared || frame.active
     ? segments
     : segments.filter((segment) => frame.marks.get(segment)?.includes(frame.source));
+}
+
+/**
+ * Remove the empty text an iteration left in `owner` from `start` on.
+ *
+ * Empty text renders nothing, but it can carry the mark that says an `<Output>`
+ * region was reached. The first segment to carry each mark an enclosing body
+ * can still read is kept, and `reached` remembers which ones already are.
+ */
+function releaseEmptyText(
+  owner: Segment[],
+  start: number,
+  frame: OutputFrame | undefined,
+  reached: Set<string>,
+): void {
+  let end = start;
+  for (const segment of owner.slice(start)) {
+    if (segment.type === "text" && segment.content === "") {
+      const unread = selectionSources(frame, [segment]).filter(
+        (source) => frame?.sources.includes(source) && !reached.has(source),
+      );
+      if (unread.length === 0) {
+        continue;
+      }
+      for (const source of unread) {
+        reached.add(source);
+      }
+    }
+    owner[end] = segment;
+    end += 1;
+  }
+  owner.length = end;
 }
 
 function projectedOutput(
@@ -1236,6 +1272,8 @@ function environmentForBody(
 }
 
 const MAX_EXPANSION_DEPTH = 64;
+/** How long a loop with no bound may run before it gives the event loop a turn. */
+const LOOP_TURN_MS = 10;
 const ESCAPED_BRACE_PLACEHOLDER = "\uE000";
 
 /**
@@ -3223,14 +3261,18 @@ function breakError(segment: ComponentElement, message: string): ErrorSegment {
 }
 
 /**
- * The bound a `<Loop>` runs to, or why the prop rejects it. The caller turns
- * the failure into a positioned printed error, because it is the one that raises.
+ * The bound a `<Loop>` runs to, `undefined` when it states none, or why the
+ * prop rejects it. The caller turns the failure into a positioned printed error,
+ * because it is the one that raises.
  */
-function* resolveLoopBound(segment: ComponentElement): Operation<Result<number>> {
+function* resolveLoopBound(segment: ComponentElement): Operation<Result<number | undefined>> {
+  if (!loopStatesBound(segment)) {
+    return Ok(undefined);
+  }
   let max: Json;
   if ("max" in segment.props) {
     max = segment.props.max;
-  } else if ("max" in segment.expressions) {
+  } else {
     try {
       const resolved = yield* resolveExpressionProps(
         {},
@@ -3242,18 +3284,21 @@ function* resolveLoopBound(segment: ComponentElement): Operation<Result<number>>
     } catch (error) {
       return Err(error);
     }
-  } else {
-    return Err(new Error(loopMissingBoundMessage(segment)));
   }
 
   return loopBound(segment, max);
 }
 
 /**
- * Expand a bounded repetition (spec §6.5 `<Loop>`). The body expands in
- * document order at most `max` times, and reaching `max` completes the loop
- * normally — exhaustion is not a failure. Whether an exhausted loop means
- * success is the surrounding document's error mode to state.
+ * Expand a repetition (spec §6.5 `<Loop>`). The body expands in document order
+ * at most `max` times, and reaching `max` completes the loop normally —
+ * exhaustion is not a failure. Whether an exhausted loop means success is the
+ * surrounding document's error mode to state.
+ *
+ * Without a `max` the body repeats until a `<Break>`, a failure or cancellation.
+ * Nothing limits how long that is, so between iterations such a loop also lets
+ * cancellation in, stops once a checked failure has ended the run's work, and
+ * lets go of the empty text the iteration left.
  *
  * `<Loop>` opens no binding scope. Every iteration expands in the enclosing
  * environment, so an iteration reads what earlier ones bound and the final
@@ -3328,15 +3373,20 @@ function* expandLoop(
       ...(segment.position === undefined ? {} : { position: segment.position }),
     };
 
+    const max = bound.value;
     const frame: LoopFrame = { broken: false };
+    const reached = new Set<string>();
+    let turn = performance.now();
     let started = 0;
+    let stopped = false;
 
     try {
       yield* scoped(function* () {
         yield* ActiveLoop.set(frame);
-        for (let iteration = 0; iteration < bound.value; iteration++) {
+        for (let iteration = 0; max === undefined || iteration < max; iteration++) {
           yield* recordIteration(identity, iteration);
           started = iteration + 1;
+          const start = owner.length;
           yield* expandSegmentsWithin(
             segment.children,
             parentMeta,
@@ -3353,8 +3403,28 @@ function* expandLoop(
             filesystem,
             outputFrame,
           );
+          if (max === undefined) {
+            releaseEmptyText(owner, start, outputFrame, reached);
+          }
           if (frame.broken) {
             break;
+          }
+          if (max === undefined) {
+            // Middleware can answer a checked failure instead of throwing it. The
+            // run has still failed and starts no later work, so nothing in this
+            // body would run again, a <Break> included.
+            if (checkedFailures?.failure !== undefined) {
+              stopped = true;
+              break;
+            }
+            // A body that never waits would otherwise hold the event loop, and
+            // whatever cancels this run would never get a turn to do it. By
+            // elapsed time rather than every pass, because a timer can cost
+            // milliseconds and a replay passes quickly.
+            if (performance.now() - turn >= LOOP_TURN_MS) {
+              yield* sleep(0);
+              turn = performance.now();
+            }
           }
         }
       });
@@ -3390,7 +3460,7 @@ function* expandLoop(
       throw error;
     }
 
-    const outcome: LoopOutcome = frame.broken ? "break" : "exhausted";
+    const outcome: LoopOutcome = frame.broken ? "break" : stopped ? "error" : "exhausted";
     yield* recordOutcome(identity, { iterations: started, outcome });
   }
 }

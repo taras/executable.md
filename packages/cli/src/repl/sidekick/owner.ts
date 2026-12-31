@@ -98,6 +98,7 @@ import {
   ensure,
   Err,
   Ok,
+  race,
   resource,
   scoped,
   spawn,
@@ -105,7 +106,7 @@ import {
   useScope,
   withResolvers,
 } from "effection";
-import type { Operation, Result, Stream, Task } from "effection";
+import type { Operation, Result, Scope, Stream, Task } from "effection";
 import { GeneratedXmdRootError, previewGeneratedXmdRoot } from "@executablemd/core/host";
 import {
   AGENT_PROMPT,
@@ -172,6 +173,18 @@ import {
 } from "./feedback.ts";
 import type { TurnContext } from "./feedback.ts";
 import type { PairedChatStorage } from "./repository.ts";
+import { turns } from "../turns.ts";
+import { useSidekickLoopFile } from "./loop-file.ts";
+import type { SidekickLoopFile } from "./loop-file.ts";
+import { continuableRun, stoppedRun } from "./loop-record.ts";
+import {
+  loopProblemText,
+  runSidekickLoop,
+  screen,
+  screenMessage,
+  SidekickLoopError,
+} from "./loop.ts";
+import type { LoopProblem, SidekickLoopEnvironment, SidekickLoopHost } from "./loop.ts";
 
 /** Why one explicit message could not be taken, or could not finish. */
 export class SidekickOwnerError extends Error {
@@ -188,6 +201,19 @@ export class SidekickOwnerError extends Error {
 
 /** A stopped exchange ends its wait without a refusal in the composer. */
 export class SidekickStopped extends SidekickOwnerError {}
+
+/** Stop came before the message was saved or given to any session, so nobody has it. */
+export class SidekickStoppedUnsent extends SidekickStopped {}
+
+/**
+ * The loop stopped before it sent this message, so nobody has it yet.
+ *
+ * It starts again when the person asks, or when its file holds another program.
+ */
+export class SidekickLoopStopped extends SidekickOwnerError {}
+
+/** A step of the loop failed after this message was sent, and the next message continues the run. */
+export class SidekickLoopFailed extends SidekickOwnerError {}
 
 export class WaitingAttachmentCancelled extends SidekickOwnerError {}
 
@@ -260,27 +286,29 @@ export interface SidekickMessageOptions {
   saved?(conversation: string, id: string): void;
 }
 
+interface SendingMessage {
+  readonly kind: "message";
+  readonly options: SidekickMessageOptions;
+  readonly text: string;
+  /**
+   * The message revision this was asked for at.
+   *
+   * Carried rather than read where the record is written: by then the
+   * storage may have been established and the person may have typed again,
+   * and the revision this message is recorded under has to be the one that
+   * was true when they sent it.
+   */
+  readonly revision: number;
+  readonly finished?: {
+    readonly entry: string;
+    readonly response: string;
+    readonly text: string;
+    readonly images?: readonly PromptImage[];
+  };
+}
+
 type Sending =
-  | {
-      readonly kind: "message";
-      readonly options: SidekickMessageOptions;
-      readonly text: string;
-      /**
-       * The message revision this was asked for at.
-       *
-       * Carried rather than read where the record is written: by then the
-       * storage may have been established and the person may have typed again,
-       * and the revision this message is recorded under has to be the one that
-       * was true when they sent it.
-       */
-      readonly revision: number;
-      readonly finished?: {
-        readonly entry: string;
-        readonly response: string;
-        readonly text: string;
-        readonly images?: readonly PromptImage[];
-      };
-    }
+  | SendingMessage
   | {
       readonly kind: "feedback";
       readonly of: string;
@@ -323,6 +351,78 @@ interface Responded {
    * a response whose program passed it, or that was not evaluated.
    */
   readonly refusals: number;
+}
+
+/** One complete response, ready to be evaluated once. */
+interface Replied {
+  readonly at: ResponseAt;
+  /** The turn that gave it, or `null` where another session did. */
+  readonly turn: number | null;
+  readonly source: string;
+  readonly live?: Watching;
+  /** The feedback record its turn was asked about, until the reply is recorded. */
+  readonly asked?: { readonly at: number };
+}
+
+/** The conversation one exchange belongs to, held open for as long as it lasts. */
+interface Held {
+  readonly paired: PairedChatStorage;
+  readonly conversation: string;
+  readonly handle: AgentConversation;
+  readonly options: SidekickMessageOptions;
+}
+
+/** How one exchange ended, or the waiting message that takes its Round's result. */
+type Exchanged =
+  | { readonly result: Result<SidekickTurn> }
+  | { readonly queued: SendingMessage }
+  | { readonly unsent: SendingMessage; readonly error: SidekickLoopStopped };
+
+/** One message, from the document taking it to the document asking for another. */
+interface Exchange extends Held {
+  /** Where its turns and evaluations run, so stopping the message stops them. */
+  readonly scope: Scope;
+  readonly message: SendingMessage;
+  readonly finished: { readonly operation: Operation<void>; resolve(): void };
+  taken: boolean;
+  prompted: boolean;
+  /** Whether another session may have been given the message. */
+  passedOn: boolean;
+  /** Whether the history holds the message. */
+  saved: boolean;
+  working: boolean;
+  /** What the next turn is to deliver, until one does. */
+  owed: Sending | undefined;
+  replied: Replied | "withheld" | undefined;
+  /** What other sessions answered, until each is evaluated. */
+  readonly elsewhere: string[];
+  refusals: number;
+  last: SidekickTurn | undefined;
+  outcome: Result<SidekickTurn> | undefined;
+  /** Whether that outcome is a turn nobody answered. */
+  failed: boolean;
+  queued: SendingMessage | undefined;
+}
+
+/** The running document, and how it ended once it has. */
+interface Looping {
+  task: Task<void> | undefined;
+  /** Whether it has got as far as asking for a message. */
+  asked: boolean;
+  readonly waiting: { readonly operation: Operation<void>; resolve(): void };
+  readonly ended: { readonly operation: Operation<Result<unknown>> };
+  readonly run: string;
+  readonly continued: boolean;
+}
+
+const BARE_LOOP: SidekickLoopEnvironment = { installations: [], includes: [] };
+
+function* packagedLoop(): Operation<SidekickLoopFile> {
+  const packaged = yield* useSidekickLoopFile({ environment: BARE_LOOP });
+  if (!packaged.ok) {
+    throw packaged.error;
+  }
+  return packaged.value;
 }
 
 /**
@@ -491,7 +591,11 @@ export interface SidekickLiveTurn {
 export interface SidekickOwnerInput {
   readonly projectCwd?: string;
   readonly test?: ReplTesting;
-  follow?(): boolean;
+  /** The document that runs the conversation, and what it may use. */
+  readonly loop?: {
+    readonly file: SidekickLoopFile;
+    readonly environment: SidekickLoopEnvironment;
+  };
   readonly workspace?: string;
   readonly assembly: SidekickAssembly;
   /** This execution's chat storage as it stands, which may hold nothing yet. */
@@ -549,17 +653,25 @@ export interface SidekickOwnerInput {
 /** The conversation this execution owns, for as long as the caller holds it. */
 export interface SidekickOwner {
   readonly configurationRefusal: string | undefined;
-  readonly followSkipped: ReadonlySet<string>;
+  /** Why the loop waits to be started again, or none while it does not. */
+  readonly loopStopped: LoopProblem | undefined;
+  /** Which step failed after the last message was sent, until the next message. */
+  readonly loopFailed: LoopProblem | undefined;
+  /** Whether the message in hand is neither saved nor given to any session. */
+  readonly unsent: boolean;
+  /** Start a stopped loop again, because the person asked. */
+  retryLoop(): Operation<void>;
   reviewRecovery(): Operation<Result<RecoveryReview>>;
   uncertainFeedback(conversation: string): readonly string[];
   inspectContinuation(): Operation<Result<void>>;
   prepareLocalReplacement(conversation: string, current: () => boolean): Operation<Result<void>>;
   /**
-   * Bind a distinct new instruction past a retained human Stop, without sending it.
+   * Bind a distinct new instruction past unresolved feedback, without sending it.
    *
    * The same decision {@link SidekickOwner.recover} saves for the original
    * conversation, with its live or cold ownership proof renewed, for the caller
-   * to send through {@link SidekickOwner.message}.
+   * to send through {@link SidekickOwner.message}. The person authorizes the
+   * decision; the message it binds keeps the origin it was admitted with.
    */
   prepareContinuation(
     text: string,
@@ -619,6 +731,8 @@ export interface SidekickOwner {
   /** Whether a cycle is running, so a second one refuses rather than queueing. */
   readonly busy: boolean;
   readonly busyStarted: number | undefined;
+  /** Whether the message is answered, and its document has only to ask for another. */
+  readonly answered: boolean;
   /**
    * What the response in flight has said so far, where one is saying anything.
    *
@@ -749,6 +863,7 @@ const NO_RESPONSE_SERVING =
 export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickOwner> {
   return resource(function* (provide) {
     const { assembly, root } = input;
+    const loopFile = input.loop?.file ?? (yield* packagedLoop());
     /**
      * This owner's own scope, which is what a held conversation belongs to.
      *
@@ -919,9 +1034,10 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         moved();
       }
     });
-    let followSkipped: ReadonlySet<string> = new Set();
     let busy = false;
     let busyStarted = 0;
+    /** The last response evaluated owes the agent nothing, until work goes on. */
+    let answeredWork = false;
     let stopped: string | undefined;
     /** The cycle in flight, for Stop to halt and for its caller to wait on. */
     let working:
@@ -932,6 +1048,8 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           readonly from: number;
         }
       | undefined;
+    /** The message in hand, until it is saved or another session may have it. */
+    let unsent: Pick<SendingMessage, "options" | "finished"> | undefined;
     let joined:
       | { readonly work: NonNullable<typeof working>; readonly frontier: string }
       | undefined;
@@ -2023,6 +2141,8 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       joined = undefined;
       busyStarted = started;
       busy = true;
+      unsent = { options };
+      answeredWork = false;
       // Said before anything suspends, because busy is what the screen draws
       // while this runs: a notification sent only once the provider answered
       // would leave the person looking at an idle screen for the whole turn.
@@ -2122,6 +2242,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         return;
       }
       const conversation = reading.ok ? reading.value.active : undefined;
+      const exchange = exchanging;
       // Halting cancels the generation, the controls and the wait wherever the
       // cycle is, and returns only once all of it has come down — so a person
       // who pressed Stop is not left with work still running behind a screen
@@ -2138,12 +2259,22 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       // The entry is not among what comes down. An admitted entry belongs to
       // the session's own task, and this was only ever waiting for it; what
       // stops here is the waiting.
+      //
+      // Nor is a record the host has begun to write: its writer sees that write
+      // end and remembers it, so whether the message was saved is known below.
       yield* held.task.halt();
       // Re-read, because the cycle was writing to this history when it stopped
       // and its own refresh never ran. What the root shows after Stop has to be
       // what is on disk — including the intent of a submission that began and
       // whose result nobody knows, which is exactly the state Stop leaves.
       yield* refresh();
+      if (exchange?.passedOn === true && !exchange.saved) {
+        // Another session may have acted on it, so it is saved rather than kept to send.
+        yield* saveMessage(exchange, exchange.message);
+      }
+      if (unsent?.finished !== undefined && conversation !== undefined) {
+        undelivered = { conversation, finished: unsent.finished };
+      }
       if (reason === "human" && storage !== undefined && conversation !== undefined) {
         // Still holding `working`, so nothing is admitted between the join and
         // the acknowledged record that says it joined.
@@ -2159,14 +2290,17 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       if (working === held) {
         working = undefined;
         busy = false;
+        moved();
       }
       joined = undefined;
       held.answer.resolve(
         Err(
-          new SidekickStopped(
-            "the Sidekick was stopped. Nothing it had already done was undone, and an entry it " +
-              "admitted is still running.",
-          ),
+          unsent === undefined
+            ? new SidekickStopped(
+                "the Sidekick was stopped. Nothing it had already done was undone, and an entry it " +
+                  "admitted is still running.",
+              )
+            : new SidekickStoppedUnsent("The Sidekick was stopped before it sent this message."),
         ),
       );
     }
@@ -2417,6 +2551,23 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       return settled.ok ? Ok(undefined) : settled;
     }
 
+    /** Whether the active conversation holds a delivery nobody can establish. */
+    function* unresolved(): Operation<boolean> {
+      const known = history();
+      const active = known.ok ? known.value.active : undefined;
+      return (
+        !known.ok ||
+        (storage !== undefined &&
+          active !== undefined &&
+          recoveryBlocked(
+            yield* storage.writer.readAll(),
+            known.value.requests,
+            known.value.recoveries,
+            active,
+          ))
+      );
+    }
+
     function* cycle(
       text: string,
       revision: number,
@@ -2458,113 +2609,194 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           permission?.id,
         )
       ) {
-        return Err(
-          new SidekickOwnerError(
-            "this conversation holds feedback whose acceptance cannot be established: a turn " +
-              "carrying it may have been taken and its outcome was never recorded. Sending " +
-              "another would either repeat work the agent already has or continue as though it " +
-              "never happened, and this history cannot tell which.",
-          ),
-        );
+        return Err(new SidekickOwnerError(UNRESOLVED));
       }
       const ready = yield* holding();
       if (!ready.ok) {
         return ready;
       }
       const { paired, id: conversation, handle } = ready.value;
-
-      // One message, then as many turns as the reply's own operations ask for.
-      // No cap: each pass costs a provider turn, a response that asked for
-      // nothing ends it, and a provider failure pauses — so what bounds this is
-      // the conversation itself rather than a number chosen here.
-      let sending: Sending = { kind: "message", text, revision, options };
-      let replyPolicy = options.replyPolicy;
-      let answerOnly = options.answerOnly;
-      let observation: ReplPrinting | undefined;
+      const held: Held = { paired, conversation, handle, options };
+      const answersDirectly = options.replyPolicy !== undefined || options.answerOnly === true;
+      const finished =
+        answersDirectly || undelivered?.conversation !== conversation
+          ? undefined
+          : undelivered.finished;
+      let sending: SendingMessage = {
+        kind: "message",
+        text,
+        revision,
+        options,
+        ...(finished === undefined ? {} : { finished }),
+      };
+      observation = undefined;
       let last: SidekickTurn | undefined;
+      while (true) {
+        const message = sending;
+        const before = last;
+        // The editor's requests for one reply run none of the document's steps.
+        const direct =
+          message.options.replyPolicy !== undefined || message.options.answerOnly === true;
+        const exchanged: Exchanged = yield* scoped(() =>
+          direct
+            ? converse(held, message, before, (turn) => {
+                last = turn;
+              })
+            : throughLoop(held, message, before, (turn) => {
+                last = turn;
+              }),
+        );
+        if (!direct) {
+          undelivered =
+            "unsent" in exchanged && exchanged.unsent.finished !== undefined
+              ? { conversation, finished: exchanged.unsent.finished }
+              : undefined;
+        }
+        if ("unsent" in exchanged) {
+          return Err(exchanged.error);
+        }
+        if ("result" in exchanged) {
+          return exchanged.result;
+        }
+        sending = exchanged.queued;
+      }
+    }
+
+    /** A Round's result whose message the loop stopped before sending, for the next one. */
+    let undelivered:
+      | {
+          readonly conversation: string;
+          readonly finished: NonNullable<SendingMessage["finished"]>;
+        }
+      | undefined;
+
+    /** What the last Round asked for while answering printed, for a reply that reads it. */
+    let observation: ReplPrinting | undefined;
+
+    /** What an unanswered turn makes of the exchange it ends. */
+    function unanswered(
+      failed: Result<SidekickTurn>,
+      last: SidekickTurn | undefined,
+    ): Result<SidekickTurn> {
+      if (last === undefined) {
+        return failed;
+      }
+      return failed.ok
+        ? Err(
+            new SidekickOwnerError(
+              failed.value.failure ?? "The follow-up did not establish a completed response.",
+              last,
+              failed.value,
+            ),
+          )
+        : Err(new SidekickOwnerError(failed.error.message, last));
+    }
+
+    /**
+     * What a finished Round leaves its exchange: nothing, or the message waiting
+     * behind it.
+     */
+    function* afterRound(
+      responded: Responded,
+      options: SidekickMessageOptions,
+    ): Operation<Result<SendingMessage | undefined>> {
+      const { round, next, held: settled } = responded;
+      if (round === undefined) {
+        return Ok(undefined);
+      }
+      if (next === undefined || options.advance === undefined) {
+        return Ok(undefined);
+      }
+      yield* loopFile.refresh();
+      if (loopFile.latest !== active) {
+        // The waiting message starts under the changed loop, so the program that
+        // ran this Round also delivers its result.
+        return Ok(undefined);
+      }
+      const offered = yield* options.advance(settled);
+      if (!offered.ok || offered.value === undefined) {
+        return offered.ok ? Ok(undefined) : offered;
+      }
+      const queued: SendingMessage = {
+        kind: "message",
+        text: offered.value.text,
+        options: offered.value.options,
+        revision: input.revision(),
+        finished: {
+          entry: round,
+          response: settled.response,
+          text: next,
+          images: responded.images,
+        },
+      };
+      unsent = queued;
+      return Ok(queued);
+    }
+
+    /**
+     * Answer one message without the document: the editor's Change and Ask.
+     *
+     * No cap: each pass costs a provider turn, a response that asked for nothing
+     * ends it, and a provider failure pauses.
+     */
+    function* converse(
+      held: Held,
+      message: SendingMessage,
+      before: SidekickTurn | undefined,
+      answered: (turn: SidekickTurn) => void,
+    ): Operation<Exchanged> {
+      const { replyPolicy, answerOnly } = message.options;
+      let sending: Sending = message;
+      let last = before;
       // Refusals in a row across this message's turns. A program that passes
       // the check, and a message of the person's own, start the count again.
       let refusals = 0;
       while (true) {
-        const before: number = sending.kind === "message" ? 0 : refusals;
-        const responded: Result<Responded> = yield* scoped(() =>
-          respond(
-            paired,
-            conversation,
-            handle,
-            sending,
-            () => observation,
-            (output) => {
-              observation = output;
-            },
-            before,
-            replyPolicy,
-            answerOnly,
-          ),
-        );
+        const current: Sending = sending;
+        const refused = current.kind === "message" ? 0 : refusals;
+        const responded: Result<Responded> = yield* scoped(function* (): Operation<
+          Result<Responded>
+        > {
+          const asked = yield* scoped(() => ask(held, current, current.text, replyPolicy));
+          if (!asked.ok) {
+            return asked;
+          }
+          if ("ended" in asked.value) {
+            return Ok(asked.value.ended);
+          }
+          return Ok(yield* evaluate(held, asked.value.replied, refused, replyPolicy, answerOnly));
+        });
         if (!responded.ok) {
-          return last === undefined
-            ? responded
-            : Err(new SidekickOwnerError(responded.error.message, last));
+          return { result: unanswered(responded, last) };
         }
         const settled: SidekickTurn = responded.value.held;
         refusals = responded.value.refusals;
         if (responded.value.withheld === true) {
-          return Ok(settled);
+          return { result: Ok(settled) };
         }
         if (!responded.value.answered) {
-          return last === undefined
-            ? Ok(settled)
-            : Err(
-                new SidekickOwnerError(
-                  settled.failure ?? "The follow-up did not establish a completed response.",
-                  last,
-                  settled,
-                ),
-              );
+          return { result: unanswered(Ok(settled), last) };
         }
         last = settled;
+        answered(settled);
         if (responded.value.correction !== undefined) {
           sending = {
             kind: "message",
             text: responded.value.correction,
-            revision,
-            options: { origin: options.origin, display: null },
+            revision: message.revision,
+            options: { origin: message.options.origin, display: null },
           };
           continue;
         }
-        if (responded.value.round !== undefined && input.follow?.() === false) {
-          followSkipped = new Set([...followSkipped, responded.value.round]);
-          moved();
-          return Ok(settled);
+        const after = yield* afterRound(responded.value, held.options);
+        if (!after.ok) {
+          return { result: after };
         }
-        if (responded.value.round !== undefined && responded.value.next !== undefined) {
-          const offered =
-            options.advance === undefined ? Ok(undefined) : yield* options.advance(settled);
-          if (!offered.ok) {
-            return offered;
-          }
-          const queued = offered.value;
-          if (queued !== undefined) {
-            replyPolicy = queued.options.replyPolicy;
-            answerOnly = queued.options.answerOnly;
-            sending = {
-              kind: "message",
-              text: queued.text,
-              options: queued.options,
-              revision: input.revision(),
-              finished: {
-                entry: responded.value.round,
-                response: settled.response,
-                text: responded.value.next,
-                images: responded.value.images,
-              },
-            };
-            continue;
-          }
+        if (after.value !== undefined) {
+          return { queued: after.value };
         }
         if (responded.value.next === undefined) {
-          return Ok(settled);
+          return { result: Ok(settled) };
         }
         sending = {
           kind: "feedback",
@@ -2575,31 +2807,666 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       }
     }
 
+    /** The document while it runs, and the wait it is in once it asks for a message. */
+    let looping: Looping | undefined;
+    /** The program in use, which `loopFile.latest` replaces between exchanges. */
+    let active = loopFile.latest;
+    /** Why the program in use is not started again by itself. */
+    let loopStopped: LoopProblem | undefined;
+    /** Which step ended it after the last message was sent. */
+    let loopFailed: LoopProblem | undefined;
+    /** One start or replacement of the document at a time. */
+    const arranging = turns();
+    let parked: { resolve(text: string): void } | undefined;
+    let exchanging: Exchange | undefined;
+
+    /** Give the document the message that is waiting, once both are there. */
+    function offer(): void {
+      if (
+        parked === undefined ||
+        exchanging === undefined ||
+        exchanging.taken ||
+        loopFile.latest !== active
+      ) {
+        return;
+      }
+      exchanging.taken = true;
+      exchanging.owed = exchanging.message;
+      parked.resolve(exchanging.message.text);
+      parked = undefined;
+    }
+
     /**
-     * Send one turn, run what it answers with, and say what the next turn owes.
+     * Start the document, or continue the run that last waited for a message.
      *
-     * Everything that belongs to one turn is here, which is why the ordinal,
-     * the response identity and the journal are all established inside it: two
-     * turns are two responses, and a journal shared between them would file one
-     * reply's controls under the other's response.
-     *
-     * The *ceiling* is not among them any more. A root is admitted from the
-     * selection its execution captured, so the controls were installed and
-     * sealed when this conversation opened; what one turn still establishes is
-     * which response they answer for, which travels through `serving`.
+     * In this owner's scope, because the document outlives the message that
+     * started it.
      */
-    function* respond(
-      paired: PairedChatStorage,
-      conversation: string,
-      handle: AgentConversation,
+    function* startLoop(writer: SidekickWriter, fresh: boolean): Operation<Looping> {
+      const source = active;
+      const kept = fresh ? undefined : continuableRun(yield* writer.readAll());
+      const continued = kept !== undefined && kept.source === source;
+      const run = continued
+        ? { id: kept.run, source, retained: kept.events }
+        : { id: yield* ReplHost.operations.identify(), source, retained: [] };
+      if (!continued) {
+        yield* writer.append({ kind: "loop-run", run: run.id, source });
+      }
+      const ended = withResolvers<Result<unknown>>();
+      const loop: Looping = {
+        task: undefined,
+        asked: false,
+        waiting: withResolvers<void>(),
+        ended,
+        run: run.id,
+        continued,
+      };
+      looping = loop;
+      loop.task = mine.run(function* (): Operation<void> {
+        let end: Result<unknown>;
+        // A halt ends the document too, for whoever is waiting on it.
+        yield* ensure(() => {
+          ended.resolve(Err(new SidekickOwnerError("Sidekick's loop was ended.")));
+        });
+        try {
+          end = yield* runSidekickLoop(
+            run,
+            input.loop?.environment ?? BARE_LOOP,
+            writer,
+            loopHost(writer, run.id, loop),
+          );
+        } catch (error) {
+          end = Err(error instanceof Error ? error : new Error(String(error)));
+        }
+        if (!loop.asked && !continued) {
+          yield* blockLoop(writer, run.id, end, "It finished without asking for a message.");
+        }
+        if (looping === loop) {
+          looping = undefined;
+        }
+        ended.resolve(end);
+      });
+      return loop;
+    }
+
+    function reportLoop(): void {
+      loopFile.report({
+        source: active,
+        ...(loopStopped === undefined ? {} : { stopped: loopStopped }),
+      });
+      moved();
+    }
+
+    /** Why the document ended, without text that looks like a secret. */
+    function* problemOf(end: Result<unknown>, finished: string): Operation<LoopProblem> {
+      const found: LoopProblem = end.ok
+        ? { reason: finished }
+        : end.error instanceof SidekickLoopError
+          ? end.error.problem
+          : { reason: end.error.message };
+      const screened = yield* screen(JSON.stringify(found));
+      return screened.ok
+        ? found
+        : {
+            ...found,
+            reason: "A step failed, and its reason holds text that looks like a secret.",
+          };
+    }
+
+    /** Keep the document stopped until the person or another program starts it. */
+    function* blockLoop(
+      writer: SidekickWriter,
+      run: string,
+      end: Result<unknown>,
+      finished: string,
+    ): Operation<void> {
+      const problem = yield* problemOf(end, finished);
+      loopStopped = problem;
+      yield* writer.append({ kind: "loop-stopped", run, ...problem });
+      reportLoop();
+    }
+
+    /**
+     * Put the newest program that can run in the place of the one in use.
+     *
+     * The old document has let go of everything it held before the new one starts.
+     * One that nobody had started stays that way.
+     */
+    function* adoptLoop(): Operation<void> {
+      if (loopFile.latest === active) {
+        return;
+      }
+      const running = looping !== undefined || loopStopped !== undefined;
+      yield* endLoop();
+      active = loopFile.latest;
+      loopStopped = undefined;
+      loopFailed = undefined;
+      reportLoop();
+      if (running && storage !== undefined) {
+        yield* startLoop(storage.writer, false);
+      }
+    }
+
+    /** Wait until the file holds another program than the one in use, while `current`. */
+    function* superseded(current: () => boolean): Operation<"superseded"> {
+      const moves = yield* loopFile.changes;
+      while (loopFile.latest === active || !current()) {
+        yield* moves.next();
+      }
+      return "superseded";
+    }
+
+    /** Start the document in use where it is not running, and wait until it can take a message. */
+    function* readyLoop(writer: SidekickWriter): Operation<Result<void>> {
+      while (true) {
+        const loop = yield* arranging(function* () {
+          yield* loopFile.refresh();
+          yield* adoptLoop();
+          return loopStopped === undefined
+            ? (looping ?? (yield* startLoop(writer, false)))
+            : undefined;
+        });
+        if (loop === undefined) {
+          return Err(stoppedLoop());
+        }
+        const reached = yield* race([
+          (function* (): Operation<"waiting"> {
+            yield* loop.waiting.operation;
+            return "waiting";
+          })(),
+          (function* (): Operation<"ended"> {
+            yield* loop.ended.operation;
+            return "ended";
+          })(),
+          superseded(() => true),
+        ]);
+        if (reached === "waiting") {
+          return Ok();
+        }
+        if (reached === "ended" && loop.continued && !loop.asked) {
+          // The run could not get back to where it last waited, so nothing of it
+          // can be continued and its place is taken by a new one.
+          yield* arranging(function* () {
+            if (looping === undefined && loopFile.latest === active) {
+              yield* startLoop(writer, true);
+            }
+          });
+        }
+      }
+    }
+
+    function stoppedLoop(partial?: SidekickTurn): SidekickLoopStopped {
+      const problem = loopStopped ?? { reason: "It was ended." };
+      return new SidekickLoopStopped(
+        `Sidekick's loop stopped. ${loopProblemText(problem)}`,
+        partial,
+      );
+    }
+
+    function* retryLoop(): Operation<void> {
+      yield* arranging(function* () {
+        yield* loopFile.refresh();
+        if (loopStopped === undefined || storage === undefined) {
+          return;
+        }
+        if (loopFile.latest !== active) {
+          yield* adoptLoop();
+          return;
+        }
+        loopStopped = undefined;
+        yield* startLoop(storage.writer, false);
+        reportLoop();
+      });
+    }
+
+    if (storage !== undefined) {
+      const left = stoppedRun(yield* storage.writer.readAll());
+      if (left?.source === active) {
+        loopStopped = {
+          reason: left.reason,
+          ...(left.line === undefined ? {} : { line: left.line }),
+        };
+      }
+    }
+    reportLoop();
+    // Between exchanges a changed loop is put in use here. During one, the message
+    // path does it, at the document's own wait.
+    const loopMoves = yield* loopFile.changes;
+    const idleMoves = yield* changed;
+    yield* spawn(function* () {
+      while (true) {
+        if (!busy && loopFile.latest !== active) {
+          yield* arranging(function* () {
+            if (!busy) {
+              yield* adoptLoop();
+            }
+          });
+        }
+        yield* race([loopMoves.next(), idleMoves.next()]);
+      }
+    });
+
+    /** Stop the document and join everything it held. */
+    function* endLoop(): Operation<void> {
+      const loop = looping;
+      looping = undefined;
+      if (loop?.task !== undefined) {
+        yield* loop.task.halt();
+      }
+    }
+
+    /**
+     * Run a step of the document in the exchange that is answering a message.
+     *
+     * The turn belongs to the message rather than to the document, so its
+     * failures reach the message's own caller and stopping it stops them.
+     */
+    function* within<T>(work: (exchange: Exchange) => Operation<T>): Operation<T> {
+      const exchange = exchanging;
+      if (exchange === undefined || !exchange.taken) {
+        throw new SidekickOwnerError(
+          "Sidekick has no message to answer. Take one with <Sidekick.NextMessage /> first.",
+        );
+      }
+      if (exchange.working) {
+        throw new SidekickOwnerError(
+          "Sidekick is already answering this message. One conversation takes one turn at a time.",
+        );
+      }
+      exchange.working = true;
+      const task = exchange.scope.run(() => work(exchange));
+      return yield* scoped(function* () {
+        yield* ensure(function* () {
+          yield* task.halt();
+          exchange.working = false;
+        });
+        return yield* task;
+      });
+    }
+
+    /** Let go of a reply the document never evaluated. */
+    function* forgo(exchange: Exchange): Operation<void> {
+      const { replied } = exchange;
+      exchange.replied = undefined;
+      if (replied === undefined || replied === "withheld") {
+        return;
+      }
+      yield* refresh();
+      relinquish(replied.asked);
+      if (watching === replied.live) {
+        unwatch();
+      }
+    }
+
+    /**
+     * What this text delivers: what the exchange owes when the text carries it,
+     * and otherwise a request of the document's own.
+     */
+    function delivery(exchange: Exchange, text: string): Sending {
+      const { owed, message } = exchange;
+      if (owed?.kind === "message" || (owed !== undefined && text.includes(owed.text.trim()))) {
+        return owed;
+      }
+      return {
+        kind: "message",
+        text,
+        revision: message.revision,
+        options: { origin: message.options.origin, display: null },
+      };
+    }
+
+    function loopHost(writer: SidekickWriter, run: string, loop: Looping): SidekickLoopHost {
+      return {
+        agent: selection,
+        *nextMessage(events) {
+          yield* writer.append({ kind: "loop-waiting", run, events });
+          loop.asked = true;
+          if (exchanging?.taken === true) {
+            exchanging.finished.resolve();
+          }
+          yield* loopFile.refresh();
+          const arrived = withResolvers<string>();
+          parked = arrived;
+          loop.waiting.resolve();
+          offer();
+          try {
+            return yield* arrived.operation;
+          } finally {
+            if (parked === arrived) {
+              parked = undefined;
+            }
+          }
+        },
+        prompt: (text) =>
+          within(function* (exchange) {
+            const { conversation } = exchange;
+            yield* forgo(exchange);
+            if (exchange.prompted && (yield* unresolved())) {
+              return { conversation, reply: Err(new SidekickOwnerError(UNRESOLVED)) };
+            }
+            exchange.prompted = true;
+            answeredWork = false;
+            const sending = delivery(exchange, text);
+            const asked = yield* scoped(() => ask(exchange, sending, text));
+            if (exchange.owed === sending) {
+              exchange.owed = undefined;
+            }
+            exchange.failed = !asked.ok || ("ended" in asked.value && !asked.value.ended.withheld);
+            if (!asked.ok) {
+              exchange.outcome = unanswered(asked, exchange.last);
+              return { conversation, reply: asked };
+            }
+            if ("replied" in asked.value) {
+              const { replied } = asked.value;
+              exchange.replied = replied;
+              exchange.outcome = Ok({
+                ...replied.at,
+                turn: replied.turn,
+                output: "",
+                hasOutput: false,
+                failure: undefined,
+              });
+              return { conversation, reply: Ok(replied.source) };
+            }
+            const { held: settled, withheld } = asked.value.ended;
+            if (withheld === true) {
+              exchange.replied = "withheld";
+              exchange.outcome = Ok(settled);
+              return { conversation, reply: Ok("") };
+            }
+            exchange.outcome = unanswered(Ok(settled), exchange.last);
+            return {
+              conversation,
+              reply: Err(new SidekickOwnerError(settled.failure ?? "Sidekick did not answer.")),
+            };
+          }),
+        owes(text) {
+          const { owed } = exchanging ?? {};
+          if (
+            exchanging !== undefined &&
+            owed?.kind === "message" &&
+            text.includes(owed.text.trim())
+          ) {
+            exchanging.passedOn = true;
+            if (unsent?.options === exchanging.message.options) {
+              unsent = undefined;
+            }
+          }
+          return owed?.kind === "feedback" && text.includes(owed.text.trim())
+            ? owed.images
+            : undefined;
+        },
+        elsewhere(reply) {
+          exchanging?.elsewhere.push(reply);
+        },
+        *evaluate(code) {
+          const evaluated = yield* within(function* (exchange): Operation<
+            Result<Result<string | null>>
+          > {
+            const { paired, conversation, replied, owed } = exchange;
+            if (replied === "withheld") {
+              exchange.replied = undefined;
+              return Ok(Ok(null));
+            }
+            // Only a waiting response's own text runs. Standing in for one with
+            // other text would let a reply nobody ran pay for running another
+            // response again.
+            const same = (one: string) => one.trim() === code.trim();
+            const other = exchange.elsewhere.findIndex(same);
+            let evaluating: Replied;
+            if (replied !== undefined && same(replied.source)) {
+              exchange.replied = undefined;
+              evaluating = { ...replied, source: code };
+            } else if (other !== -1) {
+              exchange.elsewhere.splice(other, 1);
+              if (owed?.kind === "message") {
+                exchange.owed = undefined;
+                yield* saveMessage(exchange, owed);
+              }
+              evaluating = {
+                at: { conversation, response: responseName(paired) },
+                turn: null,
+                source: code,
+              };
+            } else {
+              return Err(
+                new SidekickOwnerError(
+                  "<Sidekick.Evaluate /> runs each response once, and this is not one that is waiting.",
+                ),
+              );
+            }
+            const responded = yield* scoped(() =>
+              evaluate(exchange, evaluating, exchange.refusals),
+            );
+            const { held: settled, next, images } = responded;
+            exchange.refusals = responded.refusals;
+            exchange.last = settled;
+            exchange.outcome = Ok(settled);
+            exchange.failed = false;
+            const after = yield* afterRound(responded, exchange.options);
+            if (!after.ok) {
+              exchange.outcome = after;
+              exchange.failed = true;
+              return after;
+            }
+            if (next === undefined) {
+              answeredWork = true;
+              moved();
+              return Ok(Ok(null));
+            }
+            if (after.value !== undefined) {
+              exchange.queued = after.value;
+              return Ok(Ok(null));
+            }
+            exchange.owed = { kind: "feedback", of: settled.response, text: next, images };
+            return Ok(settled.failure === undefined ? Ok(next) : Err(new Error(next)));
+          });
+          if (!evaluated.ok) {
+            throw evaluated.error;
+          }
+          return evaluated.value;
+        },
+      };
+    }
+
+    /** Answer one message by giving it to the document that runs the conversation. */
+    function* throughLoop(
+      held: Held,
+      message: SendingMessage,
+      last: SidekickTurn | undefined,
+      answered: (turn: SidekickTurn) => void,
+    ): Operation<Exchanged> {
+      const screened = yield* screenMessage(message.text);
+      if (!screened.ok) {
+        return { result: unanswered(screened, last) };
+      }
+      const finished = withResolvers<void>();
+      const exchange: Exchange = {
+        ...held,
+        scope: yield* useScope(),
+        message,
+        finished,
+        taken: false,
+        prompted: false,
+        passedOn: false,
+        saved: false,
+        working: false,
+        owed: undefined,
+        replied: undefined,
+        elsewhere: [],
+        refusals: 0,
+        last,
+        outcome: undefined,
+        failed: false,
+        queued: undefined,
+      };
+      exchanging = exchange;
+      loopFailed = undefined;
+      let settled = false;
+      // The document comes down before the turns and evaluations it waits on,
+      // which this exchange's own scope holds.
+      return yield* scoped(function* (): Operation<Exchanged> {
+        yield* ensure(function* () {
+          exchanging = undefined;
+          if (!settled) {
+            yield* endLoop();
+          }
+        });
+        const { writer } = held.paired;
+        let loop: Looping | undefined;
+        let end: Result<unknown> | undefined;
+        while (!exchange.taken) {
+          const ready = yield* readyLoop(writer);
+          if (!ready.ok) {
+            settled = true;
+            return ready.error instanceof SidekickLoopStopped
+              ? { unsent: message, error: ready.error }
+              : { result: ready };
+          }
+          loop = looping;
+          if (loop === undefined) {
+            continue;
+          }
+          offer();
+          const reached = yield* race([
+            (function* (): Operation<undefined> {
+              yield* finished.operation;
+              return undefined;
+            })(),
+            loop.ended.operation,
+            superseded(() => !exchange.taken),
+          ]);
+          if (reached === "superseded") {
+            continue;
+          }
+          end = reached;
+          break;
+        }
+        yield* forgo(exchange);
+        settled = true;
+        if (end !== undefined && !exchange.prompted && !exchange.passedOn && loop !== undefined) {
+          yield* blockLoop(
+            writer,
+            loop.run,
+            end,
+            "It finished without sending the message to Sidekick.",
+          );
+          return { unsent: message, error: stoppedLoop(last) };
+        }
+        if (end !== undefined && exchange.passedOn && !exchange.saved) {
+          // Another session may have acted on it, so it is not sent again.
+          yield* saveMessage(exchange, message);
+        }
+        if (exchange.last !== undefined && exchange.last !== last) {
+          answered(exchange.last);
+        }
+        if (end !== undefined && !end.ok && !exchange.failed) {
+          const problem = yield* problemOf(end, "");
+          loopFailed = problem;
+          moved();
+          return {
+            result: Err(
+              new SidekickLoopFailed(
+                `Sidekick's loop stopped: ${loopProblemText(problem)}`,
+                exchange.last,
+              ),
+            ),
+          };
+        }
+        if (exchange.queued !== undefined) {
+          return { queued: exchange.queued };
+        }
+        return {
+          result:
+            exchange.outcome ??
+            Err(
+              new SidekickOwnerError(
+                "Sidekick's loop finished with this message without prompting Sidekick or " +
+                  "evaluating a response.",
+              ),
+            ),
+        };
+      });
+    }
+
+    /**
+     * What the next response of this conversation is called.
+     *
+     * Named for where this response begins in the history rather than for
+     * the message ordinal or the turn it becomes. Neither number is
+     * unique to a response: an interrupted message keeps its ordinal while
+     * Core never counts its turn, and feedback adds turns and no messages.
+     * Every response that used its name retained a record after this point,
+     * so the next one starts further on — an unfinished one's controls
+     * included — and the `journal:` part keeps it apart from the numbered
+     * names earlier histories hold.
+     */
+    function responseName(paired: PairedChatStorage): string {
+      return `response:journal:${paired.writer.recordCount}`;
+    }
+
+    /** Write a message down, then clear the box it was typed in. */
+    function* saveMessage(
+      { paired, conversation }: Held,
+      sending: SendingMessage,
+    ): Operation<number> {
+      const known = history();
+      if (!known.ok) {
+        throw known.error;
+      }
+      const messageId =
+        sending.options.recovery?.decision.message ?? (yield* ReplHost.operations.identify());
+      const record: SidekickRecord = {
+        id: messageId,
+        origin: sending.options.origin,
+        kind: "message",
+        conversation,
+        turn: nextTurn(known.value, conversation),
+        revision: sending.revision,
+        text: sending.text,
+        ...(sending.options.display === undefined ? {} : { display: sending.options.display }),
+        ...(sending.options.answerOnly === true ? { answerOnly: true } : {}),
+      };
+      const exchange = exchanging;
+      yield* paired.writer.append(record, () => {
+        if (exchange?.message === sending) {
+          exchange.saved = true;
+        }
+        if (unsent?.options === sending.options) {
+          unsent = undefined;
+        }
+        if (undelivered !== undefined && undelivered.finished === sending.finished) {
+          undelivered = undefined;
+        }
+      });
+      const began = (yield* paired.writer.readAll()).length - 1;
+      // Now the message is in the file, and only now. The box it was typed
+      // into is cleared because the history holds it — so this waits for the
+      // root to have applied that, before a prompt is sent and before a reply
+      // that came back immediately could report anything of its own.
+      yield* refresh();
+      sending.options.saved?.(conversation, messageId);
+      if (
+        sending.options.origin.kind === "ui" &&
+        (sending.options.recovery === undefined || sending.options.acknowledgeRecovery === true)
+      ) {
+        yield* input.acknowledge(sending.revision, sending.options.acknowledgeRecovery);
+      }
+      return began;
+    }
+
+    /**
+     * Send one turn: `words` as the request, for what `sending` delivers.
+     *
+     * A complete reply comes back unevaluated. Everything else ends here.
+     */
+    function* ask(
+      talk: Held,
       sending: Sending,
-      observation: () => ReplPrinting | undefined,
-      observed: (output: ReplPrinting) => void,
-      /** How many programs in a row had failed the check before this one. */
-      refusedBefore: number,
+      words: string,
       replyPolicy?: SidekickReplyPolicy,
-      answerOnly?: true,
-    ): Operation<Result<Responded>> {
+    ): Operation<Result<{ readonly replied: Replied } | { readonly ended: Responded }>> {
+      const { paired, conversation, handle } = talk;
       // Re-read, because the turn before this one wrote to the history: the
       // ordinal and whether this conversation has been oriented are both facts
       // about the file as it stands now.
@@ -2608,156 +3475,9 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         return current;
       }
       const turn = nextTurn(current.value, conversation);
-      // Named for where this response begins in the history rather than for
-      // the message ordinal above or the turn it becomes. Neither number is
-      // unique to a response: an interrupted message keeps its ordinal while
-      // Core never counts its turn, and feedback adds turns and no messages.
-      // Every response that used its name retained a record after this point,
-      // so the next one starts further on — an unfinished one's controls
-      // included — and the `journal:` part keeps it apart from the numbered
-      // names earlier histories hold.
-      const response = `response:journal:${paired.writer.recordCount}`;
+      const response = responseName(paired);
       const at: ResponseAt = { conversation, response };
-      const written = controlJournal(paired.writer, at);
-      /**
-       * Refusals that produced no record, and where they happened.
-       *
-       * A Submit refused before it reserved anything writes nothing, and that
-       * is right: a reservation that was never taken has no outcome to record,
-       * and a chat history noting every refused ask would assert attempts the
-       * entry history has no trace of. The reply still has to be told, so the
-       * refusal is carried here instead — with the order the next pair takes,
-       * which is where it happened.
-       */
-      const refused: { order: number; component: string; reason: string }[] = [];
-      let pairs = 0;
-      let importFailure: Error | undefined;
-      const imports = new Set<number>();
-      /** The controls of this response that raised rather than answered. */
-      const raised = new Set<number>();
-      let submitOrder: number | undefined;
-      let consult: GeneratedXmdEvaluation["consult"] | undefined;
-      const journal: ControlJournal = {
-        *began(occurrence, reserved): Operation<number> {
-          pairs += 1;
-          let order: number;
-          try {
-            order = yield* written.began(occurrence, reserved);
-            if (reserved !== undefined) {
-              submitOrder = order;
-              if (consult !== undefined) {
-                waitingSubmit = { at, entry: reserved.entry, consult };
-              }
-              yield* refresh();
-            }
-          } catch (error) {
-            if (occurrence.component === "REPL.ImportAsset") {
-              importFailure = error instanceof Error ? error : new Error(String(error));
-            }
-            throw error;
-          }
-          if (occurrence.component === "REPL.ImportAsset") {
-            imports.add(order);
-          }
-          return order;
-        },
-        *settled(order, outcome, observed): Operation<void> {
-          try {
-            yield* written.settled(order, outcome, observed);
-            if (order === submitOrder) {
-              yield* refresh();
-            }
-          } catch (error) {
-            if (imports.has(order)) {
-              importFailure = error instanceof Error ? error : new Error(String(error));
-            }
-            throw error;
-          }
-        },
-        *failed(order, error): Operation<void> {
-          // Held for this response alone: the record is the same failure either
-          // way, and only this response's feedback asks which step it stopped at.
-          raised.add(order);
-          yield* journal.settled(order, Err(error));
-        },
-      };
-      /**
-       * What this turn's controls file under, and the slot its Submit binds.
-       *
-       * The controls themselves were captured when the conversation opened, so
-       * this is the whole of what is still this response's: its journal, and a
-       * submission that records a refusal which produced no record.
-       */
-      let contributedFailure: Error | undefined;
-      let submitted: ReplPrinting | undefined;
-      let submissionFailure: Error | undefined;
-      const images: PromptImage[] = [];
-      const responding: ServingResponse = {
-        failed(error) {
-          contributedFailure ??= error;
-        },
-        output: observation,
-        journal,
-        *inspectImage(path): Operation<Result<string>> {
-          if (input.workspace === undefined) {
-            return Err(new Error("This response has no session workspace for reading assets."));
-          }
-          if (images.length >= 2) {
-            return Err(new Error("Inspect at most two images in one response."));
-          }
-          try {
-            const { image, sha256 } = yield* readPromptImage(input.workspace, path);
-            images.push(image);
-            return Ok(`Image ${images.length}: ${path} (SHA-256 ${sha256})`);
-          } catch (error) {
-            return Err(error instanceof Error ? error : new Error(String(error)));
-          }
-        },
-        *importAsset(source, destination): Operation<Result<string>> {
-          if (input.workspace === undefined) {
-            return Err(new Error("This response has no session workspace for asset import."));
-          }
-          try {
-            return yield* ReplHost.operations.importAsset({
-              workspace: input.workspace,
-              source,
-              destination,
-            });
-          } catch (error) {
-            importFailure = error instanceof Error ? error : new Error(String(error));
-            throw error;
-          }
-        },
-        ...(input.test === undefined ? {} : { test: input.test }),
-        *submit(): Operation<Result<SubmitReceipt>> {
-          const taken = pairs;
-          let answer: Result<SubmitReceipt>;
-          try {
-            answer = yield* input.submit(at, journal, (output) => {
-              submitted = output;
-              observed(output);
-            });
-          } catch (error) {
-            // Generated evaluation may classify this as a response error; the joined submission still owns it.
-            submissionFailure = error instanceof Error ? error : new Error(String(error));
-            throw error;
-          } finally {
-            if (waitingSubmit?.at === at) {
-              waitingSubmit = undefined;
-            }
-          }
-          if (!answer.ok && pairs === taken) {
-            refused.push({
-              order: taken,
-              component: "REPL.Submit",
-              reason: answer.error.message,
-            });
-          }
-          return answer;
-        },
-      };
-
-      let request = sending.text;
+      let request = words;
       /**
        * Where this request's records begin, once its first record is written.
        *
@@ -2839,42 +3559,17 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
               .filter((part) => part !== undefined)
               .join("\n\n") || undefined,
           draft: input.draft(),
-          message: sending.text,
+          message: words,
         });
         const delivering =
           sending.finished?.response ?? (recovered === undefined ? undefined : held?.response);
         if (delivering !== undefined) {
           carried = delivering;
         }
-        const messageId =
-          sending.options.recovery?.decision.message ?? (yield* ReplHost.operations.identify());
-        yield* paired.writer.append({
-          id: messageId,
-          origin: sending.options.origin,
-          kind: "message",
-          conversation,
-          turn,
-          revision: sending.revision,
-          text: sending.text,
-          ...(sending.options.display === undefined ? {} : { display: sending.options.display }),
-          ...(sending.options.answerOnly === true ? { answerOnly: true } : {}),
-        });
         // The message begins this request's records, superseding any feedback
         // text written just before it: the turn that follows is the person's
         // request, and the recovered account travels with it.
-        began = (yield* paired.writer.readAll()).length - 1;
-        // Now the message is in the file, and only now. The box it was typed
-        // into is cleared because the history holds it — so this waits for the
-        // root to have applied that, before a prompt is sent and before a reply
-        // that came back immediately could report anything of its own.
-        yield* refresh();
-        sending.options.saved?.(conversation, messageId);
-        if (
-          sending.options.origin.kind === "ui" &&
-          (sending.options.recovery === undefined || sending.options.acknowledgeRecovery === true)
-        ) {
-          yield* input.acknowledge(sending.revision, sending.options.acknowledgeRecovery);
-        }
+        began = yield* saveMessage(talk, sending);
       }
 
       /**
@@ -2927,8 +3622,9 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       };
       watching = live;
       registering = at;
+      let handed = false;
       yield* ensure(() => {
-        if (watching === live) {
+        if (!handed && watching === live) {
           // Cancelled or unwound before anything saved the outcome. What was
           // shown stays, as an attempt that did not finish.
           interrupted();
@@ -2990,7 +3686,9 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         if (preparingInput === preparing) {
           preparingInput = undefined;
         }
-        relinquish(asked);
+        if (!handed) {
+          relinquish(asked);
+        }
       });
       const todo = yield* Todo.get();
       let confirmed = false;
@@ -3067,18 +3765,20 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           }
           unwatch();
           return Ok({
-            held: {
-              conversation,
-              turn: completedWithheld.turn,
-              response,
-              output: "",
-              hasOutput: false,
-              failure: undefined,
+            ended: {
+              held: {
+                conversation,
+                turn: completedWithheld.turn,
+                response,
+                output: "",
+                hasOutput: false,
+                failure: undefined,
+              },
+              answered: false,
+              withheld: true,
+              next: undefined,
+              refusals: 0,
             },
-            answered: false,
-            withheld: true,
-            next: undefined,
-            refusals: 0,
           });
         }
         const raised = readPromptDiagnostic(replied.error);
@@ -3111,19 +3811,21 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           return Err(new SidekickContinuationUnavailable(failure, { cause: replied.error }));
         }
         return Ok({
-          held: {
-            conversation,
-            // No prediction. A failure before anything was retained for this
-            // request claims no saved turn, because none is its to claim.
-            turn: attempted?.turn ?? null,
-            response,
-            output: attempted?.text ?? "",
-            hasOutput: false,
-            failure,
+          ended: {
+            held: {
+              conversation,
+              // No prediction. A failure before anything was retained for this
+              // request claims no saved turn, because none is its to claim.
+              turn: attempted?.turn ?? null,
+              response,
+              output: attempted?.text ?? "",
+              hasOutput: false,
+              failure,
+            },
+            answered: false,
+            next: undefined,
+            refusals: 0,
           },
-          answered: false,
-          next: undefined,
-          refusals: 0,
         });
       }
       // Which turn this actually was, from Core's own record of it among this
@@ -3172,8 +3874,44 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         });
       }
 
+      handed = true;
+      return Ok({
+        replied: {
+          at,
+          turn: actual,
+          source: replied.value,
+          live,
+          ...(asked === undefined ? {} : { asked }),
+        },
+      });
+    }
+
+    /**
+     * Run one complete response once, and say what the next turn owes.
+     *
+     * The *ceiling* is not established here. A root is admitted from the
+     * selection its execution captured, so the controls were installed and
+     * sealed when this conversation opened; what one response still
+     * establishes is which response they answer for, which travels through
+     * `serving`.
+     */
+    function* evaluate(
+      { paired, conversation, handle }: Held,
+      { at, turn: actual, source, live, asked }: Replied,
+      /** How many programs in a row had failed the check before this one. */
+      refusedBefore: number,
+      replyPolicy?: SidekickReplyPolicy,
+      answerOnly?: true,
+    ): Operation<Responded> {
+      const { response } = at;
+      yield* ensure(() => {
+        if (live !== undefined && watching === live) {
+          interrupted();
+        }
+        relinquish(asked);
+      });
       if (replyPolicy !== undefined) {
-        const decision = yield* replyPolicy.decide(replied.value);
+        const decision = yield* replyPolicy.decide(source);
         const failure = decision.kind === "reject" ? decision.error : undefined;
         const output = decision.kind === "accept" ? decision.output : "";
         const hasOutput = decision.kind === "accept";
@@ -3192,7 +3930,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         yield* refresh();
         relinquish(asked);
         unwatch();
-        return Ok({
+        return {
           held: {
             conversation,
             turn: actual,
@@ -3205,8 +3943,147 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           next: undefined,
           ...(decision.kind === "correct" ? { correction: decision.text } : {}),
           refusals: 0,
-        });
+        };
       }
+
+      const written = controlJournal(paired.writer, at);
+      /**
+       * Refusals that produced no record, and where they happened.
+       *
+       * A Submit refused before it reserved anything writes nothing, and that
+       * is right: a reservation that was never taken has no outcome to record,
+       * and a chat history noting every refused ask would assert attempts the
+       * entry history has no trace of. The reply still has to be told, so the
+       * refusal is carried here instead — with the order the next pair takes,
+       * which is where it happened.
+       */
+      const refused: { order: number; component: string; reason: string }[] = [];
+      let pairs = 0;
+      let importFailure: Error | undefined;
+      const imports = new Set<number>();
+      /** The controls of this response that raised rather than answered. */
+      const raised = new Set<number>();
+      let submitOrder: number | undefined;
+      let consult: GeneratedXmdEvaluation["consult"] | undefined;
+      const journal: ControlJournal = {
+        *began(occurrence, reserved): Operation<number> {
+          pairs += 1;
+          let order: number;
+          try {
+            order = yield* written.began(occurrence, reserved);
+            if (reserved !== undefined) {
+              submitOrder = order;
+              if (consult !== undefined) {
+                waitingSubmit = { at, entry: reserved.entry, consult };
+              }
+              yield* refresh();
+            }
+          } catch (error) {
+            if (occurrence.component === "REPL.ImportAsset") {
+              importFailure = error instanceof Error ? error : new Error(String(error));
+            }
+            throw error;
+          }
+          if (occurrence.component === "REPL.ImportAsset") {
+            imports.add(order);
+          }
+          return order;
+        },
+        *settled(order, outcome, observed): Operation<void> {
+          try {
+            yield* written.settled(order, outcome, observed);
+            if (order === submitOrder) {
+              yield* refresh();
+            }
+          } catch (error) {
+            if (imports.has(order)) {
+              importFailure = error instanceof Error ? error : new Error(String(error));
+            }
+            throw error;
+          }
+        },
+        *failed(order, error): Operation<void> {
+          // Held for this response alone: the record is the same failure either
+          // way, and only this response's feedback asks which step it stopped at.
+          raised.add(order);
+          yield* journal.settled(order, Err(error));
+        },
+      };
+      /**
+       * What this turn's controls file under, and the slot its Submit binds.
+       *
+       * The controls themselves were captured when the conversation opened, so
+       * this is the whole of what is still this response's: its journal, and a
+       * submission that records a refusal which produced no record.
+       */
+      let contributedFailure: Error | undefined;
+      let submitted: ReplPrinting | undefined;
+      let submissionFailure: Error | undefined;
+      const images: PromptImage[] = [];
+      const responding: ServingResponse = {
+        failed(error) {
+          contributedFailure ??= error;
+        },
+        output: () => observation,
+        journal,
+        *inspectImage(path): Operation<Result<string>> {
+          if (input.workspace === undefined) {
+            return Err(new Error("This response has no session workspace for reading assets."));
+          }
+          if (images.length >= 2) {
+            return Err(new Error("Inspect at most two images in one response."));
+          }
+          try {
+            const { image, sha256 } = yield* readPromptImage(input.workspace, path);
+            images.push(image);
+            return Ok(`Image ${images.length}: ${path} (SHA-256 ${sha256})`);
+          } catch (error) {
+            return Err(error instanceof Error ? error : new Error(String(error)));
+          }
+        },
+        *importAsset(source, destination): Operation<Result<string>> {
+          if (input.workspace === undefined) {
+            return Err(new Error("This response has no session workspace for asset import."));
+          }
+          try {
+            return yield* ReplHost.operations.importAsset({
+              workspace: input.workspace,
+              source,
+              destination,
+            });
+          } catch (error) {
+            importFailure = error instanceof Error ? error : new Error(String(error));
+            throw error;
+          }
+        },
+        ...(input.test === undefined ? {} : { test: input.test }),
+        *submit(): Operation<Result<SubmitReceipt>> {
+          const taken = pairs;
+          let answer: Result<SubmitReceipt>;
+          try {
+            answer = yield* input.submit(at, journal, (output) => {
+              submitted = output;
+              observation = output;
+            });
+          } catch (error) {
+            // Generated evaluation may classify this as a response error; the joined submission still owns it.
+            submissionFailure = error instanceof Error ? error : new Error(String(error));
+            throw error;
+          } finally {
+            if (waitingSubmit?.at === at) {
+              waitingSubmit = undefined;
+            }
+          }
+          if (!answer.ok && pairs === taken) {
+            refused.push({
+              order: taken,
+              component: "REPL.Submit",
+              reason: answer.error.message,
+            });
+          }
+          return answer;
+        },
+      };
 
       // Questions asked while this root runs belong to this response, so they
       // are filed under its journal. Established around the call rather than
@@ -3229,7 +4106,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           yield* responseLifecycle.open(response, "response");
           const opened = yield* handle.useGeneratedXmdEvaluation({
             id: response,
-            source: replied.value,
+            source: source,
             allow: answerOnly === true ? ["read"] : [...ceiling.allow],
           });
           if (!opened.ok) {
@@ -3249,7 +4126,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         throw submissionFailure;
       }
       const evaluated: Result<GeneratedXmdRootResult> =
-        ran.ok && !ran.value.hasOutput && proseAlone(replied.value)
+        ran.ok && !ran.value.hasOutput && proseAlone(source)
           ? Err(new GeneratedXmdRootError(MISSING_OUTPUT))
           : ran;
       // A failed evaluation still rendered whatever it had, and the controls it
@@ -3323,7 +4200,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
                   ? { kind: "refused", reason: program.reason }
                   : { kind: "failed", reason: program.reason, line: executedThrough(retained, at) },
             );
-      return Ok({
+      return {
         held: {
           conversation,
           turn: actual,
@@ -3337,7 +4214,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         next,
         ...(images.length === 0 ? {} : { images }),
         refusals,
-      });
+      };
     }
 
     yield* provide({
@@ -3347,9 +4224,16 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           ? configurationFailure.message
           : undefined;
       },
-      get followSkipped(): ReadonlySet<string> {
-        return followSkipped;
+      get loopStopped(): LoopProblem | undefined {
+        return loopStopped;
       },
+      get loopFailed(): LoopProblem | undefined {
+        return loopFailed;
+      },
+      get unsent(): boolean {
+        return working !== undefined && unsent !== undefined;
+      },
+      retryLoop,
       get reading(): Result<SidekickReading> {
         return reading;
       },
@@ -3361,6 +4245,9 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       },
       get busyStarted(): number | undefined {
         return busy ? busyStarted : undefined;
+      },
+      get answered(): boolean {
+        return busy && answeredWork;
       },
       get previewing(): SidekickPreview | undefined {
         return previewing();
@@ -3394,6 +4281,12 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
     });
   });
 }
+
+const UNRESOLVED =
+  "this conversation holds feedback whose acceptance cannot be established: a turn " +
+  "carrying it may have been taken and its outcome was never recorded. Sending " +
+  "another would either repeat work the agent already has or continue as though it " +
+  "never happened, and this history cannot tell which.";
 
 /** Why a reply of prose alone is refused, for the person and the agent. */
 const MISSING_OUTPUT =

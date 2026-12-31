@@ -138,7 +138,7 @@ function reopenView(input: {
   }
   return withWorkspace(
     resolved.value,
-    input.workspace ?? workspaceOf(input.model, input.live.sidekick, undefined, true),
+    input.workspace ?? workspaceOf(input.model, input.live.sidekick, undefined, "default"),
   );
 }
 
@@ -226,7 +226,7 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
     const busyControls = expectWholeTrayControls(busyPresenter, busy, {
       "sidekick:configure": "claude-opus-4-6",
       "sidekick:stop": "Stop Sidekick",
-      follow: "∞",
+      loop: "↻ Loop",
       "sidekick:send": "Enqueue",
       "sidekick:latest": "Jump to latest",
     });
@@ -271,7 +271,7 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
       }
       const controls = expectWholeTrayControls(idlePresenter, observed, {
         "sidekick:configure": "claude-opus-4-6 medium",
-        follow: "∞",
+        loop: "↻ Loop",
         "sidekick:send": "Send",
         "sidekick:latest": "Jump to latest",
       });
@@ -285,7 +285,7 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
     const model = yield* journalModel(["# Saved entry\n\nRetained output.\n"]);
 
     // 40-char button text plus 1 cell of right padding leaves the 63-cell
-    // tray row room for Follow and Send (41 + 3 + 6 = 50).
+    // tray row room for Loop and Send (41 + 1 + 8 + 1 + 6 = 57).
     const paddedLive: ReplLive = {
       ...IDLE,
       sidekick: sidekickReading({
@@ -300,11 +300,11 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
     );
     const paddedControls = expectWholeTrayControls(presenter, padded, {
       "sidekick:configure": "claude-opus-4-6-20260514 high-reasoning",
-      follow: "∞",
+      loop: "↻ Loop",
       "sidekick:send": "Send",
     });
     expect(paddedControls.get("sidekick:configure")?.width).toBe(41);
-    expect(paddedControls.get("follow")?.width).toBe(3);
+    expect(paddedControls.get("loop")?.width).toBe(8);
     expect(paddedControls.get("sidekick:send")?.width).toBe(6);
     expect(paddedControls.get("sidekick:configure")?.y).toBe(
       paddedControls.get("sidekick:send")?.y,
@@ -326,16 +326,16 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
     );
     expectWholeTrayControls(presenter, elided, {
       "sidekick:configure": "…",
-      follow: "∞",
+      loop: "↻",
       "sidekick:send": "Send",
     });
 
-    // Resume queue joins the busy actions, and Jump to latest is in the divider
+    // Start Sidekick joins the idle actions, and Jump to latest is in the divider
     // above them.
     const splitLive: ReplLive = {
       ...IDLE,
       sidekick: sidekickReading({
-        busy: true,
+        busy: false,
         chat: longChat("owned", 40),
         requested: { model: "claude-opus-4-6-20260514" },
       }),
@@ -356,14 +356,13 @@ describe("Issue #1711: whole-cell Sidekick tray layout and cold Output+Sidekick 
       }),
     );
     const splitControls = expectWholeTrayControls(presenter, split, {
-      "sidekick:configure": "…",
-      "sidekick:stop": "Stop Sidekick",
-      "sidekick:send": "Enqueue",
-      "sidekick:resume": "Resume queue",
+      "sidekick:configure": "claude-opus-4-6-20260514",
+      "sidekick:send": "Send",
+      "sidekick:start": "Start Sidekick",
       "sidekick:latest": "Jump to latest",
     });
     expect(splitControls.get("sidekick:latest")?.y).toBeLessThan(
-      splitControls.get("sidekick:resume")?.y ?? -1,
+      splitControls.get("sidekick:start")?.y ?? -1,
     );
     const splitViewport = viewportBounds(split, SIDEKICK_WINDOW);
     if (splitViewport === undefined) {
