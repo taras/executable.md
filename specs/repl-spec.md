@@ -7168,6 +7168,10 @@ When secret detection refuses a message, the message is neither saved nor sent,
 and the document never receives it. A document that is waiting keeps waiting,
 with everything it holds. A message sent from the message box stays there, and
 the error says why.
+When [Start Sidekick](#stop-and-start-sidekick) takes a waiting message past
+feedback whose receipt is unknown, the refusal comes before the recovery decision
+is saved: the message stays at the head of the queue and the hold gives the
+reason.
 
 The document has the components, project directory, access and mounts a Round of
 this session has. `<Sidekick.NextMessage>` and `<Sidekick.Evaluate>` exist only
@@ -7217,6 +7221,9 @@ these off.
 document with it. An admitted Round keeps running. An error the document does not
 catch, including a failed Prompt, also ends it, and the message that was being
 answered reports the error.
+
+After a person's Stop, the next message is the one
+[Start Sidekick](#stop-and-start-sidekick) takes from the queue.
 
 The session's chat history records each run of the document: its exact source,
 its journal and each point where it waited for a message. The next message, in

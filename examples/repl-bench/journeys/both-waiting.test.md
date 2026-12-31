@@ -8,6 +8,7 @@
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
       <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /><Form.Item label="wait" value="wait" /></Form.Select1>Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+      <Terminal.WaitForText text="Decision: " />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
@@ -158,6 +159,7 @@
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
       <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /><Form.Item label="wait" value="wait" /></Form.Select1>Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+      <Terminal.WaitForText text="Decision: " />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
@@ -239,6 +241,7 @@
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
       <Terminal.Type text={'<Elicit as="answer"><Form.Select1 name="decision" label="decision" required><Form.Item label="go" value="go" /><Form.Item label="wait" value="wait" /></Form.Select1>Load the van?</Elicit>\n\nDecision: {answer.decision}'} />
+      <Terminal.WaitForText text="Decision: " />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />

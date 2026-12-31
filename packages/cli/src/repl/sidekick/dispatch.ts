@@ -13,7 +13,7 @@ import type { Operation, Result, Subscription, Task, WithResolvers } from "effec
 import { API } from "@executablemd/runtime";
 import type { Instruction } from "./gate.ts";
 import type { MessageOrigin } from "./history.ts";
-import { loopProblemText } from "./loop.ts";
+import { loopProblemText, screenMessage } from "./loop.ts";
 import {
   SidekickLoopStopped,
   SidekickOwnerError,
@@ -928,6 +928,14 @@ export function* useSidekickDispatch(options: {
     }
     function bindContinuation(bound: () => boolean): Operation<Result<Prepared["recovery"]>> {
       return scoped(function* (): Operation<Result<Prepared["recovery"]>> {
+        // The decision saves this text before the conversation's document can
+        // refuse it. The editor's requests do not go through that document.
+        if (!direct) {
+          const screened = yield* screenMessage(text);
+          if (!screened.ok) {
+            return screened;
+          }
+        }
         const review = yield* owner.reviewRecovery();
         if (!review.ok) {
           return review;
