@@ -5,6 +5,7 @@ import { ensure, Ok, scoped, sleep, spawn, suspend, withResolvers } from "effect
 import type { Operation, Result } from "effection";
 import { parseDurableEvent } from "@executablemd/durable-streams";
 import { AGENT_PROMPT } from "@executablemd/agent/host";
+import { API } from "@executablemd/runtime";
 import { coldReservations, retainResolution } from "../src/repl/sidekick/admission.ts";
 import type { SidekickRecord } from "../src/repl/sidekick/history.ts";
 import { projectSidekick } from "../src/repl/sidekick/model.ts";
@@ -94,6 +95,14 @@ function fills(source: string): string {
 
 describe("shared Sidekick dispatch", () => {
   beforeEach(journalBeforeEach(OWNER));
+  // Message focus is read from the box's ink, which a run under NO_COLOR would leave out.
+  beforeEach(function* () {
+    yield* API.Env.around({
+      *env([name], next) {
+        return name === "NO_COLOR" ? "" : yield* next(name);
+      },
+    });
+  });
   for (const busy of [false, true]) {
     it(`keeps one pasted Message at its caret while ${busy ? "busy" : "idle"}`, function* () {
       const page = yield* useReplPage();
