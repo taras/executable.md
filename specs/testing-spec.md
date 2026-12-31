@@ -1261,15 +1261,20 @@ out, or unexpectedly skips makes that dependency non-success.
 
 By default GitHub hosts all 50 runtime shards. With repository variable
 `XMD_LOCAL_CI=true`, owner-triggered main pushes and owner-authored,
-owner-triggered same-repository PRs may delegate Bun 2, Deno 2 and Node 2
-and 3 to the private CI workflow on the first attempt. Reruns use hosted
-matrices and a rerun of the verifier checks that the four possibly delegated
-jobs are present on GitHub. One shared matrix expression controls all
-exclusions and the parallel `runtime-results` job required by `green`.
-The broker can discover that job while queued. Hosted tests proceed independently.
+owner-triggered same-repository PRs may delegate one to four distinct Linux
+runtime shards on the first attempt. Repository variable `XMD_LOCAL_SHARDS`
+lists comma-separated names without spaces, for example `bun-1,deno-22,node-13`.
+Valid indices are 1–14 for Bun and Node and 1–22 for Deno, without leading
+zeros. A missing, duplicate, oversized or malformed selection keeps all 50
+hosted. A hosted planner computes the three complements and the sorted
+selection together. The broker independently validates the selection and
+hosted job partition against the reviewed workflow before dispatch.
+Reruns override even a carried-forward plan with the full hosted matrices.
+A rerun of the verifier checks for all 50 hosted jobs. Both the planner and
+the parallel `runtime-results` job are required by `green`.
 The verifier fails after ten unanswered polls (about three minutes) unless
 the broker reports a pending or final status. A pending status never proves
-success. The owner must report success for all four jobs on the exact tested commit,
+success. The owner must report success for every selected job on the exact tested commit,
 run and attempt. Failure, cancellation or missing evidence fails verification.
 Private failures retain their journals in the private run. Forks use the full
 hosted matrices. Disable the variable and start a fresh event to recover a

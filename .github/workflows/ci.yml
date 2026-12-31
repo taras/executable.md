@@ -87,20 +87,54 @@ jobs:
       - name: Lint + Format + dead code
         run: pnpm lint
 
-  # The broker can see this job name while the job is still queued. The same
-  # flag controls all three exclusions and the required result, even on forks.
+  # Resolve a single partition before expanding any matrix. No checkout,
+  # secrets or write permissions. Only validated shard names reach outputs.
+  runtime-plan:
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - id: plan
+        env:
+          ENABLED: >-
+            ${{ vars.XMD_LOCAL_CI == 'true' &&
+                github.repository_id == '1175970750' && github.actor_id == '74687' &&
+                github.run_attempt == '1' &&
+                (github.event_name == 'push' ||
+                  (github.event.pull_request.head.repo.id == 1175970750 &&
+                   github.event.pull_request.user.id == 74687)) }}
+          SELECTION: ${{ vars.XMD_LOCAL_SHARDS }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          totals = {"bun": 14, "node": 14, "deno": 22}
+          shards = {key: range(1, n + 1) for key, n in totals.items()}
+          allowed = {f"{key}-{i}" for key, indices in shards.items() for i in indices}
+          chosen = os.environ["SELECTION"].split(",")
+          if (os.environ["ENABLED"] != "true" or not 1 <= len(chosen) <= 4
+                  or len(set(chosen)) != len(chosen) or not set(chosen) <= allowed):
+              chosen = []
+          # Keep the gate and all three matrices in one output. A missing
+          # output must never silently detach an exclusion from its verifier.
+          plan = {"local_jobs": ",".join(sorted(chosen))}
+          for key, indices in shards.items():
+              plan[key] = [i for i in indices if f"{key}-{i}" not in chosen]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("plan=" + json.dumps(plan), file=out)
+          PY
+
+  # A failed-jobs rerun may reuse the original planner outputs. Override
+  # them in every consumer and change the matrix identity on a mixed retry.
   runtime-results:
+    needs: runtime-plan
     strategy:
       matrix:
         private_ci: &private_ci >-
-          ${{ fromJSON(vars.XMD_LOCAL_CI == 'true' &&
-              github.repository_id == '1175970750' && github.actor_id == '74687' &&
-              github.run_attempt == '1' &&
-              (github.event_name == 'push' ||
-                (github.event.pull_request.head.repo.id == 1175970750 &&
-                 github.event.pull_request.user.id == 74687)) &&
+          ${{ fromJSON(github.run_attempt == '1' && fromJSON(needs.runtime-plan.outputs.plan).local_jobs != '' &&
               '[true]' || '[false]') }}
-    name: ${{ matrix.private_ci && format('Verify private runtime shards for {0}', github.sha) || 'Hosted runtime shards' }}
+    name: >-
+      ${{ matrix.private_ci && format('Verify private runtime shards for {0} {1}', github.sha, fromJSON(needs.runtime-plan.outputs.plan).local_jobs) || 'Hosted runtime shards' }}
     permissions:
       statuses: read
       actions: read
@@ -110,7 +144,7 @@ jobs:
         if: ${{ !matrix.private_ci }}
         run: echo "Using the full hosted matrices"
       # A failed-jobs rerun may carry forward work from an earlier attempt.
-      # Check the four possible gaps before accepting hosted mode. The three
+      # Check the complete set before accepting hosted mode. The three
       # matrix results still have to succeed independently for green.
       - name: Require hosted replacements on reruns
         if: github.run_attempt != '1'
@@ -122,7 +156,8 @@ jobs:
           for attempt in {1..9}; do
             if gh api --paginate "$jobs" | jq -es '
               [.[].jobs[] | select(.status != "completed" or .conclusion == "success") | .name] as $jobs |
-              (["test-bun (2/14)", "test-deno (2/22)", "test-node (2/14)", "test-node (3/14)"] - $jobs) == []'; then
+              ([("bun","node","deno") as $r | (if $r == "deno" then 22 else 14 end) as $n |
+                range(1; $n+1) | "test-\($r) (\(.)/\($n))"] - $jobs) == []'; then
               exit 0
             fi
             sleep 15
@@ -167,14 +202,15 @@ jobs:
   # an artifact-and-dependency boundary between jobs that #279 spent its length
   # removing.
   test-deno:
+    needs: runtime-plan
     name: test-deno (${{ matrix.shard }}/22)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
+        shard: >-
+          ${{ github.run_attempt == '1' && fromJSON(needs.runtime-plan.outputs.plan).deno || fromJSON(
+              '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22]') }}
         private_ci: *private_ci
-        exclude:
-          - { private_ci: true, shard: 2 }
     runs-on: ubuntu-latest
     # Where every `xmd test` this job launches saves a failed execution's
     # journal, whichever directory it runs in (specs/testing-spec.md).
@@ -1037,15 +1073,15 @@ jobs:
         working-directory: site
 
   test-node:
+    needs: runtime-plan
     name: test-node (${{ matrix.shard }}/14)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        shard: >-
+          ${{ github.run_attempt == '1' && fromJSON(needs.runtime-plan.outputs.plan).node || fromJSON(
+              '[1,2,3,4,5,6,7,8,9,10,11,12,13,14]') }}
         private_ci: *private_ci
-        exclude:
-          - { private_ci: true, shard: 2 }
-          - { private_ci: true, shard: 3 }
     runs-on: ubuntu-latest
     # Where every `xmd test` this job launches saves a failed execution's
     # journal, whichever directory it runs in (specs/testing-spec.md).
@@ -1089,14 +1125,15 @@ jobs:
           retention-days: "7"
 
   test-bun:
+    needs: runtime-plan
     name: test-bun (${{ matrix.shard }}/14)
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        shard: >-
+          ${{ github.run_attempt == '1' && fromJSON(needs.runtime-plan.outputs.plan).bun || fromJSON(
+              '[1,2,3,4,5,6,7,8,9,10,11,12,13,14]') }}
         private_ci: *private_ci
-        exclude:
-          - { private_ci: true, shard: 2 }
     runs-on: ubuntu-latest
     # Where every `xmd test` this job launches saves a failed execution's
     # journal, whichever directory it runs in (specs/testing-spec.md).
@@ -1158,6 +1195,7 @@ jobs:
       [
         lint,
         main-green,
+        runtime-plan,
         runtime-results,
         test-deno,
         repl-bench,
