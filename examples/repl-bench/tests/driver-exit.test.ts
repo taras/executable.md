@@ -159,7 +159,7 @@ for (const viewport of reopenSizes) {
       const unselected = yield* session(project, launched, function* (dispatch, press) {
         yield* dispatch({ action: "focus-shortcut", digit: "1", tab: "Sidekick" });
         yield* dispatch({ action: "wait", text: "↻" });
-        yield* dispatch({ action: "screenshot", name: "default", format: "png" });
+        yield* dispatch({ action: "screenshot", name: "default", format: "svg" });
         yield* press("↻");
         yield* dispatch({ action: "wait", text: "Sidekick loop  Default" });
       });
@@ -186,10 +186,10 @@ for (const viewport of reopenSizes) {
         function* (dispatch, press) {
           yield* dispatch({ action: "focus-shortcut", digit: "1", tab: "Sidekick" });
           yield* dispatch({ action: "wait", text: "✎" });
-          yield* dispatch({ action: "screenshot", name: "reopened", format: "png" });
+          yield* dispatch({ action: "screenshot", name: "reopened", format: "svg" });
           yield* press("✎");
           yield* dispatch({ action: "wait", text: "Checked by the loop." });
-          yield* dispatch({ action: "screenshot", name: "reopened-loop", format: "png" });
+          yield* dispatch({ action: "screenshot", name: "reopened-loop", format: "svg" });
         },
       );
       assert.equal(again.split(" --sidekick-loop ")[1], printed.split(" --sidekick-loop ")[1]);
