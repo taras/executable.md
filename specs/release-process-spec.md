@@ -173,8 +173,23 @@ The bump touches nothing else.
   `deno task gen:publish-workflow` after adding/removing a
   workspace package or changing its `@executablemd` dependencies; CI fails if
   the committed file is stale. Its `version` job validates the tag against
-  every manifest and polls the `release.yml` run for the same commit, failing
-  if the binary build fails. It then fans out one `publish-one.yml` call per
+  every manifest and then waits on the `release.yml` run for the same commit:
+  180 polls, each followed by a 30-second sleep. The sleeps alone budget 90
+  minutes, and the two API calls per poll push the wall time a little past it.
+  A run that has completed successfully releases the packages on the poll that
+  sees it; one that has completed with any other conclusion fails the job there,
+  without waiting out the remaining polls; and a wait that exhausts the polls
+  fails too. Every exit but success withholds the packages, so npm never gains a
+  version whose binaries are missing or still being built.
+
+  The budget covers the pipeline it waits on. `release.yml` builds through the
+  rehearsal (§15), whose prepare, candidate and assemble timeouts total 55
+  minutes on their own, and each of those jobs — plus the preflight and publish
+  jobs around them — queues for a runner before its own timeout starts. A
+  smaller budget makes queueing alone enough to refuse a release that is still
+  building correctly.
+
+  It then fans out one `publish-one.yml` call per
   package, ordered with `needs:` so dependencies publish before dependents
   (leaves run in parallel), plus one `jsr` job for the whole workspace.
 
