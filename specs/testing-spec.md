@@ -1259,6 +1259,32 @@ repeated per shard. `green` requires all three job IDs; GitHub collapses a
 matrix into one result behind its ID, so a shard that fails, is cancelled, times
 out, or unexpectedly skips makes that dependency non-success.
 
+By default GitHub hosts all 50 runtime shards. With repository variable
+`XMD_LOCAL_CI=true`, owner-triggered main pushes and owner-authored,
+owner-triggered same-repository PRs may delegate one to twelve distinct Linux
+runtime shards on the first attempt. Repository variable `XMD_LOCAL_SHARDS`
+accepts `all` for the complete 50-shard partition or lists comma-separated names without spaces, for example `bun-1,deno-22,node-13`.
+Valid indices are 1–14 for Bun and Node and 1–22 for Deno, without leading
+zeros. A missing, duplicate, oversized or malformed selection keeps all 50
+hosted. A hosted planner computes the three exclusion lists and the sorted
+selection together. The broker independently validates the selection and
+hosted job partition against the reviewed workflow before dispatch.
+Reruns override even a carried-forward plan with the full hosted matrices.
+A rerun of the verifier checks for all 50 hosted jobs. Both the planner and
+the parallel `runtime-results` job are required by `green`. In `all` mode
+on attempt one, all three hosted matrices must be skipped together. The
+aggregate accepts those skips only with the full plan and the successful
+verifier output for this run and attempt. The broker must attest all 50
+results on distinct ephemeral runners. At most four run concurrently.
+A pending verification can wait up to five hours for successive waves.
+The verifier fails after ten unanswered polls (about three minutes) unless
+the broker reports a pending or final status. A pending status never proves
+success. The owner must report success for every selected job on the exact tested commit,
+run and attempt. Failure, cancellation or missing evidence fails verification.
+Private failures retain their journals in the private run. Forks use the full
+hosted matrices. Disable the variable and start a fresh event to recover a
+stalled run.
+
 The first Bun shard also runs the source CLI worker-relaunch smoke on pull
 requests and pushes to `main`. If the smoke fails, the shard fails and
 `green` rejects its matrix result.
