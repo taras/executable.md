@@ -5,10 +5,11 @@
  *   deno task deps:target <target>
  *
  * `deno task deps` prepares the host, which is what a developer needs and all
- * they should pay for. A release compiles five other platforms' worth of npm
- * packages, and `--cached-only` means each matrix job has to have its own
- * target's graph in the cache before it compiles — so this exists for those
- * jobs, and for `verify:clean`'s representative target.
+ * they should pay for. A cross-target compile reaches another platform's worth
+ * of npm packages, and `--cached-only` means it has to have that
+ * target's graph in the cache before it compiles — so this exists for
+ * `verify:clean`'s representative target and any other caller compiling for a
+ * platform it is not running on.
  *
  * It adds to the Deno cache and nothing else: `--node-modules-dir=none` keeps
  * the host `node_modules` layout untouched, which `verify:clean` proves by
