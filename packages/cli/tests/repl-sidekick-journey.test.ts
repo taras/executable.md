@@ -4748,12 +4748,13 @@ describe("Follow: submitted rounds in the running command", () => {
     yield* ensure(() => release.resolve());
     let first = true;
     const page = yield* useReplPage({
-      *entryInstallation() {
+      *entryInstallation(owner) {
         return {
           *install() {
             yield* Execution.around({
               *document([request], next) {
-                if (first) {
+                // Sidekick's loop has this installation too, and no Round of its own.
+                if (first && !owner.startsWith("sidekick:")) {
                   first = false;
                   yield* ensure(function* () {
                     cleaning.resolve();

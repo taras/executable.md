@@ -1526,6 +1526,29 @@ before allowing their replies to stream.
   </TempDir>
 </Test>
 
+## Two searches in one response
+
+<Test name="Sidekick answers from two searches it asked for together, then takes the next message" timeout="90s">
+  <Cwd as="checkout" />
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <File path="parcels.txt">Parcel A17 is in bay 4.</File>
+      <XMD.Repl columns={160} rows={36} sidekick-agent={checkout + "/examples/repl-bench/fixtures/repl-two-searches.md"}>
+        <XMD.Repl.SidekickPrompt text="Where are parcels A17 and B99?" as="found" />
+        <AssertEquals actual={found.ending.outcome} expected="completed" />
+        <Terminal.WaitForText text="[S] Parcel A17 is in bay 4. No file mentions B99." count={1} />
+        <Terminal.Screenshot name="two-searches-answered" />
+
+        <XMD.Repl.SidekickPrompt text="Thank you." as="thanked" />
+        <AssertEquals actual={thanked.ending.outcome} expected="completed" />
+        <Terminal.WaitForText text="[S] You are welcome." count={1} />
+        <XMD.Repl.SidekickStatus as="status" />
+        <AssertEquals actual={status.entries.length} expected={0} />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
 ## Configure from the composer
 
 <Test name="Configure anchors to the composer and returns focus after Close and Escape" timeout="90s">
@@ -3117,7 +3140,9 @@ decision prompt while its exchange waits in Submit.
   requests = []
   exchanges = []
   for line in logs[0].read_text().splitlines():
-      event = json.loads(json.loads(line).get("event", "{}"))
+      row = json.loads(line)
+      # The document that runs the conversation journals its own Prompts.
+      event = json.loads(row["event"]) if row["kind"] == "event" else {}
       call = event.get("description", {})
       if call.get("type") == "agent_prompt":
           requests.append(call["input"])

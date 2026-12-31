@@ -214,8 +214,9 @@ describe("987 — mounted original recovery", () => {
       page.repl.fake.script({ reply: "", failure: "Internal error" });
       yield* sendMessage(page, "Inspect output.");
       yield* inlineFailure(page);
-      yield* page.until("the failed feedback recovery action", (one) =>
-        one.shows("Feedback receipt unknown"),
+      yield* page.until(
+        "the failed feedback recovery action",
+        (one) => one.shows("Feedback receipt unknown") && sidekickIdle(one),
       );
       const before = yield* settledReading(page.repl);
       const feedback = before.chat.find((one) => one.kind === "feedback");
@@ -1968,8 +1969,10 @@ describe("Transcript ownership and immutable older chat readings", () => {
     );
     expect((yield* settledReading(page.repl)).model.turns).toEqual([]);
     page.repl.fake.releaseTurn();
-    yield* page.until("the entry turn being recorded in Transcript", (one) =>
-      transcriptHas(one, "ENTRY-DONE"),
+    // The reply is shown before the turn is recorded, while its status takes the label's room.
+    yield* page.until(
+      "the entry turn being recorded in Transcript",
+      (one) => transcriptHas(one, "ENTRY-DONE") && settledTranscriptHas(one, "[A] ask-entry"),
     );
     expect(transcriptHas(page.screen(), "ask side")).toBe(false);
     const lines = transcriptLines(page.screen());
@@ -4880,7 +4883,11 @@ describe("1141: a failed Sidekick turn reads the agent's structured reason", () 
       failureFacts: facts({ message: reason, details: "" }),
     });
     yield* sendMessage(page, "Summarize the entry.");
-    const first = yield* page.until("the structured reason", (one) => notice(one)?.[0] === reason);
+    // A message sent before the failed exchange settles is held in the queue.
+    const first = yield* page.until(
+      "the structured reason",
+      (one) => notice(one)?.[0] === reason && sidekickIdle(one),
+    );
     // Its own Retry under the reason, after a blank row, and no box to dismiss.
     expect(notice(first)?.slice(1)).toEqual(["", "Retry"]);
     expect(first.shows("Internal error")).toBe(false);
@@ -4895,7 +4902,10 @@ describe("1141: a failed Sidekick turn reads the agent's structured reason", () 
     yield* sendMessage(page, "Inspect the bindings.");
     const feedback = yield* page.until(
       "the automatic feedback's reason",
-      (one) => one.shows("↳ × Sidekick reply failed") && notice(one)?.[0] === feedbackReason,
+      (one) =>
+        one.shows("↳ × Sidekick reply failed") &&
+        notice(one)?.[0] === feedbackReason &&
+        sidekickIdle(one),
     );
     expect(feedback.shows("Internal error")).toBe(false);
     // The same sentence streamed as reply text is not a failure fact: without a
