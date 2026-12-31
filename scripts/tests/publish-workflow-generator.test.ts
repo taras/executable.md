@@ -113,4 +113,20 @@ describe("publish-packages.yml generation", () => {
     expect(workflow).toContain("needs: [version, alpha]");
     expect(workflow).toContain("packages/beta/deno.json");
   });
+
+  /**
+   * The generator is where a package gets the release run its tarball comes
+   * from. Checking it here rather than only on the committed file is what makes
+   * it true of a package added later: adding one regenerates this file, and a
+   * job the generator wrote without the run id would be a package that cannot
+   * reach its own tarball.
+   */
+  it("gives each member's call the release run the version job reports", function* () {
+    const workflow = yield* generate([ALPHA, beta({})]);
+    const occurrences = (needle: string) => workflow.split(needle).length - 1;
+
+    expect(occurrences("uses: ./.github/workflows/publish-one.yml")).toBe(2);
+    expect(occurrences("release-run-id: ${{ needs.version.outputs.release-run-id }}")).toBe(2);
+    expect(workflow).toContain("release-run-id: ${{ steps.release.outputs.run-id }}");
+  });
 });

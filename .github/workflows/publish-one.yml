@@ -1,8 +1,11 @@
 name: Publish one package
 
-# Reusable: build one @executablemd workspace member with dnt and publish it to
-# npm (OIDC). JSR publishes the workspace as a unit from publish-packages.yml's
-# `jsr` job, not here. See specs/release-process-spec.md.
+# Reusable: publish one @executablemd workspace member to npm (OIDC) from the
+# tarball the tagged release already built and verified with Bun. Nothing here
+# builds a package — the bytes published are the bytes the release run's
+# `bun-npm-rehearsal` artifact carries. JSR publishes the workspace as a unit
+# from publish-packages.yml's `jsr` job, not here.
+# See specs/release-process-spec.md.
 
 on:
   workflow_call:
@@ -15,9 +18,14 @@ on:
         description: "Version to publish"
         required: true
         type: string
+      release-run-id:
+        description: "The successful release.yml run whose bun-npm-rehearsal artifact holds the tarballs"
+        required: true
+        type: string
 
 permissions:
   contents: read
+  actions: read # read bun-npm-rehearsal from another run (spec §3)
   id-token: write # npm OIDC trusted publishing
 
 jobs:
@@ -26,45 +34,110 @@ jobs:
     # Gates every publish behind environment protection rules; the npm trusted
     # publisher is bound to this name (spec §4).
     environment: npm-publish
-    env:
-      # @effectionx/* peer-depend on effection `^3 || ^4`, which npm won't match
-      # against the pinned 4.x prerelease during dnt's install step.
-      NPM_CONFIG_LEGACY_PEER_DEPS: "true"
     steps:
-      # Reusable workflows run at the caller's commit, so the default checkout
-      # ref (github.sha) is the tag's commit on a tag push and the dispatched
-      # branch's HEAD on a manual run — no explicit ref needed.
+      # For this member's manifests alone — the name it publishes under and the
+      # version both manifests declare. Reusable workflows run at the caller's
+      # commit, so the default checkout ref is the tag's commit on a tag push:
+      # the identity checked below is the one this tag ships.
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-
-      - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
-          deno-version: v2.9.6
+          persist-credentials: false
 
       # Node 24 ships npm >= 11.5, required for OIDC trusted publishing to npm.
+      # It is the only reason a JavaScript runtime is installed in this job.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
-      - name: Install dependencies
-        run: |
-          bash scripts/ci-prefetch.sh
-          deno task deps
+      # By name and by run: the tarballs come from the release run the package
+      # gate observed succeeding (spec §3), not from this run and not from
+      # whatever the latest release run happens to be. A cross-run read needs
+      # the token explicitly; `actions: read` above is the scope it spends. An
+      # absent artifact fails here, before npm is reached.
+      - name: Download the release run's verified npm tarballs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bun-npm-rehearsal
+          run-id: ${{ inputs.release-run-id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/npm-tarballs
 
-      # One attempt. The builder constructs this package's internal closure from
-      # this checkout, so nothing here waits on npm indexing a sibling the
-      # previous job published — the wait the retry loop used to bound, and
-      # never reliably did (#843).
-      - name: Build with dnt
-        run: deno run -A scripts/build-npm.ts "${{ inputs.package }}" "${{ inputs.version }}"
+      # The artifact carries every publishable member's tarball, so this job
+      # selects its own by the name the packer writes — `@scope/name` flattened
+      # with the version — and then checks that what it selected says it is that
+      # package at that version. The file name is a claim; the manifest inside
+      # is the identity npm will register, and a release that publishes the
+      # wrong one cannot be taken back.
+      #
+      # Membership is read here the way everything else reads it (spec §2):
+      # identity from deno.json's name, exclusion from package.json's private.
+      # The generator admits no private member, and this boundary refuses one
+      # too rather than reporting its absent tarball as a missing artifact.
+      - name: Select and check this package's tarball
+        id: tarball
+        env:
+          PACKAGE: ${{ inputs.package }}
+          VERSION: ${{ inputs.version }}
+          TARBALLS: ${{ runner.temp }}/npm-tarballs
+        run: |
+          set -euo pipefail
+          NAME="$(jq -r '.name // ""' "$PACKAGE/deno.json")"
+          case "$NAME" in
+            @executablemd/*) ;;
+            *)
+              echo "::error::$PACKAGE/deno.json does not name an @executablemd package"
+              exit 1
+              ;;
+          esac
+          if [ "$(jq -r '.private // false' "$PACKAGE/package.json")" = true ]; then
+            echo "::error::$PACKAGE declares private and publishes nothing"
+            exit 1
+          fi
+          for declared_in in "$PACKAGE/deno.json" "$PACKAGE/package.json"; do
+            declared="$(jq -er '.version | strings' "$declared_in")"
+            if [ "$declared" != "$VERSION" ]; then
+              echo "::error::$declared_in declares $declared, not $VERSION"
+              exit 1
+            fi
+          done
+          packed="${NAME#@}"
+          TARBALL="$TARBALLS/${packed//\//-}-$VERSION.tgz"
+          if [ ! -f "$TARBALL" ]; then
+            echo "::error::$NAME@$VERSION is not in the release run's tarballs as $(basename "$TARBALL")"
+            exit 1
+          fi
+          MANIFEST="$(tar -xzOf "$TARBALL" package/package.json)"
+          PACKED_NAME="$(printf '%s' "$MANIFEST" | jq -er .name)"
+          PACKED_VERSION="$(printf '%s' "$MANIFEST" | jq -er .version)"
+          if [ "$PACKED_NAME" != "$NAME" ] || [ "$PACKED_VERSION" != "$VERSION" ]; then
+            echo "::error::$(basename "$TARBALL") packages $PACKED_NAME@$PACKED_VERSION, not $NAME@$VERSION"
+            exit 1
+          fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "path=$TARBALL" >> "$GITHUB_OUTPUT"
+          echo "Publishing $PACKED_NAME@$PACKED_VERSION from $(basename "$TARBALL")"
 
       # Idempotent: skip a version npm already has, so tag re-runs succeed.
+      #
+      # npm uploads the tarball it is handed, so the published bytes are the
+      # ones the release run verified; it reads the name and version it
+      # registers from that tarball's own manifest, which the step above already
+      # held to this package and this version. Provenance comes from the trusted
+      # publisher bound to the calling workflow and this environment (spec §4),
+      # which the tarball form does not change.
+      #
+      # Run from outside the checkout: npm has no reason to read this
+      # repository, and a publish is the only thing it does in this pipeline.
       - name: Publish to npm
-        working-directory: ${{ inputs.package }}/npm
+        working-directory: ${{ runner.temp }}
+        env:
+          NAME: ${{ steps.tarball.outputs.name }}
+          TARBALL: ${{ steps.tarball.outputs.path }}
+          VERSION: ${{ inputs.version }}
         run: |
-          NAME="$(node -p "require('./package.json').name")"
-          if npm view "$NAME@${{ inputs.version }}" version >/dev/null 2>&1; then
-            echo "$NAME@${{ inputs.version }} is already on npm — skipping"
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "$NAME@$VERSION is already on npm — skipping"
           else
-            npm publish --access public
+            npm publish "$TARBALL" --access public
           fi

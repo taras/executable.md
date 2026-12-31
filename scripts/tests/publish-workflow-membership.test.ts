@@ -3,8 +3,10 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { scoped } from "effection";
 import type { Operation } from "effection";
-import { readdir, readTextFile } from "@effectionx/fs";
+import { readdir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
+import { useTempDirectory } from "@executablemd/test-support/temp";
+import { join } from "node:path";
 
 import { compileArguments, COMPILE_ENTRYPOINT } from "../lib/compile.ts";
 import { publishableMembers } from "../lib/publishable-members.ts";
@@ -170,13 +172,18 @@ describe("published binary compilation", () => {
   /**
    * A build installs nothing (AGENTS.md), so every workflow that builds on a
    * fresh checkout prepares first. Left out, the release fails at tag time,
-   * which is the wrong moment to find out. The release's own builder is the
-   * rehearsal, which prepares with `scripts/setup-bun.ts`.
+   * which is the wrong moment to find out.
+   *
+   * The rehearsal is the only workflow left that builds anything — it builds
+   * both halves of a release, the executables and the npm tarballs — so it is
+   * the only row here. `publish-one.yml` used to be the second: it prepared
+   * dependencies and ran a dnt build of its own. It now publishes a tarball the
+   * rehearsal already built, which is why "builds nothing" is the assertion it
+   * carries instead.
    */
   it("prepares dependencies before building, in every workflow that builds", function* () {
     for (const [workflow, prepareCommand, buildCommand] of [
       [REHEARSAL_WORKFLOW, "scripts/setup-bun.ts", BUILD_COMMAND],
-      [PUBLISH_ONE_WORKFLOW, "deno task deps", "scripts/build-npm.ts"],
     ] as const) {
       const steps = (yield* readTextFile(workflow))
         .split("\n")
@@ -224,6 +231,29 @@ describe("publish-packages.yml membership", () => {
     }
   });
 
+  /**
+   * Every one of those calls carries the release run the gate named, because a
+   * call that did not would have no tarballs to publish — and an input the
+   * reusable workflow requires is a syntax error at tag time, not a fallback.
+   * Counted against the calls rather than checked once: one job left without it
+   * is one package that cannot publish.
+   */
+  it("hands every call the release run the gate named", function* () {
+    const generated = yield* workflow();
+    const occurrences = (needle: string) => generated.split(needle).length - 1;
+
+    const calls = occurrences("uses: ./.github/workflows/publish-one.yml");
+    expect(calls).toBe((yield* publishableMembers(repoRoot)).length);
+    expect(occurrences("release-run-id: ${{ needs.version.outputs.release-run-id }}")).toBe(calls);
+
+    // And the output those expressions read, on the job that observes the run.
+    const document = object(matter(`---\n${generated}\n---`).data, "publish-packages.yml");
+    const outputs = object(object(document.jobs, "jobs").version, "jobs.version").outputs;
+    expect(object(outputs, "jobs.version.outputs")["release-run-id"]).toBe(
+      "${{ steps.release.outputs.run-id }}",
+    );
+  });
+
   it("gives every non-private member a JSR identity and no private member one", function* () {
     for (const member of yield* members()) {
       expect({ dir: member.dir, jsr: member.hasJsrIdentity }).toEqual({
@@ -251,30 +281,85 @@ describe("publish-packages.yml membership", () => {
 });
 
 /**
- * The reusable publish job builds once. Four attempts with sleeps between them
- * were how this repository tolerated npm indexing a sibling the previous job
- * had just published; they bounded the race rather than removing it, and three
- * consecutive releases lost to it anyway (#843). The builder now constructs the
- * closure from the checkout, so a retry here would only be timing-based
- * recovery for a wait that no longer exists.
+ * The reusable publish job builds nothing at all.
+ *
+ * It used to build the package with dnt, once. Four attempts with sleeps
+ * between them were how this repository tolerated npm indexing a sibling the
+ * previous job had just published; they bounded the race rather than removing
+ * it, and three consecutive releases lost to it anyway (#843). Building the
+ * closure from the checkout removed the wait, and publishing the rehearsal's
+ * verified tarball removes the build: the bytes are already made, already
+ * installed into a consumer, and already proven to run.
+ *
+ * So what this guards is that nothing grew back — no builder, no Deno, no
+ * retry — while the one guard a tag rerun depends on stayed.
  */
-describe("publish-one.yml build step", () => {
-  it("invokes the builder once, with no propagation retry", function* () {
-    const commands = (yield* readTextFile(PUBLISH_ONE_WORKFLOW))
+describe("publish-one.yml publication path", () => {
+  function* commands(): Operation<string> {
+    return (yield* readTextFile(PUBLISH_ONE_WORKFLOW))
       .split("\n")
       .filter((line) => !line.trim().startsWith("#"))
       .join("\n");
+  }
 
-    const invocations = commands.split("scripts/build-npm.ts").length - 1;
-    expect(invocations).toBe(1);
+  it("builds nothing and runs no Deno", function* () {
+    const executable = yield* commands();
+
+    for (const absent of ["scripts/build-npm.ts", "deno task deps", "deno run", "setup-deno"]) {
+      expect({ absent, present: executable.includes(absent) }).toEqual({ absent, present: false });
+    }
+  });
+
+  it("carries no propagation retry, and keeps the idempotency guard", function* () {
+    const executable = yield* commands();
 
     for (const timing of ["sleep", "for attempt", "attempts"]) {
-      expect({ timing, present: commands.includes(timing) }).toEqual({ timing, present: false });
+      expect({ timing, present: executable.includes(timing) }).toEqual({ timing, present: false });
     }
 
     // The guard that makes a tag rerun idempotent is a different mechanism and
-    // stays: removing the retry must not remove it.
-    expect(commands).toContain("is already on npm — skipping");
+    // stays: removing the build must not remove it.
+    expect(executable).toContain("is already on npm — skipping");
+  });
+
+  /**
+   * The tarballs come from the release run the gate named, which is a read of
+   * another run's artifact: by name so the set is the npm one, by `run-id` so
+   * it is that run's, and with the token passed explicitly because a cross-run
+   * read is not covered by the download action's default. Lose any one of the
+   * three and the job either reads the wrong bytes or cannot read at all.
+   */
+  it("reads the named artifact from the release run it was called with", function* () {
+    const executable = yield* commands();
+
+    for (const required of [
+      "name: bun-npm-rehearsal",
+      "run-id: ${{ inputs.release-run-id }}",
+      "github-token: ${{ github.token }}",
+    ]) {
+      expect({ required, present: executable.includes(required) }).toEqual({
+        required,
+        present: true,
+      });
+    }
+
+    // The scope that read pays for, on the reusable workflow itself: the
+    // calling workflow grants it, and a called workflow cannot exceed its
+    // caller, but it can ask for less than it needs.
+    const document = object(matter(`---\n${executable}\n---`).data, "publish-one.yml");
+    expect(object(document.permissions, "permissions").actions).toBe("read");
+  });
+
+  /**
+   * npm is handed the tarball, not a directory it would pack itself. That is
+   * the whole cutover in one line: pack the directory here and the bytes on npm
+   * are a second build of the tagged source that nothing in the rehearsal ever
+   * installed or ran.
+   */
+  it("publishes the selected tarball itself", function* () {
+    const executable = yield* commands();
+
+    expect(executable).toContain('npm publish "$TARBALL" --access public');
   });
 });
 
@@ -317,14 +402,26 @@ describe("tag-time version gates", () => {
   });
 });
 
+/** One `release.yml` run, as the workflow-runs API reports it. */
+interface ReleaseRun {
+  id: number;
+  event: string;
+  head_branch: string;
+  head_sha: string;
+  status: string;
+  conclusion: string | null;
+}
+
 interface WaitOutcome {
   code: number | undefined;
   /** Everything the step printed, on either stream. */
   output: string;
-  /** How many times it asked GitHub for the run's state. */
-  polls: number;
+  /** How many requests it made to GitHub. */
+  requests: number;
   /** How many 30-second sleeps it waited through. */
   sleeps: number;
+  /** The run id it reported, or `undefined` when it reported none. */
+  runId: string | undefined;
 }
 
 function object(value: unknown, label: string): Record<string, unknown> {
@@ -334,14 +431,26 @@ function object(value: unknown, label: string): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value));
 }
 
+/** The tag and commit every case here asks about. */
+const TAG = "v0.16.0";
+const SHA = "1f0c6cd8f6f3d4e2b1a09c7e5d4c3b2a19081726";
+
 /**
- * Run the wait step with `gh` reporting `status` and `conclusion` on every poll
- * and `sleep` returning at once. Both are shell functions prepended to the
- * step's own script, so the step runs unaltered, nothing reaches GitHub, and
- * the whole budget costs milliseconds. The `${{ }}` expressions a runner would
- * fill in reach only the API path, which these doubles never read.
+ * Run the wait step over a fixture workflow-runs response, with `sleep`
+ * returning at once.
+ *
+ * `gh` is doubled, but its `--jq` is not: the double pulls the filter out of the
+ * argument vector the step wrote and applies the real `jq` to the fixture, which
+ * is how `gh api --jq` answers for real — gojq reads `env` the same way. So what
+ * runs here is the step's own selection over runs GitHub could actually report,
+ * rather than a double's opinion about which run matches. Both doubles are shell
+ * functions prepended to the step's own script, so the step runs unaltered,
+ * nothing reaches GitHub, and the whole budget costs milliseconds.
+ *
+ * The `${{ }}` expressions a runner fills in live in the step's `env:` block,
+ * so the caller supplies them here: the tag, the commit and the API path.
  */
-function runWait(status: string, conclusion: string): Operation<WaitOutcome> {
+function runWait(runs: ReleaseRun[]): Operation<WaitOutcome> {
   return scoped(function* () {
     const source = yield* workflow();
     const document = object(matter(`---\n${source}\n---`).data, "publish-packages.yml");
@@ -352,8 +461,24 @@ function runWait(status: string, conclusion: string): Operation<WaitOutcome> {
     if (typeof step?.run !== "string") {
       throw new Error("the version job has no wait step carrying a run script");
     }
+
+    const scratch = yield* useTempDirectory("release-run-gate-");
+    const response = join(scratch, "runs.json");
+    const stepOutput = join(scratch, "github-output");
+    yield* writeTextFile(response, JSON.stringify({ workflow_runs: runs }));
+    yield* writeTextFile(stepOutput, "");
+
     const doubles = [
-      `gh() { echo poll >&2; case "$*" in *conclusion*) echo ${conclusion};; *) echo ${status};; esac; }`,
+      `gh() {`,
+      `  echo request >&2`,
+      // The filter is whatever follows `--jq`, wherever the step put it.
+      `  filter=""`,
+      `  while [ $# -gt 0 ]; do`,
+      `    if [ "$1" = "--jq" ]; then filter="$2"; shift; fi`,
+      `    shift`,
+      `  done`,
+      `  jq -r "$filter" "$RESPONSE"`,
+      `}`,
       `sleep() { echo "slept $1" >&2; }`,
     ].join("\n");
 
@@ -363,37 +488,83 @@ function runWait(status: string, conclusion: string): Operation<WaitOutcome> {
     const result = yield* exec("/bin/bash", {
       // `-e` is the shell a runner gives a `run:` step.
       arguments: ["-e", "-c", `${doubles}\n${step.run.replaceAll(/\$\{\{[^}]*\}\}/g, "filled")}`],
-      env: { PATH: "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin" },
+      env: {
+        PATH: "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
+        RESPONSE: response,
+        GITHUB_OUTPUT: stepOutput,
+        GH_TOKEN: "doubled",
+        RUNS: "repos/taras/executable.md/actions/workflows/release.yml/runs",
+        TAG,
+        SHA,
+      },
     }).join();
 
     const marked = (marker: string) =>
       result.stderr.split("\n").filter((line) => line === marker).length;
+    const reported = (yield* readTextFile(stepOutput))
+      .split("\n")
+      .find((line) => line.startsWith("run-id="));
     return {
       code: result.code,
       output: `${result.stdout}${result.stderr}`,
-      // Each poll asks twice: the run's status, then its conclusion.
-      polls: marked("poll") / 2,
+      requests: marked("request"),
       sleeps: marked("slept 30"),
+      runId: reported?.slice("run-id=".length),
     };
   });
 }
 
+/** A `release.yml` run for this tag and commit, in the state given. */
+function releaseRun(id: number, status: string, conclusion: string | null): ReleaseRun {
+  return { id, event: "push", head_branch: TAG, head_sha: SHA, status, conclusion };
+}
+
 /**
- * The gate that holds packages until the binaries exist, run as a runner runs
- * it. Membership above reads the generated workflow as text; the wait is read
- * out of it and executed, because what matters is not the numbers it spells but
- * what it does with each answer `release.yml` can give.
+ * Runs that must never answer for this tag's commit, newest first — so a gate
+ * that reads `.workflow_runs[0]` without selecting reads one of these instead.
+ * A tag push records the tag in `head_branch`, which is what makes the first of
+ * these distinguishable at all: both ran on this very commit.
+ */
+const DECOYS: ReleaseRun[] = [
+  { ...releaseRun(1001, "completed", "success"), head_branch: "v9.9.9" },
+  { ...releaseRun(1002, "completed", "success"), head_sha: "0".repeat(40) },
+  { ...releaseRun(1003, "completed", "success"), event: "workflow_dispatch" },
+];
+
+/**
+ * The gate that holds packages until the binaries exist and then names the run
+ * that built them, run as a runner runs it. Membership above reads the
+ * generated workflow as text; the wait is read out of it and executed, because
+ * what matters is not the numbers it spells but what it does with each answer
+ * `release.yml` can give — and which run it reports back, since that id selects
+ * the bytes that reach npm.
  */
 describe("the binary-release gate", () => {
-  it("publishes on the poll that sees the release run succeed", function* () {
-    const outcome = yield* runWait("completed", "success");
+  it("publishes on the poll that sees the release run succeed, and names it", function* () {
+    const outcome = yield* runWait([...DECOYS, releaseRun(4242, "completed", "success")]);
 
-    expect({ code: outcome.code, polls: outcome.polls, sleeps: outcome.sleeps }).toEqual({
-      code: 0,
-      polls: 1,
-      sleeps: 0,
+    expect({
+      code: outcome.code,
+      requests: outcome.requests,
+      sleeps: outcome.sleeps,
+      runId: outcome.runId,
+    }).toEqual({ code: 0, requests: 1, sleeps: 0, runId: "4242" });
+    expect(outcome.output).toContain("release.yml run 4242 succeeded");
+  });
+
+  /**
+   * One request per poll, and the id, status and conclusion all come out of it.
+   * Two requests could answer about two different runs, and the id handed to
+   * the publish jobs would then name a run nothing had seen succeed. The count
+   * is what holds that: a second query per poll doubles it.
+   */
+  it("reads the run's identity and state from one request", function* () {
+    const outcome = yield* runWait([releaseRun(4242, "in_progress", null)]);
+
+    expect({ requests: outcome.requests, sleeps: outcome.sleeps }).toEqual({
+      requests: 180,
+      sleeps: 180,
     });
-    expect(outcome.output).toContain("release.yml succeeded");
   });
 
   /**
@@ -401,13 +572,14 @@ describe("the binary-release gate", () => {
    * refusal by an hour and a half and publish nothing either way.
    */
   it("refuses a completed run that did not succeed, without sleeping once", function* () {
-    const outcome = yield* runWait("completed", "failure");
+    const outcome = yield* runWait([...DECOYS, releaseRun(4242, "completed", "failure")]);
 
-    expect({ code: outcome.code, polls: outcome.polls, sleeps: outcome.sleeps }).toEqual({
-      code: 1,
-      polls: 1,
-      sleeps: 0,
-    });
+    expect({
+      code: outcome.code,
+      requests: outcome.requests,
+      sleeps: outcome.sleeps,
+      runId: outcome.runId,
+    }).toEqual({ code: 1, requests: 1, sleeps: 0, runId: undefined });
     expect(outcome.output).toContain("refusing to publish packages without binaries");
   });
 
@@ -417,13 +589,42 @@ describe("the binary-release gate", () => {
    * refused releases that were still building correctly (#1835).
    */
   it("sleeps 90 minutes away before failing closed", function* () {
-    const outcome = yield* runWait("in_progress", "none");
+    const outcome = yield* runWait([releaseRun(4242, "in_progress", null)]);
 
     expect({
       code: outcome.code,
-      polls: outcome.polls,
+      requests: outcome.requests,
       minutes: (outcome.sleeps * 30) / 60,
-    }).toEqual({ code: 1, polls: 180, minutes: 90 });
+      runId: outcome.runId,
+    }).toEqual({ code: 1, requests: 180, minutes: 90, runId: undefined });
     expect(outcome.output).toContain("timed out waiting for release.yml");
+  });
+
+  /**
+   * The decoys on their own. A successful release run at this very commit under
+   * another tag built another version's tarballs; adopting its id would publish
+   * those. There is nothing to wait for here and nothing to publish, so the
+   * gate waits out its budget and refuses — the same closed refusal an absent
+   * run gets, because to this gate they are the same answer.
+   */
+  it("never adopts a run whose tag, commit or trigger is not this release's", function* () {
+    const outcome = yield* runWait(DECOYS);
+
+    expect({ code: outcome.code, runId: outcome.runId }).toEqual({
+      code: 1,
+      runId: undefined,
+    });
+    expect(outcome.output).toContain("timed out waiting for release.yml");
+  });
+
+  /** No run at all, which is what the first polls of a real release see. */
+  it("keeps waiting when no run has appeared yet", function* () {
+    const outcome = yield* runWait([]);
+
+    expect({ code: outcome.code, requests: outcome.requests, runId: outcome.runId }).toEqual({
+      code: 1,
+      requests: 180,
+      runId: undefined,
+    });
   });
 });
