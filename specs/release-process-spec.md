@@ -1489,6 +1489,12 @@ by `xmd upgrade`, checks packaged documentation, and runs a document and the
 version command with an empty executable search directory. Each runner records
 a SHA-256 checksum of its binary.
 
+Windows exercises the release-asset upgrade from `v0.15.0`. It verifies
+the published checksum and version of the old executable, replaces the stopped
+file with the candidate in a scratch installation, verifies the installed
+bytes, and runs the installed version and document with an empty executable
+search directory.
+
 The final job checks the exact asset set against the shipped release-target
 table and verifies every downloaded binary against its runner checksum. It
 corrupts a scratch copy to check that verification refuses changed bytes. The
