@@ -95,6 +95,7 @@ jobs:
         private_ci: &private_ci >-
           ${{ fromJSON(vars.XMD_LOCAL_CI == 'true' &&
               github.repository_id == '1175970750' && github.actor_id == '74687' &&
+              github.run_attempt == '1' &&
               (github.event_name == 'push' ||
                 (github.event.pull_request.head.repo.id == 1175970750 &&
                  github.event.pull_request.user.id == 74687)) &&
@@ -102,11 +103,32 @@ jobs:
     name: ${{ matrix.private_ci && format('Verify private runtime shards for {0}', github.sha) || 'Hosted runtime shards' }}
     permissions:
       statuses: read
+      actions: read
     runs-on: ubuntu-latest
     steps:
       - name: All shards stay on GitHub
         if: ${{ !matrix.private_ci }}
         run: echo "Using the full hosted matrices"
+      # A failed-jobs rerun may carry forward work from an earlier attempt.
+      # Check the four possible gaps before accepting hosted mode. The three
+      # matrix results still have to succeed independently for green.
+      - name: Require hosted replacements on reruns
+        if: github.run_attempt != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100"
+          for attempt in {1..9}; do
+            if gh api --paginate "$jobs" | jq -es '
+              [.[].jobs[] | select(.status != "completed" or .conclusion == "success") | .name] as $jobs |
+              (["test-bun (2/14)", "test-deno (2/22)", "test-node (2/14)", "test-node (3/14)"] - $jobs) == []'; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::Missing hosted runtime shards. Start a fresh CI event."
+          exit 1
       - name: Require the private results for this attempt
         if: matrix.private_ci
         timeout-minutes: 60
@@ -116,13 +138,19 @@ jobs:
           set -euo pipefail
           context="xmd-runtime/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"
           endpoint="repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses?per_page=100"
+          acknowledged=false
           for attempt in {1..170}; do
             if result=$(gh api "$endpoint" | jq -r --arg context "$context" '
-              [.[] | select(.context == $context and .creator.id == 74687)][0].state // "pending"'); then
+              [.[] | select(.context == $context and .creator.id == 74687)][0].state // "missing"'); then
               case "$result" in
                 success) exit 0 ;;
+                pending) acknowledged=true ;;
                 failure|error) echo "::error::Private runtime shards failed"; exit 1 ;;
               esac
+            fi
+            if [[ $acknowledged == false && $attempt -ge 10 ]]; then
+              echo "::error::No broker acknowledgment for $context. Rerun all jobs on GitHub."
+              exit 1
             fi
             sleep 20
           done
