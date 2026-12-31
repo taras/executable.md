@@ -1,0 +1,93 @@
+# Scratch, branch-only rehearsal of the read-only half of a release, for draft
+# #2081. It proves that the promotion path — call the rehearsal, set Bun up,
+# download the assembled asset set by name, and verify it against the shipped
+# release-target table — runs to completion while the workflow holds nothing
+# but contents:read.
+#
+# Deliberately stops after asset verification. The production steps that follow
+# it in release.yml (attestation and the GitHub Release publish) are absent
+# here, not disabled, so this file has no step that can write anything. Two of
+# the step comments below are copied byte-exact from release.yml along with the
+# steps themselves and still speak of signing and publishing; in this workflow
+# there is nothing after the verification to sign or publish.
+#
+# Scratch branch only: delete this file with the branch. Nothing calls it, and
+# nothing in release.yml or bun-release-rehearsal.yml refers to it.
+name: Bun promotion rehearsal (read-only)
+
+on:
+  push:
+    branches: ["verify/1835-bun-promotion"]
+
+# The only permission. Caps the called rehearsal too, and leaves the job token
+# unable to write contents, create a release, attest, or touch any other scope.
+permissions:
+  contents: read
+
+jobs:
+  # The same reusable rehearsal release.yml calls, at the version the manifests
+  # currently declare. The rehearsal re-checks every publishable manifest
+  # against this input, so a drifted manifest fails the run instead of
+  # rehearsing a version nothing declares.
+  build:
+    name: Build the release executables
+    uses: ./.github/workflows/bun-release-rehearsal.yml
+    with:
+      version: 0.16.0
+
+  # Steps below are copied byte-exact from the release job in release.yml
+  # (same action pins, same inputs, same artifact name), truncated after the
+  # verification step.
+  verify:
+    name: Verify the promoted release assets
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+
+      # By name, so only the assembled set is promoted: the same run also holds
+      # the per-target candidates and the transfer packets, and a nameless
+      # download would merge all of them into the published files.
+      - name: Download the assembled release assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bun-release-rehearsal
+          path: dist
+
+      # The artifact arrives with checksums the build job already verified, and
+      # this job verifies them again before it signs or publishes anything: the
+      # set is exactly the shipped table, every name appears exactly once, and
+      # every digest matches the bytes that are about to be uploaded. Failing
+      # here publishes nothing.
+      - name: Verify the received release assets against the shipped table
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          bun --no-install --no-env-file -e 'import { RELEASE_TARGETS } from "./packages/cli/src/release-targets.ts"; for (const row of RELEASE_TARGETS) console.log(row.artifact);' \
+            | sort > "$RUNNER_TEMP/expected-release-assets"
+          cd dist
+          { cat "$RUNNER_TEMP/expected-release-assets"; printf 'checksums.txt\n'; } \
+            | sort > "$RUNNER_TEMP/expected-release-files"
+          printf '%s\n' * | sort > "$RUNNER_TEMP/actual-release-files"
+          diff -u "$RUNNER_TEMP/expected-release-files" "$RUNNER_TEMP/actual-release-files"
+          # `|| [[ -n "$line" ]]` admits a final record with no newline after
+          # it. Without it `read` returns non-zero at that EOF and the body
+          # never runs, so a sixth unterminated duplicate line stays out of the
+          # name set this diffs — while sha256sum --check and the attestation
+          # both still read it, and the release publishes a checksums.txt that
+          # names an artifact twice.
+          while IFS= read -r line || [[ -n "$line" ]]; do
+            read -r digest name extra <<< "$line"
+            name=${name#\*}
+            [[ "$digest" =~ ^[0-9a-f]{64}$ && -z "$extra" ]]
+            printf '%s\n' "$name"
+          done < checksums.txt | sort > "$RUNNER_TEMP/checksummed-release-assets"
+          diff -u "$RUNNER_TEMP/expected-release-assets" "$RUNNER_TEMP/checksummed-release-assets"
+          sha256sum --check --strict checksums.txt
