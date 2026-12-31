@@ -4930,6 +4930,52 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
     expect(after.filter((one) => one.kind === "feedback")).toHaveLength(1);
     expect(effects()).toBe(1);
   });
+
+  it("A3: Start keeps a waiting message that holds a credential out of the history and the prompt", function* () {
+    const { held } = yield* stoppedFeedback();
+    if (held.execution.chat.form !== "paired") {
+      throw new Error("Expected paired history.");
+    }
+    const chat = held.execution.chat;
+    const dispatch = yield* useSidekickDispatch({
+      owner: held.owner,
+      admission: createSidekickAdmission(),
+      execution: held.execution.id,
+      workspace: held.workspace,
+      changed() {},
+      reconcile: reconciling(chat, held.execution.stream, held.session),
+    });
+    const secret = ["ghp_", "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5"].join("");
+    const refused = yield* dispatch.send(`use ${secret}`);
+    if (!refused.ok) {
+      throw refused.error;
+    }
+    const text = "The message behind it.";
+    const behind = yield* dispatch.send(text);
+    if (!behind.ok) {
+      throw behind.error;
+    }
+    const before = yield* bytes(held);
+    expect((yield* dispatch.start()).ok).toBe(true);
+    yield* awaitedFact("Start to hold or send", function* () {
+      return dispatch.queue.held !== undefined || refused.value.snapshot.terminal !== undefined;
+    });
+    expect(yield* bytes(held)).toBe(before);
+    expect(dispatch.queue.held?.reason).toContain("secret detection rejected");
+    expect(dispatch.queue.pending.map((one) => one.text)).toEqual([`use ${secret}`, text]);
+    expect(held.fake.prompts).toHaveLength(2);
+
+    yield* refused.value.cancel();
+    held.fake.script({ reply: "<Output>The next step.</Output>" });
+    expect((yield* dispatch.start()).ok).toBe(true);
+    const sent = yield* behind.value.completion;
+    if (!sent.ok) {
+      throw sent.error;
+    }
+    expect(held.fake.prompts).toHaveLength(3);
+    expect(held.fake.prompts[2]).toContain(text);
+    expect(yield* bytes(held)).not.toContain(secret);
+  });
 });
 
 function required(records: readonly SidekickRecord[], live: number | undefined): boolean {

@@ -13,6 +13,7 @@ import type { Operation, Result } from "effection";
 
 import { readPackagedDocument, SIDEKICK_LOOP_DOCUMENT } from "../src/packaged-document.ts";
 import { continuableRun, isLoopRecord } from "../src/repl/sidekick/loop-record.ts";
+import { createSidekickAdmission, useSidekickDispatch } from "../src/repl/sidekick/dispatch.ts";
 import type { SidekickRecord } from "../src/repl/sidekick/history.ts";
 import type { SidekickMessageOptions } from "../src/repl/sidekick/owner.ts";
 import { createFakeAcp, makeStore } from "./support/fake-acp.ts";
@@ -489,6 +490,50 @@ ${yield* readPackagedDocument(SIDEKICK_LOOP_DOCUMENT)}`;
     yield* when(function* () {
       expect(yield* exists(stopped)).toBe(true);
     });
+  });
+
+  it("comes down with Stop, and Start gives the same run the next waiting message", function* () {
+    const directory = yield* useTemporary("xmd-loop-start-");
+    const started = join(directory, "started");
+    const stopped = join(directory, "stopped");
+    const loop = `\`\`\`bash daemon exec
+trap 'printf x >> ${stopped}; exit 0' TERM INT
+printf x >> ${started}
+while :; do sleep 0.05; done
+\`\`\`
+
+${yield* readPackagedDocument(SIDEKICK_LOOP_DOCUMENT)}`;
+    const held = yield* useHarness(undefined, { loop });
+    const dispatch = yield* useSidekickDispatch({
+      owner: held.owner,
+      admission: createSidekickAdmission(),
+      execution: held.execution.id,
+      workspace: held.workspace,
+      changed() {},
+    });
+    held.fake.script({ deltas: ["<Output>Half", " done.</Output>"], holdAfter: 1 });
+    const first = valueOf(yield* dispatch.send("one"));
+    yield* held.fake.streamingTurns(1);
+    yield* when(function* () {
+      expect(yield* readTextFile(started)).toBe("x");
+    });
+    const second = valueOf(yield* dispatch.send("two"));
+    const third = valueOf(yield* dispatch.send("three"));
+
+    dispatch.stop();
+    yield* first.cancel("human");
+    expect(yield* readTextFile(stopped)).toBe("x");
+    expect(dispatch.queue.held?.kind).toBe("stopped");
+    expect(dispatch.queue.pending.map((one) => one.text)).toEqual(["two", "three"]);
+    expect(held.fake.prompts).toHaveLength(1);
+
+    held.fake.script({ reply: DONE });
+    held.fake.script({ reply: DONE });
+    valueOf(yield* dispatch.start());
+    expect(valueOf(yield* second.completion).output).toBe("Done.");
+    expect(valueOf(yield* third.completion).output).toBe("Done.");
+    expect(held.fake.prompts.map(said)).toEqual(["one", "two", "three"]);
+    expect(yield* kept(held, "loop-run")).toHaveLength(1);
   });
 
   it("neither saves nor sends a message that holds a credential", function* () {
