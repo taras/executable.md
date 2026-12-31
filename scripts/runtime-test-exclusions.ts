@@ -36,6 +36,12 @@ const DERIVED_SCOPE = "https://github.com/taras/executable.md/issues/144";
 
 const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
   {
+    path: "packages/cli/tests/repl-deno-launch-reopen-pty.test.ts",
+    reason:
+      "executes the printed reopen commands from the Deno repository task and installed xmd-dev source launcher; Node and Bun do not provide those Deno launch profiles, while their REPL exits are exercised by repl-exit-pty.test.ts",
+    issue: "https://github.com/taras/executable.md/issues/1007",
+  },
+  {
     path: "packages/cli/tests/agent-usage-calibration.test.ts",
     reason:
       "runs examples/agent-usage/calibrate.ts as `deno run` and its source host as the Deno CLI entrypoint; the subject is that Deno-hosted calibration driver, and the Node and Bun shards have no `deno` on PATH",
@@ -138,58 +144,10 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/414",
   },
   {
-    path: "packages/core/tests/syntax-loaded-copy.test.ts",
-    reason:
-      "builds the second copy of the protected-component module with `deno bundle`, which is Deno's; the witness comparison and the private body table it proves are runtime-neutral and are also covered by syntax-component.test.ts under all three",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/acp/tests/loaded-copy.test.ts",
-    reason:
-      "builds the second copy of the Agent package's session setup machinery with `deno bundle`, which is Deno's, and drives the real ACP provider against it; the classification it proves — a resolved Session is recognized by its public data and everything else is handed to the delivered coordinator — is runtime-neutral and the same dispatch is exercised on every runtime by packages/acp/tests/provider.test.ts",
-    issue: DERIVED_SCOPE,
-  },
-  {
     path: "packages/agent/tests/package-graph.test.ts",
     reason:
       "reads each public Core entry's resolved module graph through `deno info --json`, which is Deno's resolver; the namespace, manifest and Core-only execution halves of the same boundary run under all three in package-boundary.test.ts",
     issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/agent/tests/agent-session-use-loaded-copy.test.ts",
-    reason:
-      "builds the second copy of the Session-use module with `deno bundle`, which is Deno's; the refusal it proves — a claim without this copy's authority answers nothing — is runtime-neutral and is also covered for rebuilt, copied and foreign-installation values by agent-session-use.test.ts under all three",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/core/tests/loaded-copy-files.test.ts",
-    reason:
-      "builds the second copy of the runtime's Files module with `deno bundle`, which is Deno's; the structural recognition it proves is runtime-neutral and is also covered by fatal-cause.test.ts under all three",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/cli/tests/github-zero-effect.test.ts",
-    reason:
-      "renders the syntax catalog and validates a Plan draft through the CLI's own surfaces, which reach the native Git provider in `@executablemd/git/deno` that only Deno and the compiled binary install. The adapters' own activation ordering, and every refusal before configuration, are proven portably in packages/git/tests/github-activation.test.ts",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/git/tests/public-entrypoint.test.ts",
-    reason:
-      "both of its cases import `@executablemd/git` and `@executablemd/git/deno` to read what the entrypoint actually publishes, and that entrypoint is the Deno provider. What is lost is only the runtime-namespace reading: the same two entrypoints are read as source by module-partition.test.ts, which also reads both manifest export maps and runs on all three runtimes",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/git/tests/credential-helper.test.ts",
-    reason:
-      "runs the provider-owned credential helper through the Deno source launcher and drives `git credential fill` against isolated fixture homes; the helper mode is dispatched by the Deno entrypoints and has no Node or Bun assembly yet",
-    issue: "https://github.com/taras/executable.md/issues/522",
-  },
-  {
-    path: "packages/acp/tests/session-route.test.ts",
-    reason:
-      "the subject is the durable construction-route store: create-once publication by hard link, mode 0700/0600, a flushed staging file, and one real two-process race through Deno child processes. The store is built only where `Deno.link`, `Deno.open().sync()` and those APIs exist, and the strict reader and memory-store parity it shares with every runtime are asserted in the same file's parser cases, which the Deno suite runs",
-    issue: "https://github.com/taras/executable.md/issues/519",
   },
   {
     path: "scripts/tests/acpx-vendor.test.ts",
@@ -203,18 +161,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
       "the subject is the Deno executable observer, which reads the real process environment through Deno.env, resolves and canonicalizes against the host filesystem, and asks the exact observed path for its version through Deno.Command; the provider-neutral half — what a binding contains, how two bindings compare and what a mismatch refuses — runs on every runtime through packages/acp/tests/native-launch.test.ts",
     issue: "https://github.com/taras/executable.md/issues/561",
   },
-  {
-    path: "packages/runtime/tests/agent-session-coordinator.test.ts",
-    reason:
-      "the subject is the Deno agent-session coordinator: a non-blocking advisory lock through Deno.FsFile.tryLock, raced against real Deno child processes that are killed mid-ownership to leave a tombstone. Both the lock primitive and the children are Deno's; the provider-neutral half of the same contract — owner kinds, contention, quiescence and the record shape — runs on every runtime through packages/acp/tests/native-launch.test.ts and packages/cli/tests/agent-session-coordinator.test.ts",
-    issue: "https://github.com/taras/executable.md/issues/517",
-  },
-  {
-    path: "packages/cli/tests/compiled-upgrade.test.ts",
-    reason:
-      "the subject is the compiled host's installation lock: a non-blocking exclusive advisory lock taken through the Deno runtime's own `openSync`/`tryLockSync`, raced against a real Deno child that holds it and is then killed so the kernel releases it. No other runtime exposes that primitive, so the acquisition refuses there and every case that depends on owning the installation would be asserting about a lock nothing took. The portable half — the whole of the policy the document owns — is packages/cli/tests/upgrade-command-document.test.ts, which runs under all three",
-    issue: "https://github.com/taras/executable.md/issues/681",
-  },
 ];
 
 /**
@@ -225,13 +171,13 @@ const COMPILED_BINARY: RuntimeExclusion[] = [
   {
     path: "scripts/tests/component-form-dispatch.test.ts",
     reason:
-      "drives the compiled `dist/xmd`, which only `deno compile` produces and which no test shard builds — the subject is the binary's two loaded copies of core, a shape no Node or Bun run can build or exercise, and one the Deno shards saw only while an unrelated Deno-only build test happened to share a shard and leave the binary behind. The `smoke` job builds through README.md#Build and runs it there, beside the other suites whose subject is the binary",
+      "the smoke job builds the Deno dist/xmd consumed by this suite; the standalone-bun job runs the same form-dispatch cases against the Bun executable it builds",
     issue: "https://github.com/taras/executable.md/issues/567",
   },
   {
     path: "scripts/tests/plan-component-compiled.test.ts",
     reason:
-      "asks the compiled `dist/xmd` which `<Plan>` Component source it carries, and only `deno compile --include` embeds that asset — no test shard builds the binary, so the suite belongs beside the other compiled-binary evidence the `smoke` job builds for through README.md#Build",
+      "the smoke job builds the Deno dist/xmd consumed by the Plan command and component journeys; the standalone-bun suite checks the packaged Plan catalog against the same assertions",
     issue: "https://github.com/taras/executable.md/issues/567",
   },
   {
@@ -266,52 +212,25 @@ const COMPILED_BINARY: RuntimeExclusion[] = [
   },
 ];
 
-/**
- * Tests whose subject exercises the ordinary repository provider's Deno-only
- * behavior.
- *
- * It holds a managed checkout with a kernel-released exclusive advisory lock,
- * which this repository reaches through the Deno runtime and which Node and Bun
- * expose no equivalent of. The declarations it installs, and the fact that a
- * runtime without the provider refuses every operation, are covered portably by
- * `packages/cli/tests/run-composition.test.ts`, which runs everywhere.
- */
-const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
-  {
-    path: "packages/cli/tests/retained-repository-selection.test.ts",
-    reason:
-      "the subject is a REPL entry's managed selection: it clones and adds worktrees with real `git` children, holds their slots under a kernel-released exclusive advisory lock taken through the Deno runtime, and interrupts those children to observe their close. The placement record and its admission are provider-neutral and are proven on every runtime by packages/cli/tests/retained-repository-records.test.ts; that a runtime without the provider refuses a managed selector before it reaches a clone is proven by packages/cli/tests/repl-repositories-pty.test.ts, which runs everywhere",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/cli/tests/retained-repository-lifecycle.test.ts",
-    reason:
-      "holds managed slots and the retired common-directory sidecar under kernel-released exclusive advisory locks taken through the Deno runtime, and spawns a second Deno process to hold one across processes; Node and Bun expose no equivalent",
-    issue: DERIVED_SCOPE,
-  },
+/** Suites that need the repository plugin configured by the Bun and Deno hosts. */
+const NODE_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
   {
     path: "packages/cli/tests/testing-execution-host-native.test.ts",
     reason:
-      'its subject is the configured native Plugin an isolated run child initializes, which comes from @executablemd/git/deno and which only Deno and the compiled binary configure. What a child does with the *selected* value — that a test root hands its host="run" child what the host chose, reinstalled in the child\'s own scope after its working directory — is proven portably by packages/cli/tests/testing-execution-host.test.ts, which runs everywhere',
+      "the isolated run child initializes the native repository plugin and uses its advisory lock, which the Node host cannot supply",
     issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/cli/tests/retained-repository-push.test.ts",
-    reason:
-      "the subject is a REPL entry's native publication: it clones a managed checkout, reads and pushes to a real bare remote with real `git` children, holds that checkout's managed slot under a kernel-released exclusive advisory lock taken through the Deno runtime, and cuts an entry mid-command. The saved request, its admission and the owner-specified worker are provider-neutral and are proven on every runtime by packages/cli/tests/retained-repository-push-records.test.ts and packages/git/tests/git-host-owned.test.ts; that a runtime without the provider refuses <Git.Push /> before any native operation is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/cli/tests/retained-repository-pull-request.test.ts",
-    reason:
-      "the subject is a REPL entry's native pull request: it clones a managed checkout and publishes to a real bare remote with real `git` children, holds that checkout's managed slot under a kernel-released exclusive advisory lock taken through the Deno runtime, and reaches a GitHub model over a loopback listener. The saved request, the mixed Push and pull-request admission and the owner-specified worker are provider-neutral and are proven on every runtime by packages/cli/tests/retained-repository-pull-request-records.test.ts and packages/git/tests/git-host-owned.test.ts; that a runtime without the provider refuses <PullRequest> and its evidence reads before any native or remote operation is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
-    issue: "https://github.com/taras/executable.md/issues/967",
   },
   {
     path: "packages/cli/tests/repl-project-items-deno.test.ts",
     reason:
-      "exercises the production REPL entry installation and launches the Deno ordinary command against a loopback GitHub; only Deno and the compiled binary install that Git provider. The provider-free Project.Items refusal and registration are covered on all runtimes by packages/cli/tests/run-composition.test.ts.",
+      "the shipped command must install the native GitHub projects provider to exercise project reads, which the Node host does not install",
     issue: "https://github.com/taras/executable.md/issues/1552",
+  },
+  {
+    path: "packages/git/tests/credential-helper.test.ts",
+    reason:
+      "the suite drives the source credential helper through Git, using the Deno or Bun launcher supported by the native repository host",
+    issue: "https://github.com/taras/executable.md/issues/522",
   },
 ];
 
@@ -368,7 +287,7 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
   deno: [...COMPILED_BINARY, ...BUN_STANDALONE],
   node: [
     ...DENO_ONLY_TOOLING,
-    ...DENO_ONLY_REPOSITORY_PROVIDER,
+    ...NODE_ONLY_REPOSITORY_PROVIDER,
     {
       path: "packages/cli/tests/repl-pull-request-checks-watch.test.ts",
       reason:
@@ -378,12 +297,7 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
     ...COMPILED_BINARY,
     ...BUN_STANDALONE,
   ],
-  bun: [
-    ...DENO_ONLY_TOOLING,
-    ...DENO_ONLY_REPOSITORY_PROVIDER,
-    ...COMPILED_BINARY,
-    ...BUN_TARGET_HOSTS,
-  ],
+  bun: [...DENO_ONLY_TOOLING, ...COMPILED_BINARY, ...BUN_TARGET_HOSTS],
 };
 
 /** Node alone cannot run this one, so it belongs to no list Node shares with Bun. */
@@ -392,6 +306,13 @@ exclusions.node.push({
   reason:
     "every case takes a kernel advisory lock and races it against real processes. Deno takes one through `Deno.FsFile` and Bun through `bun:ffi`; Node exposes neither, so there is no lock to exercise",
   issue: "https://github.com/taras/executable.md/issues/1831",
+});
+
+exclusions.node.push({
+  path: "packages/cli/tests/retained-repository-lifecycle.test.ts",
+  reason:
+    "holds managed slots and the retired common-directory sidecar under kernel-released exclusive advisory locks, and launches a second process of the invoking runtime to hold one across processes; Deno and Bun provide real lock openers, while Node exposes no equivalent",
+  issue: DERIVED_SCOPE,
 });
 
 exclusions.node.push(
@@ -466,5 +387,65 @@ exclusions.node.push(
     reason:
       "the lexical Repository cases require a kernel advisory lock, which Node cannot provide",
     issue: "https://github.com/taras/executable.md/issues/1815",
+  },
+  {
+    path: "packages/cli/tests/retained-repository-selection.test.ts",
+    reason:
+      "managed REPL selection holds checkout slots under kernel advisory locks, which Node cannot provide",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/cli/tests/retained-repository-push.test.ts",
+    reason:
+      "the retained publication suite makes real Git pushes from a managed checkout under the production advisory lock, which the Node test host cannot open",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/cli/tests/retained-repository-pull-request.test.ts",
+    reason:
+      "the retained pull-request suite uses a managed checkout and calls a loopback GitHub model, and the Node test host cannot open the managed checkout advisory lock",
+    issue: "https://github.com/taras/executable.md/issues/967",
+  },
+  {
+    path: "packages/core/tests/syntax-loaded-copy.test.ts",
+    reason:
+      "a separately bundled module exercises the identity boundary; the test uses the invoking runtime’s bundler, which Node does not ship",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/core/tests/loaded-copy-files.test.ts",
+    reason:
+      "a separately bundled module exercises the identity boundary; the test uses the invoking runtime’s bundler, which Node does not ship",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/agent/tests/agent-session-use-loaded-copy.test.ts",
+    reason:
+      "a separately bundled module exercises the identity boundary; the test uses the invoking runtime’s bundler, which Node does not ship",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/acp/tests/loaded-copy.test.ts",
+    reason:
+      "the suite runs the ACP provider against independent bundles of Agent and Core built by the invoking runtime, which Node does not provide",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/acp/tests/session-route.test.ts",
+    reason:
+      "the durable construction-route suite tests the production filesystem adapter and races independent processes; Node does not own durable sessions",
+    issue: "https://github.com/taras/executable.md/issues/519",
+  },
+  {
+    path: "packages/runtime/tests/agent-session-coordinator.test.ts",
+    reason:
+      "the ownership coordinator races live host processes against production advisory locks, which the Node host cannot provide",
+    issue: "https://github.com/taras/executable.md/issues/517",
+  },
+  {
+    path: "packages/cli/tests/compiled-upgrade.test.ts",
+    reason:
+      "the compiled upgrade policy takes a production advisory lock and races a separate holder; the Node test host has no descriptor lock opener",
+    issue: "https://github.com/taras/executable.md/issues/681",
   },
 );

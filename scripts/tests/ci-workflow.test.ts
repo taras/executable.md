@@ -194,9 +194,6 @@ const STANDALONE_BUN_SUITES = [
   "scripts/tests/bun-sidekick-sessions.test.ts",
 ];
 
-const HOSTED_RUNTIME_CONDITION =
-  "github.run_attempt != '1' || fromJSON(needs.runtime-plan.outputs.plan).local_jobs != 'all'";
-
 /** The three sharded runtime jobs, by job ID. */
 const RUNTIME_JOBS: Record<string, Runtime> = {
   "test-deno": "deno",
@@ -296,7 +293,6 @@ function runGreen(
   commandText: string,
   values: Record<string, string>,
   occasion: Occasion,
-  privateRun?: { attempt: string; selection: string; proof: string },
 ): Operation<ProcessResult> {
   return scoped(function* () {
     // A rejected aggregate prints `::error::`, which a CI runner reading this
@@ -307,21 +303,8 @@ function runGreen(
       env: {
         PATH: "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
         ...EVENTS[occasion],
-        GITHUB_RUN_ID: "42",
-        GITHUB_RUN_ATTEMPT: privateRun?.attempt ?? "1",
         RESULTS: JSON.stringify(
-          Object.fromEntries(
-            Object.entries(values).map(([key, result]) => {
-              if (privateRun && key === "runtime-plan") {
-                const plan = JSON.stringify({ local_jobs: privateRun.selection });
-                return [key, { result, outputs: { plan } }];
-              }
-              if (privateRun && key === "runtime-results") {
-                return [key, { result, outputs: { verified: privateRun.proof } }];
-              }
-              return [key, { result }];
-            }),
-          ),
+          Object.fromEntries(Object.entries(values).map(([key, result]) => [key, { result }])),
         ),
       },
     }).join();
@@ -551,6 +534,47 @@ describe("failed test journals", () => {
 });
 
 describe("the sharded runtime jobs", () => {
+  it("keeps the hosted matrix when a PR targets a stack branch", function* () {
+    const parsed = yield* workflow();
+    const planner = matrixJob(parsed, "runtime-plan").steps[0];
+    expect(planner?.env?.ENABLED).toContain(
+      "github.event_name == 'pull_request' && github.base_ref == 'main' &&",
+    );
+    const directory = yield* useTempDirectory("ci-runtime-plan-");
+    const output = join(directory, "output");
+    for (const [base, selection, expected] of [
+      ["main", "node-1", "node-1"],
+      ["main", "bun-2,node-1,bun-1,deno-1", "bun-1,bun-2,deno-1,node-1"],
+      ["main", "node-1,node-1", ""],
+      ["prerequisite", "node-1", ""],
+      ["", "node-1", ""],
+      ["main", "all", ""],
+      ["main", "node-1,node-2,node-3,node-4,node-5", ""],
+    ] as const) {
+      yield* writeTextFile(output, "");
+      yield* exec("/bin/bash", {
+        arguments: [
+          "-ec",
+          'gh() { [[ "$2" == repos/taras/executable.md/pulls/42 && -n "$BASE" ]] && echo "$BASE"; }\n' +
+            (planner?.run ?? ""),
+        ],
+        env: {
+          PATH: "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
+          ENABLED: "true",
+          SELECTION: selection,
+          GITHUB_EVENT_NAME: "pull_request",
+          GITHUB_REPOSITORY: "taras/executable.md",
+          PR_NUMBER: "42",
+          BASE: base,
+          GITHUB_OUTPUT: output,
+        },
+      }).expect();
+      const plan = object(JSON.parse((yield* readTextFile(output)).replace(/^plan=/, "")), "plan");
+      expect(plan.local_jobs).toEqual(expected);
+      expect(plan.node).toEqual(expected ? [{ shard: 1 }] : []);
+    }
+  });
+
   /**
    * The job IDs are unchanged on purpose. GitHub waits for a whole matrix
    * behind one ID, so `green.needs` keeps working without learning what a shard
@@ -669,7 +693,7 @@ describe("the sharded runtime jobs", () => {
 
     expect(matches).toEqual([{ id: "test-bun", if: "matrix.shard == 1" }]);
     expect(bun.strategy?.shards).toContain(1);
-    expect(bun.if).toEqual(HOSTED_RUNTIME_CONDITION);
+    expect(bun.if).toBeUndefined();
     expect(green(parsed).needs).toContain("runtime-results");
     expect(green(parsed).needs).toContain("test-bun");
   });
@@ -2376,33 +2400,12 @@ describe("the CI workflow aggregate", () => {
    * indistinguishable from "this job passed". Two jobs are conditional now, so
    * the accepted result is per job and per event instead.
    */
-  it("requires current proof to replace all three hosted runtime matrices", function* () {
-    const parsed = yield* workflow();
-    const script = command(green(parsed));
-    const values = required(parsed, "pull-request");
-    for (const id of Object.keys(RUNTIME_JOBS)) {
-      values[id] = "skipped";
-    }
-    const valid = { attempt: "1", selection: "all", proof: "xmd-runtime/42/1" };
-    expectExit(yield* runGreen(script, values, "pull-request", valid), "zero", valid);
-    for (const invalid of [
-      { ...valid, proof: "" },
-      { ...valid, proof: "xmd-runtime/41/1" },
-      { ...valid, attempt: "2" },
-      { ...valid, selection: "node-1" },
-    ]) {
-      expectExit(yield* runGreen(script, values, "pull-request", invalid), "nonzero", invalid);
-    }
-    for (const job of ["runtime-plan", "runtime-results", "test-node", "test-bun", "test-deno"]) {
-      const failed = { ...values, [job]: "failure" };
-      expectExit(yield* runGreen(script, failed, "pull-request", valid), "nonzero", { job });
-    }
-  });
-
   it("rejects an unexpected skip from a job that always runs", function* () {
     const parsed = yield* workflow();
     const commandText = command(green(parsed));
     const unconditional = [
+      "runtime-plan",
+      "runtime-results",
       "lint",
       "test-deno",
       "repl-bench",
@@ -2577,8 +2580,7 @@ describe("the correctness jobs composability no longer duplicates", () => {
       const found = jobs[id];
       expect({ id, present: found !== undefined }).toEqual({ id, present: true });
       expect(runs(found!)).toContain(invocation);
-      // Only the verified full private partition can replace all three matrices.
-      expect(found!.if).toEqual(HOSTED_RUNTIME_CONDITION);
+      expect(found!.if).toBeUndefined();
     }
   });
 

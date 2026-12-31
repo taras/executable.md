@@ -60,6 +60,8 @@ import { FormOpener } from "../../packages/web/src/opener.ts";
 import { SECURITY_HEADERS } from "../../packages/web/src/page.ts";
 import { FormResponder, submitForm } from "../../packages/web/src/responder.ts";
 import { portRefuses } from "../../packages/web/tests/server-support.ts";
+import { expectPackagedPlan } from "./packaged-plan-catalog.ts";
+import { compiledFormDispatchCases } from "./component-form-dispatch-cases.ts";
 import { bridgeProgram, compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
 import { readWorkspaceManifests } from "../setup-bun-deps.ts";
@@ -617,6 +619,17 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     binary = yield* build();
   });
 
+  compiledFormDispatchCases(function* () {
+    const xmd = yield* useElsewhere(binary);
+    return {
+      directory: xmd.directory,
+      *run(args) {
+        const result = yield* xmd.run(args);
+        return { code: result.code ?? 1, output: result.stdout + result.stderr };
+      },
+    };
+  });
+
   it("renders eval blocks as the source entrypoint does, installing nothing", function* () {
     const xmd = yield* useElsewhere(binary);
     for (const [name, source, rendered] of [
@@ -705,6 +718,12 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const plan = yield* xmd.run(["syntax", "Plan"]);
     expect(plan.code).toBe(0);
     expect(plan.stdout).toContain("### `<Plan>`");
+    const catalog = yield* xmd.run(["syntax", "--json", "--include", xmd.directory]);
+    expect(catalog.code).toBe(0);
+    const entries = JSON.parse(catalog.stdout).categories.flatMap(
+      (category: { entries: unknown[] }) => category.entries,
+    );
+    yield* expectPackagedPlan(entries);
   });
 
   it("names the packaged document a build left out", function* () {

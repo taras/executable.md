@@ -15,6 +15,7 @@
     "scripts/test-bun-setup.ts",
     "scripts/validate-documentation.ts",
     "scripts/verify-clean-bun.ts",
-    "scripts/verify-ghostty-bun.ts"
+    "scripts/verify-ghostty-bun.ts",
+    "scripts/verify-npm-bun.ts"
   ]
 }

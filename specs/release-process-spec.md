@@ -832,11 +832,19 @@ repository license. Workspace dependencies stay external and carry release
 version ranges. Builds use the prepared dependency graph. Packing disables
 lifecycle scripts.
 
-Install the resulting tarballs together in a separate consumer with local
-overrides for the workspace packages. Verify the public imports and
-declaration resolution, the installed CLI version and document execution,
-and the packaged component help. This command produces local rehearsal
-artifacts. The tagged publish workflow uses the production path in §3.
+Verify the tarballs in a separate Bun consumer:
+
+```sh
+bun --no-install --no-env-file scripts/verify-npm-bun.ts 0.16.0 /path/to/new-directory/tarballs
+```
+
+The verifier requires the exact workspace package set and installs it with
+local overrides. It checks the installed names and versions, typechecks and
+runs a consumer of the public exports, then runs the installed CLI to check
+its version, document execution and packaged Plan help. Only installation
+uses the registry to resolve external dependencies. The rehearsal workflow
+uploads the verified tarballs as `bun-npm-rehearsal`. Tagged publication uses
+the production path in §3.
 
 ### The standalone Bun build
 

@@ -6,12 +6,17 @@ import { join } from "node:path";
 import { exec } from "@effectionx/process";
 import { readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { describe, it } from "@executablemd/test-support/bdd";
-import { cliCommand, launchEnvironment } from "@executablemd/test-support/launch";
+import {
+  cliCommand,
+  cliRuntime,
+  launchEnvironment,
+  shellQuote,
+} from "@executablemd/test-support/launch";
 import { expect } from "@executablemd/test-support/expect";
 import { ensure, until } from "effection";
 import { ENDPOINT, ISSUE, ORG, USER, attributes } from "./support/repl-project-items-fixtures.ts";
 
-describe("GitHub project reads in the shipped Deno command", () => {
+describe("GitHub project reads in the shipped command", () => {
   it("uses the private fallback for ordinary runs, whatever the project list says", function* () {
     expect(ProjectGitHubSource.defaultValue).toBeUndefined();
     expect(yield* ProjectGitHubSource.get()).toBeUndefined();
@@ -92,17 +97,19 @@ describe("GitHub project reads in the shipped Deno command", () => {
       ],
     }).expect();
 
-    const entry = new URL("../src/deno.ts", import.meta.url);
+    const bun = cliRuntime() === "bun";
+    const entry = new URL(bun ? "../src/bun.ts" : "../src/deno.ts", import.meta.url);
     const config = new URL("../../../deno.json", import.meta.url);
     const launcher = join(root, "cli.mjs");
     // Keep the shipped command assembly and route its GitHub transport to the fixture.
     yield* writeTextFile(
       launcher,
-      `const send = globalThis.fetch;
+      `import process from "node:process";
+const send = globalThis.fetch;
 globalThis.fetch = (input, options) => {
   const url = new URL(input);
   const endpoint = ${JSON.stringify(endpoint)};
-  if (Deno.args[0] === "run" && url.origin === ${JSON.stringify(ENDPOINT)}) {
+  if (process.argv[2] === "run" && url.origin === ${JSON.stringify(ENDPOINT)}) {
     return send(endpoint + url.pathname + url.search, options);
   }
   throw new Error("Unexpected GitHub endpoint: " + url.origin);
@@ -111,19 +118,13 @@ await import(${JSON.stringify(entry.href)});
 `,
     );
     const { command } = cliCommand([]);
+    const flags = bun
+      ? []
+      : ["run", "--quiet", "--allow-all", "--deny-net=api.github.com", "--config", config.pathname];
     const launch = (args: string[], configuration?: string) =>
-      exec(command, {
+      exec(shellQuote(command), {
         cwd: root,
-        arguments: [
-          "run",
-          "--quiet",
-          "--allow-all",
-          "--deny-net=api.github.com",
-          "--config",
-          config.pathname,
-          launcher,
-          ...args,
-        ],
+        arguments: [...flags, launcher, ...args],
         env: launchEnvironment({
           ...env,
           ...(configuration === undefined ? {} : { XMD_WORKFLOW_GITHUB_PROJECTS: configuration }),

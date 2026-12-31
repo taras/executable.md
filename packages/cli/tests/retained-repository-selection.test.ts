@@ -1,3 +1,4 @@
+import { testManagedGitLockOptions } from "../../git/tests/support/managed-lock.ts";
 /**
  * What one REPL entry's Repository and Worktree selections retain, replay and
  * refuse to repeat.
@@ -44,7 +45,7 @@ import { createHash } from "node:crypto";
 import { ensureDir, FsApi } from "@effectionx/fs";
 import { Permissions } from "@executablemd/runtime";
 import { Repository } from "@executablemd/git/api";
-import { denoReplEntry } from "../src/deno-repositories.ts";
+import { nativeReplEntry } from "../src/deno-repositories.ts";
 import { entryInitialBindings } from "../src/repl/model.ts";
 import { initialState } from "../src/repl/application.ts";
 import { encodeLocation } from "../src/repl/route.ts";
@@ -346,6 +347,7 @@ function run(
     yield* Execution.around({
       *init(_args, next): Operation<void> {
         yield* useReplRepositoryRecording({
+          ...testManagedGitLockOptions(),
           operations: countingOperations(counted, options.barrier, trace),
           ...(managed === undefined ? {} : { root: managed }),
         });
@@ -1336,9 +1338,10 @@ describe("1113: repositories use the selected project and configured managed roo
         const host = yield* useMountedHost({
           projectCwd: fixture.root,
           hostFiles: true,
-          entryInstallation: denoReplEntry(
+          entryInstallation: nativeReplEntry(
             { runtime: "source", platform: "unix", execPath: cliCommand([]).command },
             fixture.managed,
+            testManagedGitLockOptions().lockOpener,
           ),
         });
         let execution = "";
@@ -1508,9 +1511,10 @@ describe("1113: repositories use the selected project and configured managed roo
           const independent = yield* useMountedHost({
             projectCwd: fixture.root,
             hostFiles: true,
-            entryInstallation: denoReplEntry(
+            entryInstallation: nativeReplEntry(
               { runtime: "source", platform: "unix", execPath: cliCommand([]).command },
               fixture.managed,
+              testManagedGitLockOptions().lockOpener,
             ),
           });
           const page = yield* useReplPage({ host: independent });

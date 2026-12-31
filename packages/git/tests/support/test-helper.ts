@@ -1,15 +1,11 @@
+import { cliRuntime } from "@executablemd/test-support/launch";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import type { HelperAssembly } from "../../src/deno/composition/credential-helper.ts";
 
-/**
- * The helper assembly a suite runs under.
- *
- * Stated here for the same reason an entrypoint states it: what is executing is
- * a fact about the program, and a suite runs from Deno source on this platform.
- */
+/** The source helper assembly for the runtime running the suite. */
 export const TEST_HELPER: HelperAssembly = {
-  runtime: "source",
+  runtime: cliRuntime() === "bun" ? "bun-source" : "source",
   platform: "unix",
   execPath: process.execPath,
   modulePath: fileURLToPath(new URL("./credential-helper-entry.ts", import.meta.url)),

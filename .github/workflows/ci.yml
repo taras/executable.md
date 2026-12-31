@@ -87,11 +87,12 @@ jobs:
       - name: Lint + Format + dead code
         run: pnpm lint
 
-  # Resolve a single partition before expanding any matrix. No checkout,
-  # secrets or write permissions. Only validated shard names reach outputs.
+  # A stack targeting main can trigger CI for PRs based on other branches.
+  # Check the direct base the same way the broker does before excluding jobs.
   runtime-plan:
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      pull-requests: read
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
     steps:
@@ -102,24 +103,30 @@ jobs:
                 github.repository_id == '1175970750' && github.actor_id == '74687' &&
                 github.run_attempt == '1' &&
                 (github.event_name == 'push' ||
-                  (github.event.pull_request.head.repo.id == 1175970750 &&
+                  (github.event_name == 'pull_request' && github.base_ref == 'main' &&
+                   github.event.pull_request.head.repo.id == 1175970750 &&
                    github.event.pull_request.user.id == 74687)) }}
           SELECTION: ${{ vars.XMD_LOCAL_SHARDS }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ $ENABLED == true && -n $SELECTION && $GITHUB_EVENT_NAME == pull_request ]]; then
+            if ! base=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .base.ref) || [[ $base != main ]]; then
+              export ENABLED=false
+            fi
+          fi
           python3 - <<'PY'
           import json, os
           totals = {"bun": 14, "node": 14, "deno": 22}
           shards = {key: range(1, n + 1) for key, n in totals.items()}
           allowed = {f"{key}-{i}" for key, indices in shards.items() for i in indices}
           chosen = os.environ["SELECTION"].split(",")
-          if (os.environ["ENABLED"] != "true" or not 1 <= len(chosen) <= 12
+          if (os.environ["ENABLED"] != "true" or not 1 <= len(chosen) <= 4
                   or len(set(chosen)) != len(chosen) or not set(chosen) <= allowed):
               chosen = []
-          if os.environ["ENABLED"] == "true" and os.environ["SELECTION"] == "all":
-              chosen = sorted(allowed)
           # Keep the gate and all three matrices in one output. A missing
           # output must never silently detach an exclusion from its verifier.
-          plan = {"local_jobs": "all" if len(chosen) == 50 else ",".join(sorted(chosen))}
+          plan = {"local_jobs": ",".join(sorted(chosen))}
           for key, indices in shards.items():
               plan[key] = [{"shard": i} for i in indices if f"{key}-{i}" in chosen]
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
@@ -130,8 +137,6 @@ jobs:
   # them in every consumer and change the matrix identity on a mixed retry.
   runtime-results:
     needs: [runtime-plan]
-    outputs:
-      verified: ${{ steps.private.outputs.verified }}
     strategy:
       matrix:
         private_ci: &private_ci >-
@@ -169,7 +174,6 @@ jobs:
           echo "::error::Missing hosted runtime shards. Start a fresh CI event."
           exit 1
       - name: Require the private results for this attempt
-        id: private
         if: matrix.private_ci
         timeout-minutes: 300
         env:
@@ -183,10 +187,7 @@ jobs:
             if result=$(gh api "$endpoint" | jq -r --arg context "$context" '
               [.[] | select(.context == $context and .creator.id == 74687)][0].state // "missing"'); then
               case "$result" in
-                success)
-                  echo "verified=$context" >> "$GITHUB_OUTPUT"
-                  exit 0
-                  ;;
+                success) exit 0 ;;
                 pending) acknowledged=true ;;
                 failure|error) echo "::error::Private runtime shards failed"; exit 1 ;;
               esac
@@ -211,7 +212,6 @@ jobs:
   # removing.
   test-deno:
     needs: [runtime-plan]
-    if: github.run_attempt != '1' || fromJSON(needs.runtime-plan.outputs.plan).local_jobs != 'all'
     name: test-deno (${{ matrix.shard }}/22)
     strategy:
       fail-fast: false
@@ -1083,7 +1083,6 @@ jobs:
 
   test-node:
     needs: [runtime-plan]
-    if: github.run_attempt != '1' || fromJSON(needs.runtime-plan.outputs.plan).local_jobs != 'all'
     name: test-node (${{ matrix.shard }}/14)
     strategy:
       fail-fast: false
@@ -1136,7 +1135,6 @@ jobs:
 
   test-bun:
     needs: [runtime-plan]
-    if: github.run_attempt != '1' || fromJSON(needs.runtime-plan.outputs.plan).local_jobs != 'all'
     name: test-bun (${{ matrix.shard }}/14)
     strategy:
       fail-fast: false
@@ -1199,8 +1197,6 @@ jobs:
   # satisfied. So the requirement is per event instead. `main-green` runs on a
   # pull request and may be skipped on a push; `composability` runs on a push and
   # on a `ci-main-red-fix` pull request, and may be skipped on an ordinary one.
-  # In all-private mode the aggregate requires the matching verifier proof
-  # and all three hosted matrices to be skipped together on attempt one.
   # Every other job must succeed outright — an unexpected skip is an unproven
   # job, which is exactly what this check exists to catch.
   green:
@@ -1234,18 +1230,9 @@ jobs:
           set -euo pipefail
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' | sort
           echo "event=$EVENT repair=$REPAIR"
-          unproven=$(echo "$RESULTS" | jq -r --arg event "$EVENT" --arg repair "$REPAIR" \
-            --arg context "xmd-runtime/${GITHUB_RUN_ID:-}/1" --arg attempt "${GITHUB_RUN_ATTEMPT:-}" '
-            . as $jobs |
-            ($attempt == "1" and
-             $jobs["runtime-plan"].result == "success" and
-             (($jobs["runtime-plan"].outputs.plan // "{}" | fromjson).local_jobs == "all") and
-             $jobs["runtime-results"].result == "success" and
-             $jobs["runtime-results"].outputs.verified == $context) as $verified |
+          unproven=$(echo "$RESULTS" | jq -r --arg event "$EVENT" --arg repair "$REPAIR" '
             def required($job):
-              if $verified and (["test-node","test-bun","test-deno"] | index($job)) != null then
-                ["skipped"]
-              elif $job == "main-green" then
+              if $job == "main-green" then
                 (if $event == "push" then ["success", "skipped"] else ["success"] end)
               elif $job == "composability" then
                 (if $event == "push" or $repair == "true"

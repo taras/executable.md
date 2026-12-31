@@ -10,17 +10,15 @@
  * processes adopted the same one.
  */
 import { main, sleep, until } from "effection";
-import { stat } from "node:fs/promises";
-import { createDenoSessionRouteStore } from "../../src/session-route.ts";
+import { stat, writeFile } from "node:fs/promises";
+import process from "node:process";
+import { durableRouteStore } from "./session-route-store.ts";
 import type { AgentSessionRouteV1 } from "../../src/session-route.ts";
 
 await main(function* () {
-  const [root, sessionKey, nativeSessionId, ready] = Deno.args;
+  const [root, sessionKey, nativeSessionId, ready] = process.argv.slice(2);
 
-  const store = createDenoSessionRouteStore(root!);
-  if (!store) {
-    throw new Error("this host keeps no durable routes");
-  }
+  const store = durableRouteStore(root!);
 
   const candidate: AgentSessionRouteV1 = {
     schema: "session-route.v1",
@@ -34,8 +32,7 @@ await main(function* () {
     launcher: "claude",
   };
 
-  // The parent starts both children and then creates this file, so neither one
-  // reaches `publish` before the other exists.
+  yield* until(writeFile(`${ready}.${nativeSessionId}`, "ready"));
   while (
     !(yield* until(
       stat(ready!).then(
