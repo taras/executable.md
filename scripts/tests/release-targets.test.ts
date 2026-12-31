@@ -2,7 +2,12 @@ import matter from "gray-matter";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import type { Operation } from "effection";
-import { readTextFile } from "@effectionx/fs";
+import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
+import { exec, useQuietProcessOutput } from "@executablemd/runtime";
+import { useTempDirectory } from "@executablemd/test-support/temp";
+import { createHash } from "node:crypto";
+import process from "node:process";
+import { pathToFileURL } from "node:url";
 
 import { compileArguments } from "../lib/compile.ts";
 import {
@@ -587,5 +592,134 @@ describe("release.yml binary attestation", () => {
     // And a failed attestation withholds it too, because the attestation and
     // the publish share one job: the step after a failed one never runs.
     expect(jobOf(yield* releaseWorkflow(), "release").needs).toEqual("build");
+  });
+});
+
+/** The step whose shell admits a promoted artifact, by the name it carries. */
+const VERIFY_STEP = "Verify the received release assets against the shipped table";
+
+/** The shipped table itself, copied into a fixture so the step can read it. */
+const SHIPPED_TABLE = new URL("../../packages/cli/src/release-targets.ts", import.meta.url);
+
+/** This process's environment, with anything unset dropped. */
+function inheritedEnvironment(): Record<string, string> {
+  const environment: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === "string") {
+      environment[key] = value;
+    }
+  }
+  return environment;
+}
+
+/**
+ * A named step's `run:` body, dedented exactly as the runner receives it.
+ *
+ * Lifted rather than restated, the way
+ * `scripts/tests/publishable-membership-agreement.test.ts` lifts the preflight
+ * gate: a copy of the shell here would be a second answer to what the release
+ * admits, and the copy is the one that would stay correct.
+ */
+function* stepScript(url: URL, name: string): Operation<string> {
+  const lines = (yield* readTextFile(url)).split("\n");
+  const step = lines.findIndex((line) => line.includes(`name: ${name}`));
+  expect(step).toBeGreaterThan(-1);
+  const opens = lines.findIndex((line, index) => index > step && line.trim() === "run: |");
+  expect(opens).toBeGreaterThan(step);
+
+  const indent = lines[opens]!.length - lines[opens]!.trimStart().length + 2;
+  const body: string[] = [];
+  for (const line of lines.slice(opens + 1)) {
+    if (line.trim() !== "" && line.search(/\S/) < indent) {
+      break;
+    }
+    body.push(line.slice(indent));
+  }
+
+  return `${body.join("\n")}\n`;
+}
+
+/**
+ * A scratch copy of what the `release` job downloads: the executables the
+ * shipped table names, and the `checksums.txt` the rehearsal's assemble job
+ * writes for them — one GNU text-mode record each, terminated.
+ *
+ * `trailer` is appended to that file verbatim, so a case can add a record the
+ * file never terminates.
+ */
+function* promoted(trailer: (records: readonly string[]) => string): Operation<string> {
+  const root = yield* useTempDirectory("release-promotion-");
+  for (const directory of ["packages/cli/src", "dist", "runner-temp"]) {
+    yield* ensureDir(pathToFileURL(`${root}/${directory}/`));
+  }
+  yield* writeTextFile(
+    pathToFileURL(`${root}/packages/cli/src/release-targets.ts`),
+    yield* readTextFile(SHIPPED_TABLE),
+  );
+
+  const records: string[] = [];
+  for (const { artifact } of PUBLISHED_TARGETS) {
+    const bytes = `bytes of ${artifact}\n`;
+    yield* writeTextFile(pathToFileURL(`${root}/dist/${artifact}`), bytes);
+    records.push(`${createHash("sha256").update(bytes).digest("hex")}  ${artifact}`);
+  }
+  yield* writeTextFile(
+    pathToFileURL(`${root}/dist/checksums.txt`),
+    `${records.map((record) => `${record}\n`).join("")}${trailer(records)}`,
+  );
+
+  return root;
+}
+
+/** The lifted step's exit status over one scratch promoted artifact. */
+function* admits(trailer: (records: readonly string[]) => string): Operation<number> {
+  const root = yield* promoted(trailer);
+  yield* writeTextFile(
+    pathToFileURL(`${root}/verify.sh`),
+    yield* stepScript(RELEASE_WORKFLOW, VERIFY_STEP),
+  );
+  // Sourced through a wrapper so a host without GNU coreutils — every macOS
+  // one — reaches the same `shasum -a 256` the rehearsal falls back to when it
+  // records a candidate's checksum. On a runner the real command wins and this
+  // defines nothing.
+  yield* writeTextFile(
+    pathToFileURL(`${root}/run.sh`),
+    [
+      "if ! command -v sha256sum >/dev/null 2>&1; then",
+      '  sha256sum() { shasum -a 256 "$@"; }',
+      "fi",
+      ". ./verify.sh",
+      "",
+    ].join("\n"),
+  );
+
+  yield* useQuietProcessOutput();
+  const run = yield* exec({
+    command: ["bash", "run.sh"],
+    cwd: root,
+    // Merged, not replaced: the step reaches `bun` through the caller's PATH.
+    env: { ...inheritedEnvironment(), RUNNER_TEMP: `${root}/runner-temp` },
+  });
+
+  return run.exitCode;
+}
+
+/**
+ * The gate standing in front of publication is shell, and every assertion above
+ * reads it rather than running it. These run it.
+ *
+ * `while IFS= read -r line` alone returns non-zero at an EOF no newline
+ * terminates and skips that record, so a sixth duplicate line written without a
+ * trailing newline stayed out of the name set the step diffs while
+ * `sha256sum --check` and `actions/attest` both read it — a release publishing a
+ * `checksums.txt` that names one artifact twice, which `xmd upgrade` refuses.
+ */
+describe("the release asset admission shell", () => {
+  it("admits the assembled set the rehearsal uploads", function* () {
+    expect(yield* admits(() => "")).toBe(0);
+  });
+
+  it("refuses a duplicate record the file never terminates", function* () {
+    expect(yield* admits((records) => records[0]!)).not.toBe(0);
   });
 });

@@ -744,15 +744,16 @@ inputs name it. A package that ships its *first* document adds one entry to
 The imported prepared Claude module travels through the canonical graph for every target; no whole producer tree or archive is included (§11). The prepared terminal runtime's modules travel the same way, and its notice is one named include (§12). The prepared Ghostty module and
 its notice travel through the same compile inputs (§14).
 
-`deno compile` embeds what `--include` names and nothing else, and reports no
+A compiler embeds what the asset list names and nothing else, and reports no
 omission: the binary compiles, runs, and fails at the moment a person asks it
-for the asset that was left out. Three sites compile the `xmd` entrypoint —
-`deno task build`, `release.yml`'s matrix, and `verify:clean`'s release phase —
-and while each carried its own copy of the list they disagreed. The release's
+for the asset that was left out. Three sites build the `xmd` entrypoint —
+`deno task build`, `verify:clean`'s release phase, and the native Bun build
+every release target runs (§15) — and while each carried its own copy of the
+list they disagreed. The release's
 copy named no `components.md`, so every published binary through v0.12.0 lists
 every component and answers `xmd syntax TempDir` with a missing-asset error;
 `verify:clean`'s copy also omitted `packages/cli/src/documents`, so it proved a
-binary narrower than the one a release publishes.
+binary narrower than the one a release published.
 
 `scripts/lib/compile.ts` is therefore the one source. It owns the entrypoint,
 the flags, and every embedded asset, in three lists that differ in how they are
@@ -1135,11 +1136,11 @@ directory nor `--include` can answer for the product's own documentation:
 
 It runs in two places against one script. `ci.yml`'s `smoke` job runs it against
 the `dist/xmd` the README's Build target produced, so a dropped include fails a
-pull request. `release.yml` runs it against `dist/${{ matrix.artifact }}` on the
-runnable `x86_64-unknown-linux-gnu` member — a cross-compiled binary cannot be
-run by the job that produced it — after the compile and **before** the
-attestation, so a build that cannot document its own components never becomes an
-attested subject and never reaches the artifact set `release` downloads.
+pull request. The release build runs it against every candidate, right after
+that candidate is built and **before** it is uploaded (§15): each target builds
+on its own native runner, so each binary can be asked whether its packaged
+assets are there, and one that cannot document its own components never reaches
+the assembled artifact a release promotes, attests or publishes.
 
 
 ## 11. Prepared Claude adapter
@@ -1204,7 +1205,9 @@ removed. A write or rename that has started is waited for too: before the rename
 the previous module is untouched, and a rename that completes leaves the new one.
 
 Each `standalone-bun` row runs `--compare` once, against the module Deno prepared on
-Linux. That module stays the input of the row's suites and of every release.
+Linux. That module stays the input of the row's suites and of every npm and JSR
+release. A binary release prepares its own with Bun on each native runner
+(§15).
 
 ### Maintained Codex adapter
 
@@ -1293,7 +1296,8 @@ moment between the two renames when neither is there, and one preparation at a t
 may publish to a checkout. If putting it back fails, the error names where it is kept.
 
 These native rows check the runtime Deno prepared on Linux x64, which stays the input
-of every suite and of every release:
+of every suite and of every npm and JSR release; a binary release prepares its
+own with Bun (§15):
 
 | Target | Check |
 | --- | --- |
@@ -1438,7 +1442,8 @@ that completes leaves the new one. When removing the target or stopping a tool
 fails too, the first failure is reported first.
 
 These native rows check the module Deno prepared on Linux x64, which stays the input
-of every suite and of every release:
+of every suite and of every npm and JSR release; a binary release prepares its
+own with Bun (§15):
 
 | Target | Check |
 | --- | --- |
