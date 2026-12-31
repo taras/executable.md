@@ -101,10 +101,8 @@ export type ReplPresentationRole =
   | "waiting"
   /** The heading over what the Sidekick asks. */
   | "waiting-strong"
-  /** The Sidekick's loop toggle while it is on. */
-  | "loop-on"
-  /** The Sidekick's loop toggle while it is off, which focus does not brighten. */
-  | "loop-off"
+  /** What a loop the person changed is said in, on its button and its heading. */
+  | "loop-customized"
   /** A filled button's title while it has something to act on. */
   | "button-title"
   /** The title of a button that stops the Round or Sidekick. */
@@ -403,8 +401,8 @@ export const REPL_PALETTE = Object.freeze({
   inactiveAction: 0x495259,
   /** The title of a button that stops the Round or Sidekick. */
   stopTitle: 0xc3756e,
-  /** The Sidekick's loop toggle while it is on; off is muted. */
-  loopOn: 0x7ed3e8,
+  /** A loop the person changed: no other role's colour, so it never reads as a status. */
+  loopCustomized: 0xb8a8ec,
   /** The one-cell rule between two columns. */
   paneDivider: 0x1c252b,
   /** The rule between a Round's Source and Output, fainter than a column's. */
@@ -507,8 +505,7 @@ export function runStyleOf(
     row.role !== "outlined-value";
   if (focused && fillsOnFocus(row)) {
     return Object.freeze({
-      // The loop toggle has no text that says it is off, so its ink still does.
-      colour: row.role === "loop-off" ? REPL_PALETTE.inactiveAction : REPL_PALETTE.filledInk,
+      colour: REPL_PALETTE.filledInk,
       attrs: (attrsOf(role) & ~UNDERLINE) | (labelled ? BOLD | (colour ? 0 : UNDERLINE) : 0),
     });
   }
@@ -750,10 +747,8 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "field-hint":
     case "form-edge":
       return REPL_PALETTE.muted;
-    case "loop-on":
-      return REPL_PALETTE.loopOn;
-    case "loop-off":
-      return REPL_PALETTE.muted;
+    case "loop-customized":
+      return REPL_PALETTE.loopCustomized;
     case "button-title":
       return REPL_PALETTE.buttonTitle;
     case "stop-title":

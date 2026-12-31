@@ -476,6 +476,52 @@ describe("Tier CH — xmd help", { sanitizeOps: false, sanitizeResources: false 
     expect(withLocation.code).toBe(1);
     expect(withLocation.stderr).toContain("at most one location");
   });
+
+  it("C3: repl names the file that runs its Sidekick, and refuses a missing value", function* () {
+    const repl = yield* runCli(["repl", "--help"]).expect();
+    const run = yield* runCli(["run", "--help"]).expect();
+    expect(repl.stdout).toContain("--sidekick-loop");
+    expect(run.stdout).not.toContain("--sidekick-loop");
+
+    // The file is read against the working directory, wherever it is, and the
+    // command then gets as far as wanting a terminal.
+    const directory = yield* useTempDirectory("xmd-sidekick-loop-");
+    const loop = path.join(directory, "loop.md");
+    yield* writeTextFile(loop, '<Sidekick.NextMessage as="message" />\n');
+    for (const spelling of [loop, path.relative(process.cwd(), loop)]) {
+      const ran = yield* runCli(["repl", "--sidekick-loop", spelling]).join();
+      expect([spelling, ran.code, ran.stderr.trim()]).toEqual([
+        spelling,
+        1,
+        "xmd repl: the REPL runs where a terminal is: it is not available over a pipe.",
+      ]);
+    }
+
+    for (const refused of [
+      ["repl", "--sidekick-loop"],
+      ["repl", "--sidekick-loop="],
+    ]) {
+      const ran = yield* runCli(refused).join();
+      expect([refused, ran.code, ran.stderr]).toEqual([
+        refused,
+        1,
+        "xmd repl: --sidekick-loop requires a value\n",
+      ]);
+    }
+
+    const attached = yield* runCli([
+      "repl",
+      "--attach",
+      "0fe7d0b7-7039-4445-80d3-c2a81562053d",
+      "--sidekick-loop",
+      loop,
+    ]).join();
+    expect([attached.code, attached.stderr]).toEqual([
+      1,
+      "xmd repl: --sidekick-loop chooses the loop of the REPL it starts, and --attach joins one " +
+        "that is already running.\n",
+    ]);
+  });
 });
 
 describe("Sidekick attachment help", () => {

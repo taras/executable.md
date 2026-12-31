@@ -9,12 +9,15 @@
 
 import {
   createSecretScanner,
+  INLINE_SOURCE_PATH,
   inlineSource,
   parseJson,
   SecretDetectedError,
+  SOURCE_POSITION_FIELD,
+  validateDocument,
 } from "@executablemd/core";
 import type { Json, JsonObject } from "@executablemd/core";
-import { Execution } from "@executablemd/core/api";
+import { Component, Execution } from "@executablemd/core/api";
 import type { GeneratedSelection } from "@executablemd/core/api";
 import { executeInstalled, SearchProject, useSecretInputs } from "@executablemd/core/host";
 import type { ExecutionInstallation, IdentityComponent } from "@executablemd/core/host";
@@ -27,6 +30,8 @@ import {
   StaleInputError,
 } from "@executablemd/durable-streams";
 import type { DurableEvent, DurableStream } from "@executablemd/durable-streams";
+import { Stdio } from "@effectionx/process";
+import { z } from "zod";
 import { API, useHostFiles } from "@executablemd/runtime";
 import type { HostFilesAccess } from "@executablemd/runtime";
 import { Err, Ok, race, resource, scoped, sleep } from "effection";
@@ -35,6 +40,7 @@ import type { Operation, Result, Stream } from "effection";
 import { useGeneratedFallback } from "../../evaluation-profile.ts";
 import type { ReplEntryInstallation } from "../../repl-entry-installation.ts";
 import type { WorkspaceMountTable } from "../../workspace-mounts.ts";
+import { declaredComponents, declaredMarkdown } from "../session.ts";
 import { workspaceMountInstallation } from "../workspace-mount-installation.ts";
 import type { SidekickWriter } from "./history.ts";
 
@@ -51,6 +57,24 @@ export interface SidekickLoopEnvironment {
   readonly mounts?: WorkspaceMountTable;
   readonly generated?: GeneratedSelection;
   readonly entryInstallation?: ReplEntryInstallation;
+}
+
+/** Why a loop cannot run or did not go on, and the line it says so about. */
+export interface LoopProblem {
+  readonly reason: string;
+  readonly line?: number;
+}
+
+export class SidekickLoopError extends Error {
+  override name = "SidekickLoopError";
+  constructor(readonly problem: LoopProblem) {
+    super(problem.reason);
+  }
+}
+
+/** The problem as one sentence, as the screen and the command line give it. */
+export function loopProblemText({ reason, line }: LoopProblem): string {
+  return line === undefined ? reason : `Line ${line}: ${reason}`;
 }
 
 /** How one turn of the active conversation ended. */
@@ -122,16 +146,21 @@ function* retained(name: string, live: () => Operation<Json>): Operation<Json> {
  * ends the document with everything it holds. The scan reads the event the
  * journal would, because escaping can change what a rule matches.
  */
-export function* screenMessage(text: string): Operation<Result<void>> {
+export function screenMessage(text: string): Operation<Result<void>> {
+  return screen(
+    serializeDurableEvent({
+      type: "yield",
+      coroutineId: "root",
+      description: { type: STEP, name: NEXT_STEP },
+      result: { status: "ok", value: text },
+    }),
+  );
+}
+
+/** Whether the session's history would refuse this record as a credential. */
+export function* screen(record: string): Operation<Result<void>> {
   try {
-    const findings = yield* createSecretScanner().scan(
-      serializeDurableEvent({
-        type: "yield",
-        coroutineId: "root",
-        description: { type: STEP, name: NEXT_STEP },
-        result: { status: "ok", value: text },
-      }),
-    );
+    const findings = yield* createSecretScanner().scan(record);
     return findings.length === 0 ? Ok() : Err(new SecretDetectedError(findings));
   } catch (error) {
     return Err(error instanceof Error ? error : new Error(String(error)));
@@ -326,16 +355,10 @@ function loopStream(
   };
 }
 
-/** Run the document to its end, which for the packaged one is being stopped. */
-export function runSidekickLoop(
-  run: SidekickLoopRun,
-  environment: SidekickLoopEnvironment,
-  writer: SidekickWriter,
-  host: SidekickLoopHost,
-): Operation<Result<unknown>> {
+/** Run work where the loop's names resolve and its paths are the project's. */
+function placed<T>(environment: SidekickLoopEnvironment, work: () => Operation<T>): Operation<T> {
   return scoped(function* () {
-    const { access, entryInstallation, generated, projectCwd } = environment;
-    const mounts = environment.mounts ?? [];
+    const { access, projectCwd } = environment;
     if (access !== undefined) {
       yield* useHostFiles({ access, temporaryRoot: access.project });
     }
@@ -350,6 +373,131 @@ export function runSidekickLoop(
         { at: "min" },
       );
     }
+    return yield* work();
+  });
+}
+
+function* unavailable(): Operation<never> {
+  throw new Error("A loop is only checked here, and none of it runs.");
+}
+
+const CHECKING: SidekickLoopHost = {
+  agent: () => "",
+  nextMessage: unavailable,
+  prompt: unavailable,
+  owes: () => undefined,
+  elsewhere() {},
+  evaluate: unavailable,
+};
+
+/** Whether this document can run as the loop, found without running any of it. */
+export function* checkLoop(
+  source: string,
+  environment: SidekickLoopEnvironment,
+): Operation<LoopProblem | undefined> {
+  const checked = yield* placed(environment, () =>
+    validateDocument({
+      ...inlineSource(source),
+      includes: [...environment.includes],
+      components: [
+        ...declaredComponents(environment.installations),
+        ...components(CHECKING, () => 0),
+      ],
+      declarations: declaredMarkdown(environment.installations),
+    }),
+  );
+  if (checked.outcome === "invalid") {
+    const first = checked.diagnostics[0];
+    return {
+      // The directories a name was looked for in would fill the editor's notice.
+      reason: first?.message.replace(/ \(searched: .*\)$/s, "") ?? "This document cannot run.",
+      ...(first?.position === undefined ? {} : { line: first.position.line }),
+    };
+  }
+  // Each run records its source, so text the history refuses could never start.
+  const screened = yield* screen(JSON.stringify({ kind: "loop-run", source }));
+  return screened.ok
+    ? undefined
+    : { reason: `The loop cannot be saved in the session: ${screened.error.message}` };
+}
+
+const authoredPosition = z.looseObject({
+  path: z.literal(INLINE_SOURCE_PATH),
+  line: z.number().int().positive(),
+});
+
+const codeBlock = z.looseObject({
+  type: z.enum(["exec", "eval"]),
+  [SOURCE_POSITION_FIELD]: authoredPosition,
+});
+
+const exitedBadly = z.looseObject({ exitCode: z.number().refine((code) => code !== 0) });
+
+/** Remember which line of the document the latest failure came from. */
+function locating(): {
+  readonly installation: ExecutionInstallation;
+  line(error: Error, events: readonly DurableEvent[]): number | undefined;
+} {
+  let caught: { readonly error: Error; readonly line: number | undefined } | undefined;
+  return {
+    installation: {
+      *install() {
+        yield* Component.around({
+          *expand([request], next) {
+            try {
+              yield* next(request);
+            } catch (error) {
+              const { position } = request.expansion;
+              // The innermost element of this document that failed is the one to name.
+              if (
+                error instanceof Error &&
+                (caught?.error !== error || caught.line === undefined)
+              ) {
+                caught = {
+                  error,
+                  line: position?.path === INLINE_SOURCE_PATH ? position.line : undefined,
+                };
+              }
+              throw error;
+            }
+          },
+        });
+      },
+    },
+    line(error, events) {
+      if (caught?.line !== undefined && error.message.includes(caught.error.message)) {
+        return caught.line;
+      }
+      // A code block is no element, so its line is only in its own event.
+      for (const event of events.toReversed()) {
+        const ran = event.type === "yield" ? codeBlock.safeParse(event.description) : undefined;
+        if (event.type === "yield" && ran?.success === true) {
+          const { status } = event.result;
+          const failed =
+            status === "err" ||
+            (status === "ok" && exitedBadly.safeParse(event.result.value).success);
+          return failed ? ran.data[SOURCE_POSITION_FIELD].line : undefined;
+        }
+      }
+      return undefined;
+    },
+  };
+}
+
+/** Run the document to its end, which for the packaged one is being stopped. */
+export function runSidekickLoop(
+  run: SidekickLoopRun,
+  environment: SidekickLoopEnvironment,
+  writer: SidekickWriter,
+  host: SidekickLoopHost,
+): Operation<Result<unknown>> {
+  return placed(environment, function* () {
+    // The REPL draws on this terminal, so nothing a command prints may reach it. A
+    // command's result is in the journal, and its failure carries what it said. This
+    // comes before the resources, so their cleanup is covered too.
+    yield* Stdio.around({ *stdout() {}, *stderr() {} }, { at: "min" });
+    const { access, entryInstallation, generated, projectCwd } = environment;
+    const mounts = environment.mounts ?? [];
     if (generated !== undefined) {
       yield* useGeneratedFallback(generated);
     }
@@ -362,6 +510,7 @@ export function runSidekickLoop(
             ...(projectCwd === undefined ? {} : { projectCwd }),
           });
     const { stream, count } = loopStream(writer, run);
+    const failures = locating();
     const execution = yield* executeInstalled(
       { ...inlineSource(run.source), stream, includes: [...environment.includes] },
       [
@@ -370,8 +519,19 @@ export function runSidekickLoop(
         own,
         { components: components(host, count) },
         defaults(host),
+        failures.installation,
       ],
     );
-    return yield* execution;
+    const end = yield* execution;
+    if (end.ok) {
+      return end;
+    }
+    const line = failures.line(end.error, yield* stream.readAll());
+    return Err(
+      new SidekickLoopError({
+        reason: end.error.message,
+        ...(line === undefined ? {} : { line }),
+      }),
+    );
   });
 }

@@ -67,11 +67,11 @@ import {
   serializeError,
 } from "@executablemd/durable-streams";
 import type { DurableEvent, DurableStream, SerializedError } from "@executablemd/durable-streams";
-import { call, ensure, Ok, scoped, withResolvers } from "effection";
+import { call, ensure, Ok, scoped, until, withResolvers } from "effection";
 import type { Operation, Result } from "effection";
 import { createHash } from "node:crypto";
 
-import { ReplHost } from "../host.ts";
+import { RecordWrite, ReplHost } from "../host.ts";
 import { humanStop, recoveryDecision, recoveryReference } from "./recovery-record.ts";
 import { parseLoopRecord } from "./loop-record.ts";
 import type { LoopRecord } from "./loop-record.ts";
@@ -453,6 +453,7 @@ export function parseSidekickRecord(line: string): SidekickRecord | undefined {
     case "loop-run":
     case "loop-event":
     case "loop-waiting":
+    case "loop-stopped":
       return parseLoopRecord(value);
     case "owner":
       return ownerOf(value);
@@ -1276,17 +1277,6 @@ export class SidekickWriter {
   /** Whether some caller owns the writer right now. */
   private writing = false;
   /**
-   * Whether a record is between this writer and the file right now.
-   *
-   * A fact rather than something to wait on. Waiting is the caller's: the task
-   * that asked for the append is the only thing that can be *joined*, and a
-   * promise this writer resolved in its own teardown would say "finished" for a
-   * write that was abandoned halfway. So whoever is leaving reads this to tell
-   * a caller that has reached the file from one still waiting its turn, and
-   * then joins or cancels that caller accordingly.
-   */
-  private reaching: SidekickRecord["kind"] | undefined;
-  /**
    * The callers waiting for it, oldest first.
    *
    * A queue of turns rather than a chain of waits, because leaving the queue
@@ -1313,7 +1303,7 @@ export class SidekickWriter {
     return [...this.records];
   }
 
-  *append(record: SidekickRecord): Operation<void> {
+  *append(record: SidekickRecord, remembered?: () => void): Operation<void> {
     // A scope of its own, so the handoff below is *this* append's destructor
     // rather than its caller's. `ensure` inside a generator reached by `yield*`
     // belongs to the frame that is running, and nearly every caller here
@@ -1323,7 +1313,7 @@ export class SidekickWriter {
     yield* scoped(() =>
       this.ordered(function* () {
         return Ok(record);
-      }),
+      }, remembered),
     );
   }
 
@@ -1340,24 +1330,9 @@ export class SidekickWriter {
     return yield* scoped(() => this.ordered(prepare));
   }
 
-  /**
-   * The kind of record between this writer and the file right now, or none.
-   *
-   * The kind rather than a flag, because what a command that is leaving has to
-   * know is whether *its own* work is the thing in flight: the message cycle
-   * writes here too, and joining a save that is still waiting its turn would
-   * let it append after everything else had been let go of. One that has
-   * reached the file has to be joined — its bytes and this writer's memory of
-   * them are not yet both there — and one still waiting has written nothing, so
-   * cancelling it publishes nothing. This writer cannot do the joining itself:
-   * only the task that asked for the append can be joined.
-   */
-  get appending(): SidekickRecord["kind"] | undefined {
-    return this.reaching;
-  }
-
   private *ordered<R extends SidekickRecord>(
     prepare: (records: readonly SidekickRecord[]) => Operation<Result<R | undefined>>,
+    remembered?: () => void,
   ): Operation<Result<R | undefined>> {
     // One turn object, so what this caller is — waiting, or holding — is a fact
     // the handoff below can set rather than something the caller has to be
@@ -1392,18 +1367,42 @@ export class SidekickWriter {
       return prepared;
     }
     const record = prepared.value;
-    // Said before the bytes go, so whoever is leaving can tell a caller that
-    // has reached the file from one still waiting its turn.
-    this.reaching = record.kind;
-    try {
-      // The write and the remembering together. A caller that read the records
-      // between the two would see a history the file already had and this
-      // writer did not.
-      yield* ReplHost.operations.appendRecord(this.path, serializeSidekickRecord(record));
+    const { path } = this;
+    const remember = () => {
       this.records.push(record);
-    } finally {
-      this.reaching = undefined;
-    }
+      remembered?.();
+    };
+    yield* scoped(function* () {
+      let write: Promise<void> | undefined;
+      let settled = false;
+      yield* RecordWrite.set((started) => {
+        write = started;
+      });
+      // A caller halted during the write still leaves its record in the file, so
+      // the write is joined and remembered before the writer goes to anyone else.
+      yield* ensure(function* () {
+        if (settled || write === undefined) {
+          return;
+        }
+        try {
+          yield* until(write);
+        } catch {
+          return;
+        }
+        remember();
+      });
+      try {
+        // The write and the remembering together. A caller that read the records
+        // between the two would see a history the file already had and this
+        // writer did not.
+        yield* ReplHost.operations.appendRecord(path, serializeSidekickRecord(record));
+      } catch (error) {
+        settled = true;
+        throw error;
+      }
+      settled = true;
+      remember();
+    });
     return prepared;
   }
 
@@ -1468,13 +1467,17 @@ export function conversationStream(
       return events;
     },
     *append(event: DurableEvent): Operation<void> {
-      yield* writer.append({
-        kind: "event",
-        conversation,
-        sequence: sequence,
-        event: serializeDurableEvent(event),
-      });
-      sequence += 1;
+      yield* writer.append(
+        {
+          kind: "event",
+          conversation,
+          sequence: sequence,
+          event: serializeDurableEvent(event),
+        },
+        () => {
+          sequence += 1;
+        },
+      );
     },
   };
 }

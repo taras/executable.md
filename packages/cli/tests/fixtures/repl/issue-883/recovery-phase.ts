@@ -176,18 +176,6 @@ function* useHost(dataRoot: string): Operation<void> {
     identify: () => randomBytes(8).toString("hex"),
     createExclusive: (path) => open(path, "wx").then((handle) => handle.close()),
     appendRecord: async (path, record) => {
-      if (holdWhen?.(record) === true) {
-        holding = record;
-        reached.resolve();
-        await new Promise(() => {});
-      }
-      if (holdAt !== undefined && record.includes(holdAt)) {
-        reached.resolve();
-        // Suspends rather than resolves or throws: this write never happens and
-        // neither does anything waiting on it, which is what a process ending
-        // here leaves behind.
-        await new Promise(() => {});
-      }
       if (interruptAt !== undefined && record.includes(interruptAt)) {
         throw new Error("this process stopped before it could finish publishing");
       }
@@ -195,6 +183,25 @@ function* useHost(dataRoot: string): Operation<void> {
       appended.push(path);
     },
   });
+  // Held before the host has the record. A write the host has started is joined on
+  // the way out, and one that never ends would keep this process from ending.
+  yield* ReplHost.around(
+    {
+      *appendRecord([path, record], next) {
+        if (holdWhen?.(record) === true) {
+          holding = record;
+          reached.resolve();
+          yield* suspend();
+        }
+        if (holdAt !== undefined && record.includes(holdAt)) {
+          reached.resolve();
+          yield* suspend();
+        }
+        yield* next(path, record);
+      },
+    },
+    { at: "max" },
+  );
 }
 
 /** The conversation's own Prompt record, and not the one its document journals. */

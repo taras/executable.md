@@ -13,7 +13,13 @@ import type { Operation, Result, Subscription, Task } from "effection";
 import { API } from "@executablemd/runtime";
 import type { Instruction } from "./gate.ts";
 import type { MessageOrigin } from "./history.ts";
-import { SidekickOwnerError, SidekickStopped, WaitingAttachmentCancelled } from "./owner.ts";
+import {
+  SidekickLoopStopped,
+  SidekickOwnerError,
+  SidekickStoppedUnsent,
+  WaitingAttachmentCancelled,
+} from "./owner.ts";
+import { loopProblemText } from "./loop.ts";
 import type {
   SidekickMessageOptions,
   SidekickOwner,
@@ -173,6 +179,8 @@ export interface SidekickDispatch {
   cancelWaitingAttachmentsOnExit(): void;
   hold(): void;
   restoreQueue(saved: SavedSidekickQueue): Operation<void>;
+  /** Return a message nobody has yet to the queue, for a clean Exit to save with it. */
+  keepUnsent(): Operation<void>;
   closeQueue(): SavedSidekickQueue | undefined;
   resume(): Operation<Result<void>>;
   follow(reference: SidekickMessageReference): Result<SidekickExchange>;
@@ -211,8 +219,12 @@ export function* useSidekickDispatch(options: {
   interface Running {
     task: Task<void> | undefined;
     stopped: boolean;
+    /** Whether a message nobody has returns to the queue when this is stopped. */
+    keepUnsent: boolean;
     holdRequested: boolean;
     finish(result: Result<SidekickTurn>): void;
+    /** Return the message to the head of the queue, where it may wait there. */
+    putBack(): boolean;
     publishSnapshot(): void;
   }
   interface Prepared {
@@ -222,6 +234,8 @@ export function* useSidekickDispatch(options: {
   interface Pending {
     readonly row: SidekickPendingMessage;
     readonly stop: number | undefined;
+    /** Answered without the loop, so a stopped one does not hold it. */
+    readonly direct: boolean;
     readonly saved?: SavedSidekickQueue["messages"][number];
     conversation(): string | undefined;
     publishSnapshot(): void;
@@ -299,14 +313,33 @@ export function* useSidekickDispatch(options: {
     ) {
       return;
     }
-    const ready = guard(pending[0]);
+    const next =
+      owner.loopStopped === undefined
+        ? pending[0]
+        : pending.find((one) => one.direct && (one === pending[0] || !eligible(one)));
+    if (next === undefined) {
+      return;
+    }
+    const ready = guard(next);
     if (!ready.ok) {
       setHeld(Object.freeze({ kind: "failure", reason: ready.error.message }));
       updated();
       return;
     }
-    pending[0].start();
+    next.start();
   }
+  const ownerChanges = yield* owner.changes;
+  yield* spawn(function* () {
+    let stopped = owner.loopStopped !== undefined;
+    while (true) {
+      yield* ownerChanges.next();
+      const now = owner.loopStopped !== undefined;
+      if (stopped && !now) {
+        advance();
+      }
+      stopped = now;
+    }
+  });
   yield* ensure(function* () {
     live = false;
     while (pending.length > 0) {
@@ -323,6 +356,7 @@ export function* useSidekickDispatch(options: {
       preparing === undefined &&
       current === undefined &&
       held === undefined &&
+      owner.loopStopped === undefined &&
       pending.length === 0 &&
       options.idleEligible?.() === true
     );
@@ -357,6 +391,16 @@ export function* useSidekickDispatch(options: {
           throw staged.error;
         }
       }
+    },
+    *keepUnsent(): Operation<void> {
+      const family = activeFamily;
+      if (family?.task === undefined || family.stopped || !owner.unsent) {
+        return;
+      }
+      family.stopped = true;
+      family.keepUnsent = true;
+      yield* owner.stop();
+      yield* family.task;
     },
     closeQueue() {
       live = false;
@@ -450,6 +494,11 @@ export function* useSidekickDispatch(options: {
     if (idleOnly && !idleEligible()) {
       return idleRefusal();
     }
+    if (origin.kind !== "ui" && owner.loopStopped !== undefined) {
+      return Err(
+        new SidekickLoopStopped(`Sidekick's loop stopped. ${loopProblemText(owner.loopStopped)}`),
+      );
+    }
     const recoveryCurrent = restoring ? undefined : yield* SidekickRecoveryCurrent.get();
     if (closing) {
       return Err(new Error("The Sidekick dispatch is closing."));
@@ -460,6 +509,7 @@ export function* useSidekickDispatch(options: {
     if (recoveryCurrent !== undefined && !owner.recoveryPending) {
       return Err(new Error("The recovery message is no longer current."));
     }
+    const direct = replyPolicy !== undefined || answerOnly === true;
     const recover =
       origin.kind === "ui" &&
       instruction?.from === "composer" &&
@@ -503,7 +553,7 @@ export function* useSidekickDispatch(options: {
     ) {
       return Err(new Error("A Sidekick question must show 1 to 65536 UTF-8 bytes of text."));
     }
-    if (!recover && !retryWhileHeld && pending.length >= SIDEKICK_QUEUE_CAPACITY) {
+    if (!recover && !restoring && !retryWhileHeld && pending.length >= SIDEKICK_QUEUE_CAPACITY) {
       return Err(
         new Error("The Sidekick queue is full (16 waiting messages). Remove one before sending."),
       );
@@ -610,6 +660,8 @@ export function* useSidekickDispatch(options: {
           stopped = true;
           if (running !== undefined) {
             running.stopped = true;
+            // The editor waits for its own request to end.
+            running.keepUnsent = reason === "human" && !direct;
           }
           yield* owner.stop(reason);
         }
@@ -621,6 +673,7 @@ export function* useSidekickDispatch(options: {
     const entry: Pending = {
       row: Object.freeze({ key: `pending-${++sequence}`, text: display ?? text, exchange }),
       stop,
+      direct,
       saved:
         answerOnly === true && display !== undefined
           ? restoring || (origin.kind === "ui" && instruction === undefined)
@@ -668,6 +721,24 @@ export function* useSidekickDispatch(options: {
         activeFamily = family;
         running = family;
         family.publishSnapshot = publishSnapshot;
+        family.putBack = () => {
+          // Another program is told now, and a recovery keeps its text in the message box.
+          if (origin.kind !== "ui" || recover || !live) {
+            return false;
+          }
+          admission.releaseMessage(reserved.value);
+          current = undefined;
+          activeFamily = undefined;
+          running = undefined;
+          stopped = false;
+          state = "queued";
+          // A first message's conversation can have opened since it was accepted.
+          association ??= owner.reading.ok ? owner.reading.value.active : undefined;
+          pending.unshift(entry);
+          publish();
+          moved();
+          return true;
+        };
         family.finish = (result) => {
           admission.releaseMessage(reserved.value);
           if (current === exchange) {
@@ -802,8 +873,10 @@ export function* useSidekickDispatch(options: {
       const family: Running = {
         task: undefined,
         stopped: false,
+        keepUnsent: false,
         holdRequested: false,
         finish() {},
+        putBack: () => false,
         publishSnapshot() {},
       };
       const first = entry.activate(family, prepared);
@@ -812,7 +885,7 @@ export function* useSidekickDispatch(options: {
       }
       family.task = root.run(function* (): Operation<void> {
         let result: Result<SidekickTurn> = Err(
-          new SidekickStopped("The Sidekick exchange was cancelled."),
+          new SidekickStoppedUnsent("The Sidekick exchange was cancelled."),
         );
         let returned = false;
         try {
@@ -862,6 +935,7 @@ export function* useSidekickDispatch(options: {
                   !live ||
                   closing ||
                   held !== undefined ||
+                  owner.loopStopped !== undefined ||
                   pending.length === 0 ||
                   eligible(pending[0])
                 ) {
@@ -886,9 +960,16 @@ export function* useSidekickDispatch(options: {
           result = Err(error instanceof Error ? error : new Error(String(error)));
           throw error;
         } finally {
+          const loopStopped = !result.ok && result.error instanceof SidekickLoopStopped;
           if (!returned) {
             live = false;
-          } else if (!result.ok && !family.stopped && held === undefined && pending.length > 0) {
+          } else if (
+            !result.ok &&
+            !loopStopped &&
+            !family.stopped &&
+            held === undefined &&
+            pending.length > 0
+          ) {
             setHeld(
               Object.freeze({
                 kind: "failure",
@@ -900,7 +981,15 @@ export function* useSidekickDispatch(options: {
               }),
             );
           }
-          family.finish(result);
+          const unsent =
+            loopStopped || (!result.ok && result.error instanceof SidekickStoppedUnsent);
+          const kept = unsent && (!family.stopped || family.keepUnsent) && family.putBack();
+          if (!kept) {
+            family.finish(result);
+          } else if (family.stopped) {
+            setHeld(STOPPED);
+            updated();
+          }
           advance();
         }
       });

@@ -21,7 +21,7 @@ import { pairedLocation } from "../../../../src/repl/sidekick/history.ts";
  * not covered.
  */
 
-import { mkdtemp, open as openFile, appendFile, rm } from "node:fs/promises";
+import { mkdtemp, open as openFile, appendFile, rm, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,6 +61,8 @@ import { rootReads } from "../../../../src/repl/sidekick/requests.ts";
 import type { RootReading } from "../../../../src/repl/sidekick/requests.ts";
 import { projectSidekick } from "../../../../src/repl/sidekick/model.ts";
 import type { SidekickRecord } from "../../../../src/repl/sidekick/history.ts";
+import { useSidekickLoopFile } from "../../../../src/repl/sidekick/loop-file.ts";
+import type { SidekickLoopFile } from "../../../../src/repl/sidekick/loop-file.ts";
 import { useSidekickOwner } from "../../../../src/repl/sidekick/owner.ts";
 import type { SidekickOwner } from "../../../../src/repl/sidekick/owner.ts";
 import type { ControlJournal, SubmitReceipt } from "../../../../src/repl/sidekick/controls.ts";
@@ -77,6 +79,7 @@ export interface Harness {
   /** The repository, so a case can reopen this execution as a cold one would. */
   readonly repository: PairedReplRepository;
   readonly owner: SidekickOwner;
+  readonly loop: SidekickLoopFile;
   readonly session: ReplSession;
   readonly execution: PairedReplExecution;
   readonly profile: ReplExecutionProfile;
@@ -159,9 +162,12 @@ export function* useHarness(
     readonly agent?: string;
     /** The machine's session ownership and routes, stated to the stack as a command states them. */
     readonly sessions?: MachineSessionAssembly;
-    /** The exact source that runs the conversation, in place of the packaged document. */
+    /** The source of a loop file this harness writes and selects. */
     readonly loop?: string;
-    readonly follow?: () => boolean;
+    /** The loop file to select, which the case owns. */
+    readonly loopPath?: string;
+    /** The host's own write of one record, for a case that slows it down. */
+    readonly appendRecord?: (path: string, record: string) => Promise<void>;
   } = {},
 ): Operation<Harness> {
   // An entry's eval block compiles through a module this host has to supply, so
@@ -181,7 +187,7 @@ export function* useHarness(
     ],
     identify: () => randomBytes(8).toString("hex"),
     createExclusive: (path) => openFile(path, "wx").then((handle) => handle.close()),
-    appendRecord: (path, record) => appendFile(path, record),
+    appendRecord: extra.appendRecord ?? ((path, record) => appendFile(path, record)),
   });
 
   const repository = pairedReplRepository(join(dataRoot, "repl"));
@@ -293,17 +299,25 @@ export function* useHarness(
     },
   };
 
+  let loopPath = extra.loopPath;
+  if (loopPath === undefined && extra.loop !== undefined) {
+    loopPath = join(yield* useTemporary("xmd-sidekick-loop-"), "loop.md");
+    yield* until(writeFile(loopPath, extra.loop));
+  }
+  const loop = yield* useSidekickLoopFile({
+    environment: profile,
+    ...(loopPath === undefined ? {} : { path: loopPath }),
+  });
+  if (!loop.ok) {
+    throw loop.error;
+  }
   const owner = yield* useSidekickOwner({
     // The production assembly, built by the profile from the same scripted
     // dependencies above: the Sidekick's own provider, with no tools, no MCP
     // servers, strict routing, denied permissions and no prompt
     // customization. Not the entry stack's, which is what the command does.
     ...(extra.workspace === false ? {} : { workspace }),
-    ...(extra.follow === undefined ? {} : { follow: extra.follow }),
-    loop: {
-      ...(extra.loop === undefined ? {} : { source: extra.loop }),
-      environment: profile,
-    },
+    loop: { file: loop.value, environment: profile },
     assembly: profile.sidekickAssembly,
     chat: execution.chat as PairedChatStorage,
     // deno-lint-ignore require-yield
@@ -366,6 +380,7 @@ export function* useHarness(
     fake,
     repository,
     owner,
+    loop: loop.value,
     session,
     execution,
     profile,

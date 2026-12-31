@@ -117,9 +117,7 @@
       <Let as="numbers" value={size[1] - 1} />
       <Let as="place" value={{row:size[1]-1,column:size[0]-8}} />
       <File path="permission-sidekick.cjs">{sidekickPeer}</File>
-      <ReplBench columns={size[0]} rows={size[1]} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
-        <ReplBench.WaitForText text="∞" as="follow" />
-        <ReplBench.Click at={follow} />
+      <ReplBench columns={size[0]} rows={size[1]} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" sidekick-loop={checkout + "/examples/repl-bench/fixtures/reply-only-loop.md"} entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
         <Repl.Focus.Message />
         <ReplBench.Type text="Run the held audit round." />
         <ReplBench.Key key="Enter" />
@@ -130,11 +128,11 @@
         <File path="submit-A">go</File>
         <ReplBench.WaitForText text="Session (audit) › Prompt" />
         <ReplBench.WaitForText text="│ git rev-parse HEAD && git status --short" as="command" />
-        <ReplBench.WaitForText text="Follow off, won’t continue" at={{row:command.row-4,column:command.column}} />
         <ReplBench.WaitForText text="Session (audit) › Prompt" row={command.row - 2} />
-        <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" row={command.row + (size[0] === 72 ? 1 : 2)} as="actions" />
-        <ReplBench.WaitForText text="↳ Started by Sidekick" at={{row:actions.row+2,column:command.column}} />
-        <ReplBench.WaitForText text=" Sidekick · waiting for Round 1" at={{row:actions.row+3,column:command.column+1}} />
+        <ReplBench.WaitForText text="Answer permission" row={command.row + (size[0] === 72 ? 1 : 2)} as="actions" />
+        <ReplBench.WaitForText text="Sidekick is deciding…" at={{row:actions.row+1,column:command.column}} />
+        <ReplBench.WaitForText text="↳ Started by Sidekick" at={{row:actions.row+3,column:command.column}} />
+        <ReplBench.WaitForText text=" Sidekick · waiting for Round 1" at={{row:actions.row+4,column:command.column+1}} />
         <ReplBench.WaitForText text="1 ?" row={numbers} as="number" />
         <ReplBench.WaitForText text="Answer" at={place} endOfLine={true} />
         <ReplBench.WaitForText text="Sidekick" at={tabs} />
@@ -149,7 +147,7 @@
         <AssertEquals actual={command.column} expected={heading.column + 4} />
         <If condition={size[0] === 72}>
           <ReplBench.Scroll delta={1} at={heading} />
-          <ReplBench.WaitForText text=" Sidekick · waiting for Round 1" at={{row:actions.row+3,column:command.column+1}} />
+          <ReplBench.WaitForText text=" Sidekick · waiting for Round 1" at={{row:actions.row+4,column:command.column+1}} />
         </If>
 
         <If condition={size[0] === 72}>

@@ -145,8 +145,16 @@ export const ROUND_RUNNING: ScreenScope = {
   },
 };
 
-/** The Sidekick's loop toggle, which draws only its glyph. */
+/** The glyph the Sidekick's Loop button starts with, whichever loop runs. */
 export const LOOP = "∞";
+
+/** A loop that answers each message and leaves a finished Round with the person. */
+export const REPLY_ONLY_LOOP = `<Loop>
+  <Sidekick.NextMessage as="input" />
+  <Prompt as="code">{input}</Prompt>
+  <Sidekick.Evaluate code={code} as="result" />
+</Loop>
+`;
 
 /** The Sidekick tray's filled buttons. */
 export const ENQUEUE = "Enqueue";

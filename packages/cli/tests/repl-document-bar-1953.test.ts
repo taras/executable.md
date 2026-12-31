@@ -376,7 +376,7 @@ function collapsedView(
   if (!resolved.ok) {
     throw resolved.error;
   }
-  const view = withWorkspace(resolved.value, workspaceOf(model, undefined, undefined, true));
+  const view = withWorkspace(resolved.value, workspaceOf(model, undefined, undefined, "default"));
   return input.documentFit === undefined
     ? view
     : withView(view, { documentFit: input.documentFit });

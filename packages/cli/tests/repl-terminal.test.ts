@@ -382,7 +382,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     // No Round, so the timeline numbers nothing.
     expect(frame.keys.filter((key) => key.startsWith("rail:"))).toEqual([]);
     expect(frame.keys).not.toContain("tray:queue");
-    expect(frame.keys).not.toContain("follow");
+    expect(frame.keys).not.toContain("loop");
   });
 
   it("F1: a medium frame keeps every region, narrower", function* () {
@@ -415,7 +415,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     });
     expect(bounds("box:guidance")).toBeUndefined();
     expect(frame.keys).not.toContain("tray:queue");
-    expect(frame.keys).not.toContain("follow");
+    expect(frame.keys).not.toContain("loop");
   });
 
   it("F1: a narrow frame routes one content surface and keeps the drawer and footer", function* () {
@@ -441,7 +441,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     });
     expect(frame.regionOf("box:guidance")).toBeUndefined();
     expect(frame.keys).not.toContain("tray:queue");
-    expect(frame.keys).not.toContain("follow");
+    expect(frame.keys).not.toContain("loop");
 
     const opened = yield* app.commit({ state: app.opened });
     const body = opened.regionOf("box:body");
