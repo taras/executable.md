@@ -193,24 +193,24 @@ jobs:
             $checksums = Join-Path $scratch 'previous-checksums.txt'
             Invoke-WebRequest "$previousRelease/$env:ARTIFACT" -OutFile $installed
             Invoke-WebRequest "$previousRelease/checksums.txt" -OutFile $checksums
-            $sumPattern = '^([0-9a-f]{64}) [ *]' + [regex]::Escape($env:ARTIFACT) + '$'
-            $matched = @(Select-String -LiteralPath $checksums -Pattern $sumPattern)
+            $sumPattern = '^([0-9A-Fa-f]{64}) [ *]' + [regex]::Escape($env:ARTIFACT) + '$'
+            $matched = @(Select-String -CaseSensitive -LiteralPath $checksums -Pattern $sumPattern)
             if ($matched.Count -ne 1) { throw 'Expected one checksum for the previous Windows executable' }
             $expected = $matched[0].Matches[0].Groups[1].Value
             if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash -ine $expected) {
               throw 'Previous Windows executable has the wrong checksum'
             }
-            $actual = & $installed --version
-            if ($LASTEXITCODE -ne 0 -or $actual -cne $previousVersion) { throw "Unexpected previous Windows version $actual" }
+            $actual = @(& $installed --version)
+            if ($LASTEXITCODE -ne 0 -or $actual.Count -ne 1 -or $actual[0] -cne $previousVersion) { throw "Unexpected previous Windows version $actual" }
             Copy-Item -LiteralPath $binary -Destination $installed -Force
             if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash) {
               throw 'Installed Windows executable differs from the built candidate'
             }
             Set-Content -Encoding utf8NoBOM proof.md '<Output>standalone release proof</Output>'
-            $actual = & $installed --version
-            if ($LASTEXITCODE -ne 0 -or $actual -cne $env:VERSION) { throw "Unexpected candidate version $actual" }
-            $actual = & $installed run proof.md --raw
-            if ($LASTEXITCODE -ne 0 -or $actual -cne 'standalone release proof') { throw "Candidate document failed" }
+            $actual = @(& $installed --version)
+            if ($LASTEXITCODE -ne 0 -or $actual.Count -ne 1 -or $actual[0] -cne $env:VERSION) { throw "Unexpected candidate version $actual" }
+            $actual = @(& $installed run proof.md --raw)
+            if ($LASTEXITCODE -ne 0 -or $actual.Count -ne 1 -or $actual[0] -cne 'standalone release proof') { throw "Candidate document failed" }
           } finally {
             Pop-Location
             Remove-Item -Recurse -Force $scratch
