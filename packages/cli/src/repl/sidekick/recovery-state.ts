@@ -211,7 +211,10 @@ export function recoveryFacts(
         held.used ||
         held.withdrawn ||
         record.conversation !== held.decision.target ||
-        record.origin.kind !== "ui" ||
+        !(
+          record.origin.kind === "ui" ||
+          (record.origin.kind === "acp" && held.decision.action === "continue-original")
+        ) ||
         record.text !== held.decision.text
       ) {
         return refused();

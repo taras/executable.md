@@ -459,8 +459,8 @@ function activation(input: ReplViewData): ReplAction | undefined {
     const message = named["message"];
     return typeof message === "string" ? { kind: "remove-sidekick-message", message } : undefined;
   }
-  if (select === "resume-sidekick-queue") {
-    return { kind: "resume-sidekick-queue" };
+  if (select === "start-sidekick") {
+    return { kind: "start-sidekick" };
   }
   if (select === "toggle-usage") {
     return { kind: "toggle-usage" };

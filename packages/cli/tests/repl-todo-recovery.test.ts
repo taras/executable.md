@@ -46,7 +46,7 @@ describe("TODO logical runtime recovery", () => {
     yield* first.press("Sidekick", SIDEKICK_TABS);
     yield* first.until(
       "failed wake settles with an empty queue",
-      (one) => failedInline(one) && !one.shows("Resume queue"),
+      (one) => failedInline(one) && !one.shows("Start Sidekick"),
     );
     const read = yield* settledReading(first.repl);
     const file = pairedLocation(first.repl.root, read.execution).directory + "/todo.md";

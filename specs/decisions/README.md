@@ -25,3 +25,4 @@ do not govern behavior.
 - [008 — An authored loop may omit its bound](008-optional-loop-bound.md)
 - [009 — Sidekick's conversation is one running document](009-sidekick-conversation-loop.md)
 - [010 — Sidekick's loop is a file the person selects](010-sidekick-loop-file.md)
+- [011 — Stop Sidekick ends an exchange; Start Sidekick takes the next message](011-sidekick-stop-start.md)

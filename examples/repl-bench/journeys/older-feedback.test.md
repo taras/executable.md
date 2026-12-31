@@ -53,6 +53,9 @@
           <Repl.Focus.Message />
           <Terminal.Type text="Inspect the next run separately." />
           <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="Held · Sidekick stopped" />
+          <Terminal.WaitForText text="Start Sidekick" as="start" />
+          <Terminal.Click at={start} />
           <Terminal.WaitForText text="Sidekick · waiting for Round 250" />
           <Terminal.WaitForText text="[R] Round 250 · ● running" as="running" />
           <Terminal.WaitForText text="[R] Round 235 · × failed" as="prior" />

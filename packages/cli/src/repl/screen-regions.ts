@@ -536,7 +536,7 @@ function screenPlacement(
     key === "sidekick:latest" ||
     key === "sidekick:send" ||
     key === "sidekick:stop" ||
-    key === "sidekick:resume"
+    key === "sidekick:start"
   ) {
     return { region: MESSAGE_REGION };
   }
