@@ -2376,7 +2376,9 @@ describe("the CI workflow aggregate", () => {
     const parsed = yield* workflow();
     const script = command(green(parsed));
     const values = required(parsed, "pull-request");
-    for (const id of Object.keys(RUNTIME_JOBS)) values[id] = "skipped";
+    for (const id of Object.keys(RUNTIME_JOBS)) {
+      values[id] = "skipped";
+    }
     const valid = { attempt: "1", selection: "all", proof: "xmd-runtime/42/1" };
     expectExit(yield* runGreen(script, values, "pull-request", valid), "zero", valid);
     for (const invalid of [
