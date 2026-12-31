@@ -443,7 +443,10 @@ const MAX_INLINE_EMPHASIS_MARKS = 1024;
  * Keep an oversized run literal. In an inline section dense enough to build
  * the same depth from shorter runs, leave its emphasis delimiters as written.
  */
-export function parseMarkdown(text: string, fragments?: Parameters<typeof MARKDOWN.parse>[1]) {
+export function parseMarkdown(
+  text: string,
+  fragments?: Parameters<typeof MARKDOWN.parse>[1],
+): ReturnType<typeof MARKDOWN.parse> {
   let checked: InlineContext | undefined;
   let excessive = false;
   return MARKDOWN.configure({

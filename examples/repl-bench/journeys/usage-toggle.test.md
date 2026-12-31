@@ -56,6 +56,7 @@
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={'<AgentProvider name="usage-sessions-provider" defaultAgent="codex"><Session name="desk"><Prompt text="Review case" /><Prompt text="Count zero" /></Session></AgentProvider>'} />
+        <Terminal.WaitForText text={'ro" /></Session></AgentProvider>'} />
         <Terminal.WaitForText text="Submit" as="submitExact" />
         <Terminal.Click at={submitExact} />
         <Terminal.WaitForText text="1 ✓" row={size[1] - 1} />
@@ -84,6 +85,7 @@
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={'<AgentProvider name="usage-sessions-provider" defaultAgent="codex"><Session name="desk"><Prompt text="Check totals" /><Prompt text="Read labels" /></Session></AgentProvider>'} />
+        <Terminal.WaitForText text={'ls" /></Session></AgentProvider>'} />
         <Terminal.WaitForText text="Submit" as="submitPartial" />
         <Terminal.Click at={submitPartial} />
         <Terminal.WaitForText text="2 ✓" row={size[1] - 1} />

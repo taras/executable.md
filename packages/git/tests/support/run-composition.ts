@@ -26,6 +26,7 @@ import { InMemoryStream } from "@executablemd/durable-streams";
 import type { Json } from "@executablemd/durable-streams";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { useJournalStream } from "@executablemd/test-support/failure-journal";
+import { testManagedGitLockOptions } from "./managed-lock.ts";
 import { useCompositionComponents } from "../../src/composition/installation.ts";
 import { RepositoryContext } from "../../src/composition/context.ts";
 import type { RepositorySelection } from "../../src/composition/selection.ts";
@@ -259,7 +260,13 @@ export function runOrdinaryDocument(
     yield* useCompositionComponents();
     const { root, cwd, props: _props, components, contextualRepository, ...rest } = options;
     // Spread last, so a case that supplies its own reader still wins.
-    yield* useRunComposition({ root, cwd, identity: statedIdentity(TIER_COMMIT_IDENT), ...rest });
+    yield* useRunComposition({
+      root,
+      cwd,
+      identity: statedIdentity(TIER_COMMIT_IDENT),
+      ...testManagedGitLockOptions(),
+      ...rest,
+    });
     if (components !== undefined) {
       yield* registerComponents([...components]);
     }

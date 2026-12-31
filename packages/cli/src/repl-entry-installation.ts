@@ -17,8 +17,7 @@ import type { WorkspaceMountTable } from "./workspace-mounts.ts";
  * derived by the session for the entry it is about to run, and the identity
  * inside the installation is minted by canonical core.
  *
- * Deno selects the repository installation. Bun selects the checks installation,
- * and Node uses the default absence.
+ * Deno and Bun select the retained repository installation. Node uses the default absence.
  *
  * It is CLI-private. No package member exports it and no selector names it:
  * this is the host saying what an entry runs with.

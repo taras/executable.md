@@ -21,16 +21,25 @@ import type { Operation } from "effection";
 import { installReplHost, platformDataRoot, replHostFacts } from "./repl-assembly.ts";
 import { readSourceCheckout, requiredRuntimeDirectory } from "./node-repl-build.ts";
 import { XMD_VERSION } from "./cli.ts";
-import { bunReplChecks } from "./bun-repl-checks.ts";
 import { ReplEntryHost } from "./repl-entry-installation.ts";
 import { useBunReplTerminal } from "./bun-repl-terminal.ts";
 import { useNodeReplClipboard } from "./node-repl-clipboard.ts";
+import type { HelperAssembly } from "@executablemd/git/credential-helper";
+import { nativeReplEntry } from "./deno-repositories.ts";
+import { DEFAULT_REPOSITORY_ROOT } from "./run-repositories.ts";
+import { bunManagedGitLockOpener } from "@executablemd/runtime/bun-managed-git-lock";
 
 export function* useBunRepl(
   command: readonly string[],
-  { interactive = true, binary }: { interactive?: boolean; binary?: string } = {},
+  {
+    interactive = true,
+    binary,
+    helper,
+  }: { interactive?: boolean; binary?: string; helper: HelperAssembly },
 ): Operation<void> {
-  yield* ReplEntryHost.set(bunReplChecks);
+  yield* ReplEntryHost.set(
+    nativeReplEntry(helper, DEFAULT_REPOSITORY_ROOT, bunManagedGitLockOpener),
+  );
   yield* useNodeReplAssetImport();
   yield* useNodeReplProjectAccess();
   yield* useNodeReplPrivateFile();

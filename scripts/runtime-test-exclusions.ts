@@ -278,51 +278,9 @@ const COMPILED_BINARY: RuntimeExclusion[] = [
  */
 const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
   {
-    path: "packages/git/tests/run-composition-ambient-lock.test.ts",
-    reason:
-      "these five cases acquire the production exclusive advisory lock through the Deno runtime; Node and Bun expose no equivalent",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/git/tests/run-composition-managed.test.ts",
-    reason:
-      "the same provider, holding managed checkouts under a kernel-released exclusive advisory lock taken through the Deno runtime; Node and Bun expose no equivalent",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/git/tests/run-composition-remote-lock.test.ts",
-    reason:
-      "these five cases acquire the production exclusive advisory lock through the Deno runtime; Node and Bun expose no equivalent",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/cli/tests/run-composition-deno.test.ts",
-    reason:
-      "ORC7 managed-Worktree session resolution and ORC18 ordinary-journal diagnostics acquire the production advisory lock, which Bun and Node cannot provide",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/cli/tests/run-composition-nested.test.ts",
-    reason:
-      "a nested execution's own provider instance, which needs the same kernel-released advisory lock the root's does, and real subprocesses to prove where a child stands",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/git/tests/git-observations-deno.test.ts",
-    reason:
-      "the subject is a managed selection answering a local Git read: it clones a remote into a managed root and adds a worktree, held under a kernel-released exclusive advisory lock taken through the Deno runtime, so under Node and Bun the document fails on the lock before a read happens. Everything else about which checkout answers is provider-neutral and runs on every runtime in packages/git/tests/git-observations.test.ts",
-    issue: DERIVED_SCOPE,
-  },
-  {
     path: "packages/cli/tests/retained-repository-selection.test.ts",
     reason:
       "the subject is a REPL entry's managed selection: it clones and adds worktrees with real `git` children, holds their slots under a kernel-released exclusive advisory lock taken through the Deno runtime, and interrupts those children to observe their close. The placement record and its admission are provider-neutral and are proven on every runtime by packages/cli/tests/retained-repository-records.test.ts; that a runtime without the provider refuses a managed selector before it reaches a clone is proven by packages/cli/tests/repl-repositories-pty.test.ts, which runs everywhere",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/cli/tests/retained-repository-git-lock.test.ts",
-    reason:
-      "both continuation cases create a managed repository under the kernel-released advisory lock provided by Deno before reaching their question gates",
     issue: DERIVED_SCOPE,
   },
   {
@@ -335,12 +293,6 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     path: "packages/cli/tests/testing-execution-host-native.test.ts",
     reason:
       'its subject is the configured native Plugin an isolated run child initializes, which comes from @executablemd/git/deno and which only Deno and the compiled binary configure. What a child does with the *selected* value — that a test root hands its host="run" child what the host chose, reinstalled in the child\'s own scope after its working directory — is proven portably by packages/cli/tests/testing-execution-host.test.ts, which runs everywhere',
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/cli/tests/repl-repositories-lock.test.ts",
-    reason:
-      "the three managed Repository cases hold their checkout slots under kernel-released exclusive advisory locks taken through the Deno runtime; Node and Bun expose no equivalent",
     issue: DERIVED_SCOPE,
   },
   {
@@ -360,30 +312,6 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     reason:
       "exercises the production REPL entry installation and launches the Deno ordinary command against a loopback GitHub; only Deno and the compiled binary install that Git provider. The provider-free Project.Items refusal and registration are covered on all runtimes by packages/cli/tests/run-composition.test.ts.",
     issue: "https://github.com/taras/executable.md/issues/1552",
-  },
-  {
-    path: "packages/cli/tests/repl-push-lock.test.ts",
-    reason:
-      "these publication cases enter managed Repository work held under the kernel-released exclusive advisory lock provided through the Deno runtime; Node and Bun cannot reach their publication assertions because they expose no equivalent lock",
-    issue: DERIVED_SCOPE,
-  },
-  {
-    path: "packages/cli/tests/repl-directory-repository-lock.test.ts",
-    reason:
-      "these two cases select a managed Repository or Worktree under the kernel-released advisory lock provided by Deno",
-    issue: "https://github.com/taras/executable.md/issues/1720",
-  },
-  {
-    path: "packages/cli/tests/repl-default-issue-tracker-lock.test.ts",
-    reason:
-      "these lexical Repository cases take the production advisory lock through the Deno runtime",
-    issue: "https://github.com/taras/executable.md/issues/1815",
-  },
-  {
-    path: "packages/cli/tests/explicit-issue-tracker-cli.test.ts",
-    reason:
-      "runs `xmd run` against a loopback GitHub tracker to show a bare <Issue> needs its <IssueTracker>: the GitHub issue provider exists only on the Deno entrypoints. That the shared <Issue> registration consults no default is provider-neutral and lives in packages/git/tests/composition-component-binding.test.ts, which runs everywhere",
-    issue: "https://github.com/taras/executable.md/issues/1815",
   },
 ];
 
@@ -465,3 +393,78 @@ exclusions.node.push({
     "every case takes a kernel advisory lock and races it against real processes. Deno takes one through `Deno.FsFile` and Bun through `bun:ffi`; Node exposes neither, so there is no lock to exercise",
   issue: "https://github.com/taras/executable.md/issues/1831",
 });
+
+exclusions.node.push(
+  {
+    path: "packages/git/tests/run-composition-ambient-lock.test.ts",
+    reason:
+      "these cases acquire the production exclusive advisory lock; Deno and Bun have explicit openers for it, while Node exposes no equivalent",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/git/tests/run-composition-managed.test.ts",
+    reason:
+      "managed checkouts are held under the production exclusive advisory lock; Deno and Bun have explicit openers for it, while Node exposes no equivalent",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/git/tests/run-composition-remote-lock.test.ts",
+    reason:
+      "these cases acquire the production exclusive advisory lock; Deno and Bun have explicit openers for it, while Node exposes no equivalent",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/git/tests/git-observations-deno.test.ts",
+    reason:
+      "the managed selection used for local Git reads is held under the production advisory lock; Deno and Bun have explicit openers for it, while Node exposes no equivalent",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/cli/tests/run-composition-deno.test.ts",
+    reason:
+      "managed Worktree session resolution and ordinary journal diagnostics acquire the production advisory lock; Deno and Bun have explicit openers for it, while Node exposes no equivalent",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/cli/tests/run-composition-nested.test.ts",
+    reason:
+      "the root and nested run providers acquire the production advisory lock across real subprocesses; Deno and Bun have explicit openers for it, while Node exposes no equivalent",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/cli/tests/explicit-issue-tracker-cli.test.ts",
+    reason:
+      "the test's CLI subprocess needs the configured GitHub issue provider, which the Node entrypoint does not install; the shared Issue registration's behavior is exercised portably in packages/git/tests/composition-component-binding.test.ts",
+    issue: "https://github.com/taras/executable.md/issues/1815",
+  },
+  {
+    path: "packages/cli/tests/retained-repository-git-lock.test.ts",
+    reason:
+      "the continuation cases acquire a kernel advisory lock for a managed checkout, which Node cannot provide",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/cli/tests/repl-repositories-lock.test.ts",
+    reason:
+      "the managed Repository cases hold their checkout slots under kernel advisory locks, which Node cannot provide",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/cli/tests/repl-push-lock.test.ts",
+    reason:
+      "the publication cases use managed Repository checkouts held under kernel advisory locks, which Node cannot provide",
+    issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/cli/tests/repl-directory-repository-lock.test.ts",
+    reason:
+      "the cases select a managed Repository or Worktree under a kernel advisory lock, which Node cannot provide",
+    issue: "https://github.com/taras/executable.md/issues/1720",
+  },
+  {
+    path: "packages/cli/tests/repl-default-issue-tracker-lock.test.ts",
+    reason:
+      "the lexical Repository cases require a kernel advisory lock, which Node cannot provide",
+    issue: "https://github.com/taras/executable.md/issues/1815",
+  },
+);

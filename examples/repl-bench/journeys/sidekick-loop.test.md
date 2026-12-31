@@ -95,7 +95,7 @@
     <Let as="next" value={held.replaceAll(" A\\n", " B\\n")} />
     <Let as="broken" value={held + "\n\n<Nowhere />\n"} />
     <File path="loops/held.md">{held}</File>
-    <XMD.Repl columns={160} rows={36} sidekick-agent={"node " + checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs"} sidekick-loop="./loops/held.md" waitTimeout="15s">
+    <XMD.Repl columns={160} rows={36} sidekick-agent={"node " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop="./loops/held.md" waitTimeout="15s">
       <Terminal.WaitForText text="∞+ Loop" as="button" />
       <Repl.Focus.Message />
       <Terminal.Type text="Start the held checkout round." />
@@ -157,7 +157,7 @@
         ~~~~
       </Let>
       <File path="gated.md">{gated}</File>
-      <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent={"node " + checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs"} sidekick-loop="./gated.md" waitTimeout="15s">
+      <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent={"node " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop="./gated.md" waitTimeout="15s">
         <Repl.Focus.Message />
         <Terminal.Type text="Start the held checkout round." />
         <Terminal.Key key="Enter" />
@@ -245,7 +245,7 @@
     </Let>
     <Let as="another" value={loop.replace("first", "second")} />
     <File path="loop.md">{loop}</File>
-    <XMD.Repl columns={160} rows={36} sidekick-agent={"node " + checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs"} sidekick-loop="./loop.md" waitTimeout="15s" expectExit={true} as="closed">
+    <XMD.Repl columns={160} rows={36} sidekick-agent={"node " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop="./loop.md" waitTimeout="15s" expectExit={true} as="closed">
       <Repl.Focus.Message />
       <Terminal.Type text="Start the held checkout round." />
       <Terminal.Key key="Enter" />
@@ -255,7 +255,7 @@
     </XMD.Repl>
     <File path="queue-release">release</File>
     <File path="loop.md">{another}</File>
-    <XMD.Repl columns={160} rows={36} resume={closed.resume} sidekick-agent={"node " + checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs"} sidekick-loop="./loop.md" waitTimeout="15s" expectExit={true} as="reopened">
+    <XMD.Repl columns={160} rows={36} resume={closed.resume} sidekick-agent={"node " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop="./loop.md" waitTimeout="15s" expectExit={true} as="reopened">
       <Repl.Focus.Message />
       <Terminal.WaitForText text="Start the held checkout round." />
       <File path="setup.log" as="opened" />
@@ -295,7 +295,7 @@
       ~~~~
     </Let>
     <File path="loop.md">{loop}</File>
-    <XMD.Repl columns={160} rows={36} sidekick-agent={"node " + checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs"} sidekick-loop="./loop.md" waitTimeout="15s" expectExit={true} as="closed">
+    <XMD.Repl columns={160} rows={36} sidekick-agent={"node " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop="./loop.md" waitTimeout="15s" expectExit={true} as="closed">
       <Repl.Focus.Message />
       <Terminal.Type text="Keep this one." />
       <Terminal.Key key="Enter" />
@@ -305,7 +305,7 @@
     </XMD.Repl>
     <AssertEquals actual={closed.exitCode} expected={0} />
     <File path="ready">ready</File>
-    <XMD.Repl columns={160} rows={36} resume={closed.resume} sidekick-agent={"node " + checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs"} sidekick-loop="./loop.md" waitTimeout="15s" expectExit={true} as="reopened">
+    <XMD.Repl columns={160} rows={36} resume={closed.resume} sidekick-agent={"node " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop="./loop.md" waitTimeout="15s" expectExit={true} as="reopened">
       <Terminal.WaitForText text="[U] Keep this one." count={1} />
       <Terminal.WaitForText text="Resume queue" as="resume" />
       <Terminal.Screenshot name="loop-exit-kept" />

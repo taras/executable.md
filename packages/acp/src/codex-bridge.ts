@@ -948,11 +948,21 @@ export function* runCodexBridge(build: string): Operation<void> {
     if (session.turn !== undefined) {
       throw new Refusal(-32600, "this session already has a turn in flight");
     }
-    const input = arrayAt(params, "prompt").flatMap((block) =>
-      stringAt(block, "type") === "text"
-        ? [{ type: "text", text: stringAt(block, "text") ?? "", text_elements: [] }]
-        : [],
-    );
+    const input = arrayAt(params, "prompt").flatMap<Json>((block) => {
+      const type = stringAt(block, "type");
+      if (type === "text") {
+        return [{ type, text: stringAt(block, "text") ?? "", text_elements: [] }];
+      }
+      if (type !== "image") {
+        return [];
+      }
+      const mimeType = stringAt(block, "mimeType");
+      const data = stringAt(block, "data");
+      if (mimeType === undefined || !/^image\/[a-z0-9.+-]+$/i.test(mimeType) || !data) {
+        throw new Refusal(-32602, "Codex image input requires an image MIME type and base64 data");
+      }
+      return [{ type, url: `data:${mimeType};base64,${data}` }];
+    });
     const turn: ActiveTurn = {
       turnId: undefined,
       cancelled: false,
@@ -1024,7 +1034,7 @@ export function* runCodexBridge(build: string): Operation<void> {
         agentInfo: { name: "xmd-acp-bridge", title: "Codex", version: build },
         agentCapabilities: {
           loadSession: true,
-          promptCapabilities: { embeddedContext: false, image: false },
+          promptCapabilities: { embeddedContext: false, image: true },
           sessionCapabilities: { resume: {} },
           mcpCapabilities: { http: false, sse: false },
         },

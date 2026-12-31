@@ -6,7 +6,7 @@ import { exists, readTextFile } from "@effectionx/fs";
 import { API } from "@executablemd/runtime";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { sleep, until } from "effection";
+import { sleep, until, withResolvers } from "effection";
 import type { Operation } from "effection";
 import { join } from "node:path";
 
@@ -314,6 +314,14 @@ describe("Sidekick's loop on the screen", () => {
 
     yield* page.type("Mine. ");
     yield* page.until("the edit", (one) => one.shows("Edited"));
+    yield* replace(`Newer.\n\n${REPLY_ONLY_LOOP}`);
+    // Longer than the loop's own look at its file, so only Undo is left to load it.
+    yield* sleep(2500);
+    yield* page.press("Undo");
+    yield* page.until("the newer file", (one) => one.shows("1 Newer.") && !one.shows("Edited"));
+
+    yield* page.type("Mine. ");
+    yield* page.until("the edit again", (one) => one.shows("Edited"));
     yield* replace(`Theirs.\n\n${REPLY_ONLY_LOOP}`);
     yield* awaitedFact("the newer file in place", function* () {
       return (yield* readTextFile(path)).startsWith("Theirs.");
@@ -449,6 +457,76 @@ describe("Sidekick's loop on the screen", () => {
     expect(yield* exists(join(project, "sidekick-loop.md"))).toBe(false);
     expect(page.screen().loop).toBe("default");
   });
+
+  for (const first of [true, false]) {
+    it(`keeps a change that restores the saved loop while Save writes ${first ? "its first file" : "it"}`, function* () {
+      const started = withResolvers<void>();
+      const release = withResolvers<void>();
+      let gated = true;
+      yield* API.Files.around({
+        *writeTextFile([request], next) {
+          const written = yield* next(request);
+          if (gated && request.path.includes("loop.md")) {
+            gated = false;
+            started.resolve();
+            yield* release.operation;
+          }
+          return written;
+        },
+      });
+      const project = yield* useTemporary("xmd-loop-race-");
+      const path = join(project, first ? "sidekick-loop.md" : "loop.md");
+      const packaged = yield* readPackagedDocument(SIDEKICK_LOOP_DOCUMENT);
+      const saved = first ? packaged : `Mine.\n\n${packaged}`;
+      if (!first) {
+        yield* until(writeFile(path, saved));
+      }
+      const host = yield* useMountedHost({ plugins: [editorPlugin], projectCwd: project });
+      const page = yield* useReplPage({ host, size: WIDE, ...(first ? {} : { loopPath: path }) });
+      const { fake } = page.repl;
+      const [line = ""] = saved.split("\n");
+      yield* openLoop(page);
+      yield* page.type("Checked. ");
+      yield* page.until("the edit", (one) => one.shows("Edited") && one.shows("1 Checked. "));
+
+      const reply = [
+        '<Editor path="sidekick:loop">',
+        "  ```diff",
+        "  @@ -1,1 +1,1 @@",
+        `  -Checked. ${line}`,
+        `  +${line}`,
+        "  ```",
+        "</Editor>",
+      ].join("\n");
+      fake.script({ deltas: [reply.slice(0, 20), reply.slice(20)], holdAfter: 1 });
+      fake.script({ reply: "<Output>Taken out.</Output>" });
+      yield* page.press("Send sidekick a message");
+      yield* say(page, "Take it out.");
+      yield* fake.streamingTurns(1);
+      yield* page.press("Save", { onRow: "Format" });
+      if (first) {
+        yield* page.until("the path field", (one) => one.shows("Save the loop as"));
+        yield* page.key("Enter");
+      }
+      yield* started.operation;
+      fake.releaseDeltas();
+      yield* awaited("the change's result sent", () => fake.prompts.length === 2);
+      expect(fake.prompts[1]).toContain('"saved": false');
+      expect(fake.prompts[1]).toContain('"notice": "In the editor, not saved."');
+
+      release.resolve();
+      yield* page.until(
+        "the change beside the written file",
+        (one) => one.shows("Taken out.") && one.shows("Edited") && !one.shows("Checked. "),
+      );
+      expect(yield* readTextFile(path)).toBe(`Checked. ${saved}`);
+      yield* page.press("Undo");
+      yield* page.until(
+        "the written text",
+        (one) => one.shows("1 Checked. ") && !one.shows("Edited"),
+      );
+    });
+  }
 
   it("keeps an unsaved loop over a reopen, and names a file a save would replace", function* () {
     const path = join(yield* useTemporary("xmd-loop-reopen-"), "loop.md");

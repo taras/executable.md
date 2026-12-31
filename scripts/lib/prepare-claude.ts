@@ -97,7 +97,13 @@ export function* downloadClaudeInput(pin: {
 }): Operation<Uint8Array> {
   const signal = yield* useAbortSignal();
   for (let attempt = 0; attempt < 3; attempt++) {
-    const response = yield* until(fetch(pin.url, { signal }));
+    let response: Response;
+    try {
+      response = yield* until(fetch(pin.url, { signal }));
+    } catch (error) {
+      const url = new URL(pin.url);
+      throw new Error(`${url.origin}${url.pathname}: fetch failed`, { cause: error });
+    }
     if (response.status >= 500 && response.status <= 599 && attempt < 2) {
       yield* releaseResponse(response);
       yield* sleep(100 * (attempt + 1));

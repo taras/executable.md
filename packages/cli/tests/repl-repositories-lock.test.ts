@@ -12,7 +12,8 @@ import {
   parseReplPlacementRecord,
   REPL_REPOSITORY_PLACEMENT,
 } from "../src/repl/repositories/placement-records.ts";
-import { denoReplEntry } from "../src/deno-repositories.ts";
+import { nativeReplEntry } from "../src/deno-repositories.ts";
+import { testManagedGitLockOptions } from "../../git/tests/support/managed-lock.ts";
 import { useNodeReplAssetImport } from "../src/node-repl-asset-import.ts";
 import { records, useHarness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { useNormalizedOutput } from "@executablemd/core";
@@ -129,7 +130,11 @@ describe("1075 approved session asset beside a managed checkout", () => {
     });
     const held = yield* useHarness(undefined, {
       plugins: [replRepositoryPlugin(gitPlugin)],
-      entryHost: denoReplEntry(SUITE_HELPER, managedRoot(fixture)),
+      entryHost: nativeReplEntry(
+        SUITE_HELPER,
+        managedRoot(fixture),
+        testManagedGitLockOptions().lockOpener,
+      ),
     });
     const run = function* (source: string) {
       const admitted = yield* held.session.submit(source, undefined, undefined, true);

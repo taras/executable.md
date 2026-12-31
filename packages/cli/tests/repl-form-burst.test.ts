@@ -47,6 +47,35 @@ function* reachQuarry(page: ReplPage, names: readonly string[], values: readonly
 describe("form input past the visible window", () => {
   beforeEach(journalBeforeEach(OWNER));
 
+  it("chooses the last option pressed in one mounted pointer batch", function* () {
+    const page = yield* openForm(
+      '<Elicit as="answer">Which gate?<Form.Input name="harbour" label="Harbour" />' +
+        '<Form.Select1 name="gate" label="Gate"><Form.Item label="east" value="east" />' +
+        '<Form.Item label="west" value="west" /></Form.Select1></Elicit>',
+    );
+    const east = page.screen().locate("○ east");
+    const west = page.screen().locate("○ west");
+    const press = (at: { column: number; row: number }) =>
+      `\x1b[<0;${at.column + 1};${at.row + 1}M\x1b[<0;${at.column + 1};${at.row + 1}m`;
+
+    page.repl.terminal.feed(press(east) + press(west));
+    yield* page.until(
+      "the second batched option selected and focused",
+      (one) => one.shows("◉ west") && one.focuses("◉ west"),
+    );
+
+    yield* page.click(east);
+    yield* page.until("the separate east click selected", (one) => one.shows("◉ east"));
+    yield* page.click(west);
+    yield* page.until("the separate west click selected", (one) => one.shows("◉ west"));
+
+    page.repl.terminal.feed(press(east) + "\x1b[B ");
+    yield* page.until(
+      "the key and text after a click reached the next option",
+      (one) => one.shows("◉ west") && one.focuses("◉ west"),
+    );
+  });
+
   it("puts a number in the next offscreen Round field when Enter and paste share a batch", function* () {
     const names = ["Harbour", "Station", "Market", "Mill", "Quarry"];
     const values = ["4", "7", "9", "2", "1"];

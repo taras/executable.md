@@ -51,6 +51,7 @@ import { timebox } from "@effectionx/timebox";
 import { ensure, scoped, sleep, until, withResolvers } from "effection";
 import type { Operation } from "effection";
 
+import { replManagedReplayJourney } from "../../packages/cli/tests/support/repl-managed-replay-journey.ts";
 import { replMountsJourney } from "../../packages/cli/tests/support/repl-mounts-journey.ts";
 import type { Json } from "../../packages/web/src/json.ts";
 import { livePage } from "../../packages/web/src/live-page.ts";
@@ -1481,6 +1482,10 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   );
 
   const itInTerminal = WINDOWS ? it.skip : it;
+
+  itInTerminal("continues a managed Git entry without replaying completed work", function* () {
+    yield* replManagedReplayJourney((args) => [binary, ...args].map(shellQuote).join(" "));
+  });
 
   itInTerminal("reopens a retained REPL session in another process", function* () {
     const { cache, packages } = yield* useElsewhere(binary);

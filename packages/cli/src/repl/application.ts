@@ -20943,17 +20943,12 @@ export function savePathRows(size: ReplTerminalSize): number {
 }
 
 /** What the open document asks in its action row: its question, or the disk conflict Save met. */
-export function documentAsked(
-  document: ReplDocumentReading | undefined,
-  narrow: boolean,
-): string | undefined {
+export function documentAsked(document: ReplDocumentReading | undefined): string | undefined {
   if (document?.question !== undefined) {
     return document.question;
   }
   const notice = document?.notice;
-  return document?.prompting === true && notice !== undefined
-    ? `× ${narrow ? (notice.short ?? notice.text) : notice.text}`
-    : undefined;
+  return document?.prompting === true && notice !== undefined ? `× ${notice.text}` : undefined;
 }
 
 /** Why the document's last action did not do what it says. */
@@ -20964,13 +20959,7 @@ function documentNotice(
   narrow: boolean,
 ): readonly Described[] {
   const text = narrow ? (short ?? full) : full;
-  const style = styleOf(
-    about === "unsaved"
-      ? "waiting"
-      : about === "loop-waiting"
-        ? "lifecycle-active"
-        : "failed-outcome",
-  );
+  const style = styleOf(about === "loop-waiting" ? "lifecycle-active" : "failed-outcome");
   // One cell further out than the text, where every choice's reason fits whole.
   const rows = fitted ?? [
     fitLine(

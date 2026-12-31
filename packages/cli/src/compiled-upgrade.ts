@@ -156,6 +156,8 @@ export interface CommitReplacement {
  */
 export interface CompiledUpgradeDependencies {
   transport?: UpgradeTransport;
+  /** Open the installation sidecar using this host's advisory lock. */
+  openLock?: (path: string) => AdvisoryLockFile;
   probe?: CandidateProbe;
   commit?: CommitReplacement;
   bounds?: Partial<UpgradeBounds>;
@@ -459,6 +461,7 @@ export function* compiledUpgradeComponents(
   const commit = dependencies.commit ?? renameOver;
   const stage = dependencies.stage ?? defaultStagePath;
   const probeStage = dependencies.probeStage ?? defaultProbePath;
+  const openLock = dependencies.openLock ?? openDenoInstallationLock;
   const sink = dependencies.sink ?? ((file: CandidateFile) => file);
 
   const admitted = new Map<string, NormalizedRelease>();
@@ -487,7 +490,7 @@ export function* compiledUpgradeComponents(
         // no probe behind, which is what lets it be run while another upgrade
         // is in progress.
         if (!command.status) {
-          const opened = yield* openInstallation(facts, state, probeStage);
+          const opened = yield* openInstallation(facts, state, probeStage, openLock);
           if (!opened.ok) {
             return refusal(opened.error);
           }
@@ -650,6 +653,7 @@ function* openInstallation(
   facts: CompiledUpgradeFacts,
   state: InvocationState,
   probeStage: (parent: string) => string,
+  openLock: (path: string) => AdvisoryLockFile,
 ): Operation<Result<void>> {
   const path = facts.executablePath;
   let link: { isSymbolicLink(): boolean; isFile(): boolean };
@@ -682,7 +686,7 @@ function* openInstallation(
 
   let held: boolean;
   try {
-    held = takeInstallationLock(path, state);
+    held = takeInstallationLock(path, state, openLock);
   } catch {
     // A host with no lock to take cannot promise that one attempt owns this
     // installation, and proceeding without that promise is the one thing this
@@ -802,10 +806,13 @@ function* discardAll(paths: readonly string[]): Operation<void> {
  * caller create and lock a different file at the same name while this lock is
  * still held, which is two owners of one installation.
  */
-function takeInstallationLock(executablePath: string, state: InvocationState): boolean {
+function takeInstallationLock(
+  executablePath: string,
+  state: InvocationState,
+  openLock: (path: string) => AdvisoryLockFile,
+): boolean {
   const path = `${executablePath}.upgrade-lock`;
-  // oxlint-disable-next-line local/no-sync-filesystem
-  const file = locking().openSync(path, { read: true, write: true, create: true });
+  const file = openLock(path);
   let locked = false;
   try {
     locked = file.tryLockSync(true);
@@ -819,6 +826,12 @@ function takeInstallationLock(executablePath: string, state: InvocationState): b
   }
   state.lock = file;
   return true;
+}
+
+function openDenoInstallationLock(path: string): AdvisoryLockFile {
+  // The opener and immediate try-lock are one ownership acquisition.
+  // oxlint-disable-next-line local/no-sync-filesystem
+  return locking().openSync(path, { read: true, write: true, create: true });
 }
 
 function locking(): LockingRuntime {

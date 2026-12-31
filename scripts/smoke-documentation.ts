@@ -26,6 +26,7 @@ import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
 import { ensureDir, exists, writeTextFile } from "@effectionx/fs";
 import * as path from "node:path";
+import process from "node:process";
 
 import { useTempDirectory } from "./lib/temp-directory.ts";
 
@@ -49,7 +50,9 @@ function* fail(claim: string): Operation<void> {
 }
 
 function* ask(binary: string, args: string[], cwd: string): Operation<ProcessResult> {
-  return yield* exec(binary, { arguments: args, cwd }).join();
+  // exec parses the command as shell words even when it starts the binary directly.
+  const command = '"' + binary.replace(/[\\"]/g, "\\$&") + '"';
+  return yield* exec(command, { arguments: args, cwd }).join();
 }
 
 /** Every phrase `text` does not contain, so one run reports all of them. */
@@ -58,7 +61,7 @@ function absent(text: string, expected: string[]): string[] {
 }
 
 main(function* (args) {
-  const binary = path.resolve(args[0] ?? path.join(Deno.cwd(), "dist", "xmd"));
+  const binary = path.resolve(args[0] ?? path.join(process.cwd(), "dist", "xmd"));
   if (!(yield* exists(binary))) {
     yield* fail(`no compiled binary at ${binary} — run \`deno task build\` first`);
     return;

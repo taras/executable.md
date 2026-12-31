@@ -52,7 +52,6 @@ import {
   advisorySessionIO,
   SESSION,
   suspendWindowsProcess,
-  useLockFiles,
   bunGitLockOpener,
 } from "./advisory-lock-hosts.ts";
 
@@ -232,13 +231,13 @@ const TARGET = RELEASE_TARGETS[0]!;
 
 /** `<Upgrade.Releases>`, which owns the installation before it reads a release. */
 function* claimInstallation(dir: string): Operation<Answer> {
-  yield* useLockFiles();
   const executablePath = join(dir, "xmd");
   yield* exec("cp", { arguments: ["/bin/echo", executablePath] }).expect();
   const components = yield* compiledUpgradeComponents(
     { executablePath, currentVersion: "0.0.1", target: TARGET },
     { requestedTag: null, status: false, allowDowngrade: false, allowPrerelease: false },
     {
+      openLock: openHostLock,
       *transport() {
         return {
           status: 200,

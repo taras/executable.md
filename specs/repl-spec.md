@@ -513,10 +513,10 @@ Format is like any other edit: indenting other lines carries the passage with
 them, and changing the passage itself leads to the choice between the two
 versions.
 
-**Save** writes the file and is available while the document is **Edited**. A
-Sidekick patch to a clean document also writes the file; typing, undo, redo and
-dirty-buffer patches never write disk. A file whose lines all end in CRLF keeps
-those endings.
+**Save** writes the file and is available while the document is **Edited**.
+Typing, formatting, undo, redo and Sidekick edits change only the live document.
+The editor writes the file only when the person chooses to save.
+A file whose lines all end in CRLF keeps those endings.
 The file also keeps its read, write and execute permissions, so a script stays
 executable.
 Save compares the file with the text last read from or written to it. If they
@@ -526,6 +526,13 @@ buffer with the on-disk text. If the file was deleted, the editor offers
 `× Deleted on disk` with **Cancel** and **Save**. Typing after a disk conflict
 resumes editing. Other save failures report their reason and leave the buffer
 **Edited**.
+
+**Save** writes the text it captured when it began. Edits accepted during
+the write keep their text and undo history, even if they restore the previous
+saved copy. The file watcher waits for the save outcome before applying a
+reload. On success the editor compares the live text with the text just written.
+On failure the previous saved copy still applies. In either case the editor
+keeps any remaining difference as **Edited** and preserves it for recovery.
 
 When the open file changes on disk and the document holds no unsaved edits, the
 document takes the new text and keeps its caret. Unsaved edits are never replaced
@@ -647,15 +654,19 @@ intact so Sidekick can read again and retry. A matching patch applies as one
 undoable edit, preserves the caret and selection across unchanged text, and does
 not coalesce with typing before or after it.
 
-A patch to a document that already holds unsaved edits stays in the editor and
-reports `{ path, saved: false, lines, notice: "In the editor, not saved." }`. A
-patch to a clean document writes disk against the editor's saved base under the
-same reply authority and file-permission rules as **Save**. If disk changed or
-was deleted meanwhile, disk is left untouched, the patched text stays **Edited**
-under `Not saved: the file changed on disk` (at 72×20 `Not saved: file changed on
-disk`) or `Not saved: the file was deleted`, the reply reports `saved: false`
-with the reason, **Save** offers the ordinary conflict choices, and undoing the patch back to no unsaved edits
-loads the newer disk file. Both `<Editor />` and paired `<Editor>` record
+A Sidekick patch stays in the editor even when the document was saved before
+the patch. While the resulting text differs from the saved copy, the editor
+shows **Edited** and the reply receives
+`{ path, saved: false, lines, notice: "In the editor, not saved." }`.
+While **Save** is writing different text, a patch that restores the previous
+saved copy also reports `saved: false` with the same notice. Otherwise,
+restoring the saved copy clears **Edited** and reports `saved: true` without
+writing the file. A patch that changes nothing preserves the save state.
+If the file changes or disappears before the person saves, **Save** offers the
+ordinary conflict choices. Undoing the patch back to no unsaved edits loads
+the newer file if one exists.
+
+Both `<Editor />` and paired `<Editor>` record
 durable outcomes so replay returns the recorded result without re-reading or
 re-applying. Ordinary entries have no `Editor` declaration.
 
@@ -856,8 +867,8 @@ one moves or replaces the marks of an earlier one with the text it changed.
 
 The marks and their row go at the person's next edit, including **Undo**,
 **Redo** and a **Format** that changes the text, or when they press **Save**.
-Moving the caret, scrolling, a Format that changes nothing or fails, and the
-write that follows a patch to a clean document keep them. A message about the
+Moving the caret, scrolling and a Format that changes nothing or fails keep
+the marks. A message about the
 last action takes that row while it stands, and the bars remain. Loading the
 file again starts without marks, and they are not kept with unsaved edits.
 
@@ -5056,7 +5067,7 @@ base URL comes from a nonempty `XMD_REPL_GITHUB_BASE_URL`, then
 API base can serve issue URLs written with `github.com`. The ordinary provider
 rules for URL matching, authentication and operation permissions apply.
 
-On Deno and in the compiled binary, the same Git Plugin API base and
+On Deno, Bun and in the compiled binary, the same Git Plugin API base and
 authentication apply to self-closing `<PullRequest />`, `<PullRequest.Reviews>`,
 `<PullRequest.Comments>` and `<PullRequest.Checks>`. These reads accept any
 repository the credential can read through that API. They work without a
@@ -5596,11 +5607,9 @@ text. No second name for the entry appears in a record: which history an entry
 may continue is the range it was given. Reading is not owning: a settled
 history, a frozen position and a refused location prepare nothing, look for no
 checkout and hold nothing. A host that registers no recording runs the same
-file work with nothing retained, which is what Node and Bun do even in a marked
-workspace. Deno and compiled hosts retain workspace file work through their
-existing recorder; `<Issue>` and
-`<Git.Push />` there report that no provider is installed, exactly as they do
-under any other host that installs none.
+file work with nothing retained, which is what Node does even in a marked
+workspace. Deno, Bun and compiled hosts retain workspace file work through their
+entry recorder and retain the repository operations that host provides.
 
 An entry's publication and issue work are named by the execution and the
 entry's own position in it, and by nothing else. Two entries holding identical
@@ -7177,7 +7186,7 @@ and run none of the document's steps.
   ref>` read answered with,
   the branch `<Git.Push />` published, the pull request it opened and the feedback
   it read, and the issues it filed and read. A
-  runtime that installs no repository provider — Node and Bun — refuses the Git
+  runtime that installs no repository provider — Node — refuses the Git
   components, the five reads and publication included, before any native
   operation or remote contact, while ordinary `<File>` and `<Dir>` work keeps
   working there.

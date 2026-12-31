@@ -1,3 +1,4 @@
+import { testManagedGitLockOptions } from "../../../git/tests/support/managed-lock.ts";
 import { it } from "@executablemd/test-support/bdd";
 import { ensure, resource, scoped, until } from "effection";
 import type { Operation, Result } from "effection";
@@ -260,6 +261,7 @@ interface Session {
 export function entryInstallation(session: Session) {
   return (owner: string) =>
     replRepositoryInstallation(owner, {
+      ...testManagedGitLockOptions(),
       identity: statedIdentity,
       root: join(session.root, "repositories"),
       operations: countingOperations(session.seen),

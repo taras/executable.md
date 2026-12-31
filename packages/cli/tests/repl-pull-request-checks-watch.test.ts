@@ -51,7 +51,6 @@ import {
   PULL_REQUEST_CHECKS_WATCH_RESULT,
   PULL_REQUEST_READ,
 } from "@executablemd/git/deno";
-import { bunReplChecks } from "../src/bun-repl-checks.ts";
 import { replRepositoryInstallation } from "../src/repl/repositories/deno/provider.ts";
 import { admitReplRepositoryHistory } from "../src/repl/repositories/admission.ts";
 import { gitHubStore, respond } from "../../git/tests/support/github.ts";
@@ -490,8 +489,7 @@ function run(
         { at: "min" },
       );
     }
-    const install = cliRuntime() === "bun" ? bunReplChecks : replRepositoryInstallation;
-    const installation = yield* install(
+    const installation = yield* replRepositoryInstallation(
       OWNER,
       options.recordFiles ? { workspace: fixture.root, projectCwd: fixture.root } : {},
     );

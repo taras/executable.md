@@ -1,3 +1,4 @@
+import { testManagedGitLockOptions } from "../../../git/tests/support/managed-lock.ts";
 /** Shared production-path harness for the REPL push capability suites. */
 import { ensure, resource, scoped, until } from "effection";
 import type { Operation, Result } from "effection";
@@ -199,6 +200,7 @@ export function submit(
               entryInstallation: (owner: string) => {
                 seen.owners.push(owner);
                 return replRepositoryInstallation(owner, {
+                  ...testManagedGitLockOptions(),
                   identity: statedIdentity,
                   ...(managed === undefined ? {} : { root: managed }),
                 });
@@ -237,6 +239,7 @@ export function reopen(
         entryInstallation: (owner: string) => {
           seen.owners.push(owner);
           return replRepositoryInstallation(owner, {
+            ...testManagedGitLockOptions(),
             identity: statedIdentity,
             ...(managed === undefined ? {} : { root: managed }),
           });

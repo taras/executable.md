@@ -121,6 +121,8 @@ interface OpenDocument {
   readonly path: string;
   /** The file's text when it was last read or written here, or undefined if disk changed before reopen. */
   readonly saved: string | undefined;
+  /** The text a Save is writing, until its outcome is known. */
+  readonly writing?: string;
   /** SHA-256 hex digest of the exact on-disk saved base bytes. */
   readonly baseSha256: string;
   /** Whether every line of the file ends in CRLF, which the text here leaves out. */
@@ -208,8 +210,27 @@ function* fileStamp(path: string): Operation<string | undefined> {
   }
 }
 
-function isEdited({ caret, saved }: OpenDocument): boolean {
-  return saved === undefined || caret.value !== saved;
+function isEdited({ caret, saved, writing }: OpenDocument): boolean {
+  return (
+    saved === undefined ||
+    caret.value !== saved ||
+    (writing !== undefined && caret.value !== writing)
+  );
+}
+
+/** Whether a newer file may take the document's place. */
+function followsFile(document: OpenDocument): boolean {
+  return document.writing === undefined && !isEdited(document);
+}
+
+function patchResult(document: OpenDocument, lines?: string): EditorPatchResult {
+  const saved = !isEdited(document);
+  return {
+    path: document.path,
+    saved,
+    ...(lines === undefined ? {} : { lines }),
+    ...(saved ? {} : { notice: "In the editor, not saved." }),
+  };
 }
 
 function desiredRecovery(document: OpenDocument | undefined): EditorRecoverySnapshot | undefined {
@@ -740,6 +761,8 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
   const access = yield* ReplProjectAccess.get();
   const sidekickLoop = yield* SidekickLoop.get();
   const changes = createSignal<void, never>();
+  /** Said when the document stops holding what a newer file would replace. */
+  const followable = createSignal<void, never>();
   let passageProgram: PassageProgram | undefined;
   let passageQuestion: ReturnType<typeof createPassageQuestion> | undefined;
   let fallbackScanner: SecretScanner | undefined;
@@ -750,7 +773,6 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
   let count = 0;
   let textVersion = 0;
   let watchSession = 0;
-  let reconcileDisk = false;
   let saving = false;
   const saveQueue: Array<{ owning: boolean; ready: ReturnType<typeof withResolvers<void>> }> = [];
   let targetChanged = withResolvers<void>();
@@ -941,9 +963,12 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     ) {
       textVersion += 1;
     }
+    const kept = held !== undefined && !followsFile(held);
     put(next);
+    if (kept && next !== undefined && followsFile(next)) {
+      followable.send();
+    }
     if (moved) {
-      reconcileDisk = false;
       watchSession += 1;
       targetChanged.resolve();
     }
@@ -1131,40 +1156,16 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     };
   }
 
-  function writeFailure(
-    failure: ReturnType<typeof parseFileWriteFailure>,
-    auto: boolean,
-  ): {
+  function writeFailure(failure: ReturnType<typeof parseFileWriteFailure>): {
     readonly failed: { readonly asking?: Asking; readonly notice?: ReplDocumentNotice };
     readonly why: string;
   } {
     const reason = failure?.reason;
     if (reason === "changed-content") {
-      return {
-        failed: auto
-          ? {
-              notice: {
-                text: "Not saved: the file changed on disk",
-                short: "Not saved: file changed on disk",
-                about: "unsaved",
-              },
-            }
-          : { asking: "changed" },
-        why: "it changed on disk",
-      };
+      return { failed: { asking: "changed" }, why: "it changed on disk" };
     }
     if (reason === "missing") {
-      return {
-        failed: auto
-          ? {
-              notice: {
-                text: "Not saved: the file was deleted",
-                about: "unsaved",
-              },
-            }
-          : { asking: "deleted" },
-        why: "it was deleted on disk",
-      };
+      return { failed: { asking: "deleted" }, why: "it was deleted on disk" };
     }
     if (reason === "permission-denied" || reason === "read-only") {
       return {
@@ -1184,14 +1185,52 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     };
   }
 
+  /** Hold the text a write captured until the returned function is told how that ended. */
+  function* beginWrite(
+    document: OpenDocument,
+    content: string,
+  ): Operation<(failed?: Pick<OpenDocument, "asking" | "notice" | "savingAs">) => void> {
+    const { path, loaded, caret } = document;
+    const landed = { saved: caret.value, baseSha256: sha256Text(content) };
+    let settledWrite = false;
+    put({ ...document, writing: caret.value });
+    yield* ensure(function* () {
+      if (settledWrite) {
+        return;
+      }
+      // A stopped Save may already have replaced the file.
+      const disk = yield* readText(path);
+      if (held?.loaded === loaded) {
+        hold({
+          ...held,
+          writing: undefined,
+          ...(disk.ok && disk.value === content ? landed : {}),
+        });
+      }
+    });
+    return (failed) => {
+      settledWrite = true;
+      // Edits continue while a save runs, and what they changed is unsaved.
+      if (held?.loaded === loaded) {
+        hold({
+          ...settled(held),
+          writing: undefined,
+          history: { ...held.history, open: false },
+          ...(failed ?? landed),
+        });
+      }
+    };
+  }
+
   /** Write the live text, answering with why it was not saved. */
   function save(overwrite = false): Operation<string | undefined> {
     return orderedSave(function* () {
       if (held === undefined) {
         return undefined;
       }
-      const { path, loaded, caret, baseSha256 } = held;
+      const { path, caret, baseSha256 } = held;
       const content = onDisk(caret.value, held);
+      const settleWrite = yield* beginWrite(held, content);
       let expectedContent: string | undefined;
       let failed: { readonly asking?: Asking; readonly notice?: ReplDocumentNotice } | undefined;
       let why = "it could not be saved";
@@ -1229,21 +1268,11 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
             // An earlier write of this same text finished without saying so.
             failed = undefined;
           } else {
-            ({ failed, why } = writeFailure(failure, false));
+            ({ failed, why } = writeFailure(failure));
           }
         }
       }
-      if (failed === undefined) {
-        reconcileDisk = false;
-      }
-      // Typing continues while a reply's save runs, and what it added is unsaved.
-      if (held?.loaded === loaded) {
-        hold({
-          ...settled(held),
-          history: { ...held.history, open: false },
-          ...(failed ?? { saved: caret.value, baseSha256: sha256Text(content) }),
-        });
-      }
+      settleWrite(failed);
       if (failed === undefined) {
         yield* flushRecovery();
       }
@@ -1258,32 +1287,34 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     if (asked?.savingAs === undefined || loop === undefined) {
       return;
     }
-    const { caret, savingAs, loaded, opening } = asked;
-    const content = onDisk(caret.value, asked);
+    const { savingAs, loaded, opening } = asked;
     const same = () => held?.loaded === loaded && held.opening === opening;
-    const written = yield* orderedSave(() =>
-      loop.saveAs(savingAs.caret.value.trim(), content, replace),
-    );
-    if (held === undefined || !same()) {
-      return;
-    }
-    if (!written.ok) {
-      const notice = refused(`Not saved: ${unwritten(written.error)}`);
-      hold({ ...settled(held), asking: "path", savingAs: { ...savingAs, notice } });
-      return;
-    }
-    if (written.value === "exists") {
-      hold({ ...settled(held), asking: "replace", savingAs });
-      return;
-    }
-    hold({
-      ...settled(held),
-      history: { ...held.history, open: false },
-      saved: caret.value,
-      baseSha256: sha256Text(content),
+    const saved = yield* orderedSave(function* () {
+      if (held === undefined || !same()) {
+        return false;
+      }
+      const content = onDisk(held.caret.value, held);
+      const settleWrite = yield* beginWrite(held, content);
+      const written = yield* loop.saveAs(savingAs.caret.value.trim(), content, replace);
+      if (written.ok && written.value === "saved") {
+        settleWrite();
+        return true;
+      }
+      if (!same()) {
+        settleWrite({});
+      } else if (written.ok) {
+        settleWrite({ asking: "replace", savingAs });
+      } else {
+        const notice = refused(`Not saved: ${unwritten(written.error)}`);
+        settleWrite({ asking: "path", savingAs: { ...savingAs, notice } });
+      }
+      return false;
     });
+    if (!saved) {
+      return;
+    }
     yield* flushRecovery();
-    if (savingAs.then === undefined || !same() || isEdited(held)) {
+    if (held === undefined || savingAs.then === undefined || !same() || isEdited(held)) {
       return;
     }
     if (savingAs.then === "close") {
@@ -1293,65 +1324,6 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     } else {
       yield* completeSwitch(savingAs.then);
     }
-  }
-
-  /** Save one clean-buffer patch against the editor's saved base without replacing editor controls. */
-  function autoSave(
-    loaded: number,
-    targetText: string,
-    expectedSaved: string,
-  ): Operation<string | undefined> {
-    return orderedSave(function* () {
-      if (held === undefined || held.loaded !== loaded) {
-        return "the document was closed or reloaded";
-      }
-      const { path, crlf } = held;
-      const content = onDisk(targetText, { crlf });
-      const written = yield* within((cwd) =>
-        API.Files.operations.writeTextFile({
-          cwd,
-          path,
-          content,
-          expectedContent: onDisk(expectedSaved, { crlf }),
-        }),
-      );
-      let failed: { readonly asking?: Asking; readonly notice?: ReplDocumentNotice } | undefined;
-      let why = "it could not be saved";
-      if (!written.ok) {
-        const failure = parseFileWriteFailure(written.error);
-        const disk = yield* readText(path);
-        if (disk.ok && disk.value === content) {
-          failed = undefined;
-        } else {
-          if (failure?.reason === "changed-content") {
-            reconcileDisk = true;
-          }
-          ({ failed, why } = writeFailure(failure, true));
-        }
-      }
-      if (failed === undefined) {
-        reconcileDisk = false;
-      }
-      // Typing or Undo may have run while the auto-save was in flight.
-      if (held?.loaded === loaded) {
-        if (failed === undefined) {
-          hold({
-            ...settled(held),
-            history: { ...held.history, open: false },
-            saved: targetText,
-            baseSha256: sha256Text(content),
-          });
-        } else if (isEdited(held)) {
-          hold({
-            ...settled(held),
-            history: { ...held.history, open: false },
-            ...failed,
-          });
-        }
-      }
-      yield* flushRecovery();
-      return failed === undefined ? undefined : why;
-    });
   }
 
   function* haltPassageObserver(): Operation<void> {
@@ -1484,9 +1456,6 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
     const { path, loaded } = held;
     const disk = yield* readText(path);
     if (held?.loaded === loaded) {
-      if (disk.ok) {
-        reconcileDisk = false;
-      }
       hold(
         disk.ok
           ? load(path, disk.value, held.caret)
@@ -1501,8 +1470,9 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
   /** Show what the loop's own watch says, and take newer text where nothing would be lost. */
   function* followLoop(loop: SidekickLoopFile, session: number): Operation<void> {
     const moves = yield* loop.changes;
+    const cleared = yield* followable;
     while (session === watchSession && held?.path === LOOP_DOCUMENT) {
-      if (!isEdited(held)) {
+      if (followsFile(held)) {
         const before = held;
         const disk = yield* loop.read();
         if (session !== watchSession || held?.path !== LOOP_DOCUMENT) {
@@ -1511,7 +1481,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         if (
           held.loaded === before.loaded &&
           held.saved !== undefined &&
-          !isEdited(held) &&
+          followsFile(held) &&
           held.saved === before.saved &&
           disk.ok &&
           disk.value !== onDisk(held.saved, held)
@@ -1521,7 +1491,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
       }
       put(held, false);
       changes.send();
-      yield* moves.next();
+      yield* race([moves.next(), cleared.next()]);
     }
   }
 
@@ -1545,16 +1515,12 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
       let checkNow = true;
       let pollsUntilReconcile = DOCUMENT_RECONCILE_POLLS;
       while (session === watchSession && held?.path === path) {
-        if (reconcileDisk && !isEdited(held)) {
-          checkNow = true;
-          reconcileDisk = false;
-        }
-        if (checkNow && !isEdited(held)) {
+        if (checkNow && followsFile(held)) {
           yield* sleep(DOCUMENT_SETTLE_MS);
           if (session !== watchSession || held?.path !== path) {
             return;
           }
-          if (!isEdited(held)) {
+          if (followsFile(held)) {
             const before = held;
             const beforeVersion = textVersion;
             // Refresh metadata before reading so a write arriving during the
@@ -1564,7 +1530,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
               return;
             }
             if (
-              !isEdited(held) &&
+              followsFile(held) &&
               held.loaded === before.loaded &&
               held.saved === before.saved &&
               textVersion === beforeVersion
@@ -1577,7 +1543,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
                 held !== undefined &&
                 held.path === path &&
                 held.saved !== undefined &&
-                !isEdited(held) &&
+                followsFile(held) &&
                 held.loaded === before.loaded &&
                 held.saved === before.saved &&
                 textVersion === beforeVersion;
@@ -1598,12 +1564,7 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         if (session !== watchSession || held?.path !== path) {
           return;
         }
-        if (isEdited(held)) {
-          continue;
-        }
-        if (reconcileDisk) {
-          checkNow = true;
-          reconcileDisk = false;
+        if (!followsFile(held)) {
           continue;
         }
         const next = yield* fileStamp(file);
@@ -2435,7 +2396,6 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         throw new EditorError(`${path} is not open in the editor (${held.path} is open).`);
       }
       const before = held;
-      const wasClean = !isEdited(before);
       let applied: AppliedDocumentPatch;
       try {
         applied = applyDocumentPatch(before.caret.value, diff, before.path);
@@ -2445,17 +2405,12 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         }
         throw error;
       }
-      const lines = formatChangedLines(applied.ranges);
       if (applied.text === before.caret.value) {
-        return {
-          path: before.path,
-          saved: wasClean,
-          ...(wasClean ? {} : { notice: "In the editor, not saved." }),
-        };
+        return patchResult(before);
       }
       const nextCaret = mapCaretThroughSpans(before.caret, applied.text, applied.spans);
       const edited = applyPatchEdit(before.caret, before.history, nextCaret, applied.spans);
-      hold({
+      const patched: OpenDocument = {
         ...settled(before),
         caret: edited.caret,
         line: sourceLineAfterSpans(
@@ -2468,34 +2423,10 @@ export function* useEditor(workspace?: string): Operation<EditorService> {
         history: edited.history,
         passage: shiftDocumentPassage(before.passage, edited.applied, edited.caret.value),
         sidekick: sidekickChanged(before.sidekick, edited.applied, edited.caret.value),
-      });
-      // Sidekick proposes a change to its own loop, and only a person puts one into use.
-      const own = before.path === LOOP_DOCUMENT;
-      if (!wasClean || before.saved === undefined || own) {
-        yield* flushRecovery();
-        return {
-          path: before.path,
-          saved: false,
-          ...(lines === undefined ? {} : { lines }),
-          notice: own
-            ? "In the editor, not saved. Only the person can save Sidekick's loop."
-            : "In the editor, not saved.",
-        };
-      }
-      const why = yield* autoSave(before.loaded, applied.text, before.saved);
-      if (why === undefined) {
-        return {
-          path: before.path,
-          saved: true,
-          ...(lines === undefined ? {} : { lines }),
-        };
-      }
-      return {
-        path: before.path,
-        saved: false,
-        ...(lines === undefined ? {} : { lines }),
-        notice: `In the editor, not saved because ${why}.`,
       };
+      hold(patched);
+      yield* flushRecovery();
+      return patchResult(patched, formatChangedLines(applied.ranges));
     },
     *installPrompt() {
       yield* Agent.around({

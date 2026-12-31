@@ -30,6 +30,7 @@ import {
 import { useEditor } from "../src/repl/editor/service.ts";
 import { ReplHost, ReplHostError } from "../src/repl/host.ts";
 import { useBunRepl } from "../src/bun-repl.ts";
+import { SUITE_HELPER } from "./support/repl-repository-fixture.ts";
 import { useCompiledRepl } from "../src/compiled-repl.ts";
 import { useDenoRepl } from "../src/deno-repl.ts";
 import {
@@ -312,6 +313,103 @@ describe("Unsaved document recovery", () => {
           one.shows("Tell the release channel."),
       );
     });
+  });
+
+  for (const disk of ["unchanged", "changed", "deleted"] as const) {
+    it(`recovers a patch to a freshly opened document over ${disk === "unchanged" ? "an" : "a"} ${disk} file, and leaves the file to Save`, function* () {
+      const { project, dataRoot } = yield* setupProject();
+      const file = join(project, "docs/release.md");
+      const size = { columns: 160, rows: 36 };
+      const PATCHED = SOURCE.replace("the channel", "the release channel");
+      const NEWER = SOURCE.replace("# Release", "# Newer release");
+      let execution = "";
+
+      yield* scoped(function* () {
+        const page = yield* useReplPage({
+          size,
+          projectCwd: project,
+          dataRoot,
+          plugins: [editorPlugin],
+        });
+        yield* openDocument(page, "docs/release.md", "Opened.");
+        execution = yield* mountedExecution(page.repl);
+        yield* exchange(
+          page,
+          [
+            editorPatch(
+              "docs/release.md",
+              "@@ -5,1 +5,1 @@\n-Tell the channel.\n+Tell the release channel.\n",
+            ),
+          ],
+          "Patched in editor.",
+        );
+        const workspace = join(page.repl.root, PAIRED_DIRECTORY, execution);
+        expect((yield* readRecovery(workspace))?.text).toBe(PATCHED);
+      });
+      expect(yield* readTextFile(file)).toBe(SOURCE);
+      if (disk === "changed") {
+        yield* writeTextFile(file, NEWER);
+      } else if (disk === "deleted") {
+        yield* rm(file);
+      }
+
+      yield* scoped(function* () {
+        const reopened = yield* useReplPage({
+          size,
+          projectCwd: project,
+          dataRoot,
+          location: `xmd://repl/${execution}/entries`,
+          plugins: [editorPlugin],
+        });
+        yield* reopened.until(
+          "the recovered patch",
+          (one) => one.shows("docs/release.md  Edited") && one.shows("5 Tell the release channel."),
+        );
+        yield* reopened.press("Save");
+        if (disk === "unchanged") {
+          yield* reopened.until("the save", (one) => !one.shows("Edited"));
+          expect(yield* readTextFile(file)).toBe(PATCHED);
+        } else if (disk === "changed") {
+          yield* reopened.until(
+            "the conflict choices",
+            (one) =>
+              one.shows("× Changed on disk") && one.shows("Reload") && one.shows("Overwrite"),
+          );
+          expect(yield* readTextFile(file)).toBe(NEWER);
+        } else {
+          yield* reopened.until(
+            "the deletion choices",
+            (one) => one.shows("× Deleted on disk") && one.focuses("Cancel"),
+          );
+          expect(yield* exists(file)).toBe(false);
+        }
+      });
+    });
+  }
+
+  it("removes the kept recovery copy when a patch restores the saved text", function* () {
+    const { project, dataRoot } = yield* setupProject();
+    const page = yield* useReplPage({
+      size: { columns: 160, rows: 36 },
+      projectCwd: project,
+      dataRoot,
+      plugins: [editorPlugin],
+    });
+    yield* openDocument(page, "docs/release.md", "Opened.");
+    const workspace = yield* sessionWorkspace(page);
+    yield* exchange(
+      page,
+      [editorPatch("docs/release.md", "@@ -5,1 +5,1 @@\n-Tell the channel.\n+Tell everyone.\n")],
+      "Patched.",
+    );
+    expect(yield* exists(recoveryPath(workspace))).toBe(true);
+    yield* exchange(
+      page,
+      [editorPatch("docs/release.md", "@@ -5,1 +5,1 @@\n-Tell everyone.\n+Tell the channel.\n")],
+      "Restored.",
+    );
+    expect(page.screen().shows("Edited")).toBe(false);
+    expect(yield* exists(recoveryPath(workspace))).toBe(false);
   });
 
   it("removes the kept recovery copy on save, reload, discard, close without saving, and undo back to clean", function* () {
@@ -1230,12 +1328,17 @@ describe("Unsaved document recovery", () => {
           : [
               {
                 name: "bun-repl",
-                install: () => useBunRepl(["bun", "xmd"], { interactive: false }),
+                install: () =>
+                  useBunRepl(["bun", "xmd"], { interactive: false, helper: SUITE_HELPER }),
               },
               {
                 name: "bun-compiled-repl",
                 install: () =>
-                  useBunRepl(["xmd"], { interactive: false, binary: "/usr/local/bin/xmd" }),
+                  useBunRepl(["xmd"], {
+                    interactive: false,
+                    binary: "/usr/local/bin/xmd",
+                    helper: SUITE_HELPER,
+                  }),
               },
             ];
 

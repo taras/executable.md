@@ -78,8 +78,8 @@ export interface ReplDocumentNotice {
   readonly text: string;
   /** The same in fewer words, for the smallest layout. */
   readonly short?: string;
-  /** What it is about: something refused, text that cannot be formatted, or an unsaved change. */
-  readonly about: "refusal" | "format" | "unsaved" | "loop-waiting" | "loop-refused";
+  /** What it is about: something refused, text that cannot be formatted, or Sidekick's saved loop. */
+  readonly about: "refusal" | "format" | "loop-waiting" | "loop-refused";
   /** The one-based source line it is about, where it names one. */
   readonly line?: number;
 }

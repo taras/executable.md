@@ -270,7 +270,7 @@ function* owned(machine: Machine, state: string): Operation<Record<string, unkno
 }
 
 /** The tray of a Sidekick at rest: a working one offers Enqueue where Send was. */
-const AT_REST = new RegExp(`∞\\s+${SEND}\\b`);
+const AT_REST = new RegExp(`∞ Loop\\s+${SEND}\\b`);
 
 /**
  * Wait until the chat shows this many replies, the retained ones included, and
@@ -405,7 +405,7 @@ describe("a retained Sidekick chat across xmd builds", () => {
       expect(yield* prompts(machine)).toHaveLength(2);
 
       process.kill(holder, "SIGKILL");
-      yield* ended(held);
+      expect(yield* ended(held)).toBe(137);
     });
     yield* machine.hold(false);
 

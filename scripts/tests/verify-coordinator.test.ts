@@ -15,6 +15,7 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { sleep } from "effection";
+import { ExecError } from "@effectionx/process";
 import type { Operation } from "effection";
 
 import {
@@ -66,6 +67,7 @@ interface Behaviour {
   codes?: Record<string, number>;
   /** Participants that throw instead of settling. */
   throws?: string[];
+  exceptions?: Partial<Record<string, unknown>>;
   /** Consumers that never signal readiness and never exit. */
   wedged?: Runtime[];
   /** A producer that never settles, so only the deadline can end it. */
@@ -102,6 +104,9 @@ function recorder(behaviour: Behaviour): Recorded {
   let seenBroken = 0;
 
   function* settle(id: string, code: number): Operation<Settled> {
+    if (Object.hasOwn(behaviour.exceptions ?? {}, id)) {
+      throw behaviour.exceptions?.[id];
+    }
     if (behaviour.throws?.includes(id)) {
       throw new Error(`${id} never started`);
     }
@@ -423,6 +428,48 @@ describe("CP8 — the comparison covers three things and always runs", () => {
 });
 
 describe("CP9 — the report emits the first failure whole and names the rest", () => {
+  it("names a participant exception even when its child wrote output", function* () {
+    const { host, lines, emitted } = recorder({ throws: [PRODUCER, "node"] });
+
+    expect(yield* verify(host)).toEqual(1);
+    expect(emitted).toEqual([`<output of ${PRODUCER}>`]);
+    const report = lines.join("\n");
+    expect(report).toContain("build      0s (Error)");
+    expect(report).toContain("node       0s");
+    expect(report).not.toContain("never started");
+    expect(report).not.toContain("build      0s (exit 1)");
+  });
+
+  it("keeps command options and ordinary exception text out of participant verdicts", function* () {
+    const secret = new ExecError({ code: 23 }, "synthetic-command", {
+      env: { SYNTHETIC_TOKEN: "CONTROL_SECRET" },
+      arguments: ["--token=CONTROL_ARGUMENT"],
+    });
+    const permission = Object.assign(new Error("CONTROL_PERMISSION_SECRET"), {
+      name: "ProcessListError",
+      code: "EPERM",
+    });
+    const { host, lines, emitted } = recorder({
+      exceptions: { [PRODUCER]: permission, node: secret, bun: "CONTROL_THROWN_SECRET" },
+    });
+
+    expect(yield* verify(host)).toEqual(1);
+    const report = lines.join("\n");
+    expect(report).toContain("ProcessListError: EPERM");
+    expect(report).toContain("ExecError: exit 23");
+    expect(report).toContain("bun");
+    for (const sentinel of [
+      "CONTROL_SECRET",
+      "CONTROL_ARGUMENT",
+      "CONTROL_PERMISSION_SECRET",
+      "CONTROL_THROWN_SECRET",
+      "synthetic-command",
+    ]) {
+      expect(report).not.toContain(sentinel);
+    }
+    expect(emitted).toEqual([`<output of ${PRODUCER}>`]);
+  });
+
   it("emits one spool, in participant order, and names later failures", function* () {
     const { host, lines, emitted } = recorder({ codes: { node: 1, bun: 1 } });
 

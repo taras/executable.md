@@ -19,6 +19,7 @@
  * one a row uses, and a host with none says so rather than passing on nothing.
  */
 
+import { exists, readTextFile, rm } from "@effectionx/fs";
 import { expect } from "@executablemd/test-support/expect";
 import { cliRuntime, shellQuote } from "@executablemd/test-support/launch";
 import { execFile, spawn as spawnChild } from "node:child_process";
@@ -34,9 +35,6 @@ import { readScreen, usedRows } from "./terminal-screen.ts";
 
 /** The window a pty has unless a row asks for another, which is a size the REPL draws at. */
 export const WINDOW = { columns: 160, rows: 36 };
-
-/** What this row printed when it ended, so a status can be read off the screen. */
-const SENTINEL = "XMD-PTY-EXIT=";
 
 /**
  * What running one program came to: whether it worked, and everything it said.
@@ -252,16 +250,36 @@ function* allocate(line: string, home: string, window: ReplTerminalSize = WINDOW
   // One shell line, run by whichever allocator's own `sh -c`: the data root is
   // isolated so this row cannot read or write the history of whoever ran it, the
   // window is sized *inside* the pty because one allocated by a parent that is
-  // not a terminal has no window at all, and the status is printed where it can
-  // be read off the screen.
+  // not a terminal has no window at all. A killed program can leave the
+  // cursor anywhere, so the shell records its status outside the terminal.
+  const statusPath = join(home, "pty-exit-" + randomBytes(8).toString("hex"));
+  yield* ensure(() => rm(statusPath, { force: true }));
   const inside = [
     `export HOME=${shellQuote(home)}`,
     `export XDG_DATA_HOME=${shellQuote(terminalDataHome(home))}`,
     `stty rows ${window.rows} cols ${window.columns}`,
     line,
-    `printf '${SENTINEL}%s\\n' "$?"`,
+    `printf '%s\\n' "$?" > ${shellQuote(statusPath)}`,
   ].join("; ");
 
+  const terminal = yield* allocateTerminal(inside, home, window);
+  return {
+    ...terminal,
+    *status() {
+      if (!(yield* exists(statusPath))) {
+        return undefined;
+      }
+      const status = /^(\d+)\n$/.exec(yield* readTextFile(statusPath));
+      return status === null ? undefined : Number(status[1]);
+    },
+  };
+}
+
+function* allocateTerminal(
+  inside: string,
+  home: string,
+  window: ReplTerminalSize,
+): Operation<Omit<Pty, "status">> {
   if ((yield* attempted("tmux", ["-V"])).ok) {
     return yield* tmuxPty(inside, home, window);
   }
@@ -300,7 +318,11 @@ function* allocate(line: string, home: string, window: ReplTerminalSize = WINDOW
  * size or a `default-shell` from whoever's `~/.tmux.conf` is foreign state this
  * row would otherwise be reading.
  */
-function* tmuxPty(inside: string, home: string, window: ReplTerminalSize): Operation<Pty> {
+function* tmuxPty(
+  inside: string,
+  home: string,
+  window: ReplTerminalSize,
+): Operation<Omit<Pty, "status">> {
   const name = `xmd-pty-${randomBytes(6).toString("hex")}`;
   const socket = join(home, "tmux.sock");
   /** Every tmux invocation for this row's own server, configured by nobody. */
@@ -383,15 +405,15 @@ function* tmuxPty(inside: string, home: string, window: ReplTerminalSize): Opera
         );
       }
     },
-    *status(): Operation<number | undefined> {
-      const found = (yield* captured("-N")).match(new RegExp(`${SENTINEL}([0-9]+)`));
-      return found === null ? undefined : Number(found[1]);
-    },
   };
 }
 
 /** A pty a command relays, whose screen has to be reassembled from what it wrote. */
-function* relayedPty(command: string, args: string[], window: ReplTerminalSize): Operation<Pty> {
+function* relayedPty(
+  command: string,
+  args: string[],
+  window: ReplTerminalSize,
+): Operation<Omit<Pty, "status">> {
   const owned = yield* ownedChild(() =>
     spawnChild(command, args, {
       stdio: ["pipe", "pipe", "pipe"],
@@ -399,8 +421,8 @@ function* relayedPty(command: string, args: string[], window: ReplTerminalSize):
     }),
   );
   return {
-    // deno-lint-ignore require-yield
     *finalOutput(): Operation<string> {
+      yield* owned.closing;
       return owned.written().split("\x1b[?1049l").at(-1) ?? "";
     },
     // deno-lint-ignore require-yield
@@ -414,13 +436,6 @@ function* relayedPty(command: string, args: string[], window: ReplTerminalSize):
     // deno-lint-ignore require-yield
     *type(bytes: string): Operation<void> {
       owned.child.stdin?.write(bytes);
-    },
-    // deno-lint-ignore require-yield
-    *status(): Operation<number | undefined> {
-      const found = readScreen(window, [owned.written()], (screen) => screen.buffer())
-        .join("\n")
-        .match(new RegExp(`${SENTINEL}([0-9]+)`));
-      return found === null ? undefined : Number(found[1]);
     },
   };
 }

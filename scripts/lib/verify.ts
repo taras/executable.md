@@ -68,6 +68,8 @@ export interface Settled {
   milliseconds: number;
   /** Settled by the ceiling rather than by its own exit. */
   timedOut?: boolean;
+  /** Failure before an exit status could be recorded. */
+  cause?: string;
 }
 
 /** The state a producer must not disturb, as one reader sees it. */
@@ -181,12 +183,38 @@ function* expiry(milliseconds: number): Operation<Settled> {
   return { code: 1, milliseconds, timedOut: true };
 }
 
+function participantException(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return "exception";
+  }
+  if (error.name === "ProcessListError" || error.name === "PermissionDenied") {
+    const code = "code" in error && error.code === "EPERM" ? ": EPERM" : "";
+    return `${error.name}${code}`;
+  }
+  if (error.name === "ExecError") {
+    const status = "status" in error ? error.status : undefined;
+    const exit =
+      typeof status === "object" &&
+      status !== null &&
+      "code" in status &&
+      typeof status.code === "number" &&
+      Number.isInteger(status.code) &&
+      status.code >= 0 &&
+      status.code <= 255
+        ? `: exit ${status.code}`
+        : "";
+    return `ExecError${exit}`;
+  }
+  return error.name === "Error" ? "Error" : "exception";
+}
+
 /** A participant that never started still failed, and still reports. */
 function* attempt(work: () => Operation<Settled>): Operation<Settled> {
   try {
     return yield* work();
-  } catch {
-    return { code: 1, milliseconds: 0 };
+  } catch (error) {
+    const cause = participantException(error);
+    return { code: 1, milliseconds: 0, cause };
   }
 }
 
@@ -403,11 +431,13 @@ export function* verify(host: VerifyHost, options: VerifyOptions = {}): Operatio
       continue;
     }
     failures.push(id);
-    const why = result.timedOut
-      ? `timed out after ${minutes(deadline)}`
-      : stalled
-        ? "never overlapped the producer"
-        : `exit ${result.code}`;
+    const why =
+      result.cause ??
+      (result.timedOut
+        ? `timed out after ${minutes(deadline)}`
+        : stalled
+          ? "never overlapped the producer"
+          : `exit ${result.code}`);
     host.log(`  FAILED  ${id.padEnd(10)} ${seconds(result.milliseconds)}${overlap} (${why})`);
   }
 

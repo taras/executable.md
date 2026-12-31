@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import process from "node:process";
 import { FileStream } from "../../src/file-stream.ts";
+import { testManagedGitLockOptions } from "../../../git/tests/support/managed-lock.ts";
 
 /** Git, with an environment a caller's own configuration cannot reach into. */
 export function git(args: readonly string[], cwd: string, home: string): string {
@@ -95,6 +96,7 @@ export function runOrdinary(
     yield* useRunComposition({
       root: options.root,
       cwd: options.cwd,
+      ...testManagedGitLockOptions(),
       // deno-lint-ignore require-yield
       *identity(): Operation<string | undefined> {
         return "Fixture <fixture@example.invalid> 0 +0000";

@@ -2,6 +2,7 @@
   "extends": "./tsconfig.bun-base.json",
   "files": [
     "scripts/build-bun.ts",
+    "scripts/build-npm-bun.ts",
     "scripts/check-bun.ts",
     "scripts/compile-bun.ts",
     "scripts/lint-bun.ts",

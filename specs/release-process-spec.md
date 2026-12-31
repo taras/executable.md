@@ -579,6 +579,10 @@ script is not a proof silently withdrawn.
 UUID, then renamed over it — so a concurrent preparation cannot delete another's
 staging, a cancelled one waits for its own in-flight write before removing it,
 and a reader sees either every old byte or every new one.
+If publication fails and removing its staging fails too, the first failure
+remains the reported error. Cleanup names the staging path without printing
+command options or the environment. A failure while reporting that cleanup
+cannot replace the publication failure.
 
 `@executablemd/web` carries no generated browser bundle; callers supply their
 own HTML and declared same-origin assets to `livePage()` or `usePageServer()`
@@ -749,6 +753,33 @@ discoverable kinds and holds the lists to what it finds in **both** directions �
 a missing entry ships a binary without its asset, a stale one embeds nothing
 while reading as coverage, and a redundant one is rejected against the
 whole-package entry that already covers it.
+
+### npm tarballs for a Bun rehearsal
+
+From a separate checkout prepared with Bun, run:
+
+```sh
+bun --no-install --no-env-file scripts/build-npm-bun.ts 0.16.0 /path/to/new-directory
+```
+
+Use the version declared by the workspace. The command checks both manifests
+for every publishable member before emitting packages. The destination must
+be a new directory outside the checkout with an existing parent. It receives
+the complete set in its tarballs/ subdirectory after all packages build and pack
+successfully.
+
+TypeScript runs under Bun and emits ESM and declarations from each member's
+public exports and Node bin entry. The package includes the runtime modules
+behind supplied declarations, the packaged Markdown and notices, and the
+repository license. Workspace dependencies stay external and carry release
+version ranges. Builds use the prepared dependency graph. Packing disables
+lifecycle scripts.
+
+Install the resulting tarballs together in a separate consumer with local
+overrides for the workspace packages. Verify the public imports and
+declaration resolution, the installed CLI version and document execution,
+and the packaged component help. This command produces local rehearsal
+artifacts. The tagged publish workflow uses the production path in §3.
 
 ### The standalone Bun build
 
@@ -1073,6 +1104,7 @@ ACP explicitly includes the generated module in JSR publication. The npm builder
 Exact public source and SDK hashes, patch and compiler pins, deterministic file/container metadata, expected archive/module hashes and runtime correspondence are verified independently. Fresh preparation reproduces identical output. Distribution checks inspect JSR contents, execute the emitted npm package and exercise the host binary's prepared Claude path with a fake backend. `verify:clean` prepares a clone and proves the subsequent builds stay offline and leave dependency state and locks unchanged.
 
 The shared Claude and terminal input archive path makes up to three total HTTP attempts when a response is 5xx, releasing each unsuccessful response before another attempt or refusal. Other HTTP failures and downloaded bytes that fail a pin stop preparation. Deno and native Bun preparation use this path; retrying an archive does not repeat the producer build or publish partial output. Ghostty's separate release fetch is outside this path.
+If a request rejects before a response, the failure names the pinned asset without URL credentials or query parameters and retains the original error as its cause. It does not start another request.
 
 ### Preparing it with Bun
 
@@ -1442,3 +1474,24 @@ the delivered generated module against the recipe without evaluating it;
 separate Bun checkouts prepare it locally during `scripts/setup-bun.ts` (§10)
 and re-verify it offline before loading third-party modules. Builds, checks and
 Round Output need no download or Ghostty installation.
+
+## 15. Bun executable release rehearsal
+
+Run the **Bun release rehearsal** Actions workflow on the revision to qualify
+and supply its workspace version. The first job checks both manifests of every
+publishable member against that version. It prepares the Markdown and terminal
+transfer packets on the native Linux x64 Bun producer.
+
+Each release target prepares in its own native runner and builds through
+`scripts/build-bun.ts`. Receiving targets admit their packet through
+`scripts/setup-bun.ts --from`. The job stages the artifact under the name used
+by `xmd upgrade`, checks packaged documentation, and runs a document and the
+version command with an empty executable search directory. Each runner records
+a SHA-256 checksum of its binary.
+
+The final job checks the exact asset set against the shipped release-target
+table and verifies every downloaded binary against its runner checksum. It
+corrupts a scratch copy to check that verification refuses changed bytes. The
+`bun-release-rehearsal` Actions artifact carries the five executables and
+`checksums.txt`. The job logs record the revision, target, host and Bun version.
+Use those executables for the installation and upgrade rehearsal.

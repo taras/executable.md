@@ -9,13 +9,8 @@
  * a pty, inside a checkout it seeded, and reads the answer off the screen and
  * off the filesystem.
  *
- * ## One suite, two behavior, by runtime
- *
- * Deno is where the entry host exists, so the Deno branch runs the journey. Node
- * and Bun assemble no entry host at all — the Deno adapter's module graph
- * reaches `node:sqlite`, which Bun has not — so their branch runs the other
- * behavior that matters, which is that a REPL there still performs ordinary file
- * and directory work. Neither branch silently skips its own behavior.
+ * Deno and Bun run the retained repository journeys. Node exercises its
+ * provider-absence behavior.
  *
  * The journey itself is `support/repl-files-journey.ts`, shared with the
  * compiled row so the two cannot drift.
@@ -33,7 +28,7 @@ import {
   replUnsupportedSelection,
 } from "./support/repl-files-journey.ts";
 
-const JOURNEY = cliRuntime() === "deno";
+const JOURNEY = cliRuntime() !== "node";
 
 /** How this suite invokes `xmd`: the production entrypoint for this runtime. */
 function sourceCommand(args: readonly string[]): string {

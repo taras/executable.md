@@ -3341,6 +3341,16 @@ function* drive(
       return ready.value.admission;
     }
 
+    function settleRoundFormOffset(admitted: ReplAdmission): void {
+      const drawer = admitted.windows.get(DRAWER_WINDOW)?.from;
+      if (drawer !== undefined && state.route.drawers.at(-1)?.kind === "live-elicit") {
+        state = Object.freeze({
+          ...state,
+          form: Object.freeze({ ...state.form, offset: drawer }),
+        });
+      }
+    }
+
     function* shortcutDestination(view: ReplView, region: string) {
       const from = view.state;
       const narrow = profileFor(view.size) === "narrow";
@@ -4120,9 +4130,11 @@ function* drive(
       // the draft moves no window, and measuring the reading beside it was the
       // single most expensive thing a keystroke did.
       let geometry = NOTHING_ADMITTED;
-      const size = yield* screen.size();
+      const needsGeometry = readsGeometry(dispatched.value.action);
+      const size = wheeled !== undefined || needsGeometry ? yield* screen.size() : undefined;
       if (
         wheeled !== undefined &&
+        size !== undefined &&
         carried !== undefined &&
         carried.state === state &&
         carried.focused === focused &&
@@ -4133,7 +4145,7 @@ function* drive(
         // this batch, which moved only its own window, or by the frame that
         // settled before it.
         geometry = carried.admission;
-      } else if (readsGeometry(dispatched.value.action)) {
+      } else if (needsGeometry && size !== undefined) {
         const ready = yield* prepareFrame(
           yield* rendering(),
           withView(yield* inputView(state, size, true), { frameAt }),
@@ -4650,7 +4662,7 @@ function* drive(
         (state.draftOpen === true) !== (before.draftOpen === true) ||
         (state.draftOpen === true && (state.draft.length === 0) !== (before.draft.length === 0)) ||
         state.documentLeft !== before.documentLeft ||
-        movesWithinQuestion(before, state)
+        (movesWithinQuestion(before, state) && event.kind !== "pointer")
       ) {
         // Before this call returns, so the next event of the burst is dispatched
         // against the controls that are now offered rather than the ones that
@@ -4662,19 +4674,13 @@ function* drive(
         // behind it must not land in the field it left.
         const admitted = yield* remount();
         if (movesWithinQuestion(before, state)) {
-          const drawer = admitted.windows.get(DRAWER_WINDOW)?.from;
-          if (drawer !== undefined && state.route.drawers.at(-1)?.kind === "live-elicit") {
-            state = Object.freeze({
-              ...state,
-              form: Object.freeze({ ...state.form, offset: drawer }),
-            });
-          }
+          settleRoundFormOffset(admitted);
         }
         claimed = false;
         if (tabs.length > 0 || movesWithinQuestion(before, state) || claimsFocus(before, state)) {
           focused = keyOfFocus(tree);
         }
-      } else if (wheeled !== undefined && geometry !== NOTHING_ADMITTED) {
+      } else if (wheeled !== undefined && size !== undefined && geometry !== NOTHING_ADMITTED) {
         // Read after `perform`, so anything it changed is a miss.
         const window = geometry.windows.get(wheeled.window);
         if (state === before) {
@@ -5535,7 +5541,7 @@ function* drive(
             // keys behind it in the same burst, and every check below of what
             // holds focus, are the control the click entered.
             claimed = false;
-            yield* remount();
+            settleRoundFormOffset(yield* remount());
             focused = keyOfFocus(tree);
           }
           if (
@@ -8485,9 +8491,7 @@ export function* prepareFrame(
     }
     actionRefusal = fitted.value.text;
   }
-  const documentAsks = documentVisible(view)
-    ? documentAsked(view.live.document, profileFor(view.size) === "narrow")
-    : undefined;
+  const documentAsks = documentVisible(view) ? documentAsked(view.live.document) : undefined;
   // The question starts the row its answers end where it fits there whole, and
   // takes the rows above them where it does not.
   // No room at all there fits no row, so the question goes above.
