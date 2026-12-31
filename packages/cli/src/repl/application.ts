@@ -20510,9 +20510,9 @@ function workspaceControls(
 /** What the loop's button drops where the whole row does not fit. */
 export const LOOP_BUTTON_WORD = " Loop";
 
-/** The loop's button: `+` says a person changed the loop, whatever its colour shows as. */
+/** The loop's button: one cell of icon says which loop is in use, whatever its colour shows as. */
 function loopButtonLabel(loop: NonNullable<ReplWorkspace["loop"]>, brief: boolean): string {
-  return `${loop === "default" ? "∞" : "∞+"}${brief ? "" : LOOP_BUTTON_WORD}`;
+  return `${loop === "default" ? "↻" : "✎"}${brief ? "" : LOOP_BUTTON_WORD}`;
 }
 
 /** What an empty instruction box shows. Presentation only: never part of the instruction. */
@@ -21916,7 +21916,7 @@ export function workspaceHeaderLines(
       }
       // The buttons' fill after their labels is a cell of the row, and so is
       // the place kept for **Answer Sidekick** while nothing is asked: a name
-      // fitted without it would move `∞` when a question arrives.
+      // fitted without it would move the loop button when a question arrives.
       const named = (key: string): string => {
         const said = text.get(key) ?? "";
         return statedButton(key) ? said : `${said} `;

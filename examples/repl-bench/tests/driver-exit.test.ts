@@ -1,7 +1,9 @@
-import { readTextFile, writeTextFile } from "@effectionx/fs";
+import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
-import { ensure, run, scoped } from "effection";
+import { ensure, run, scoped, until } from "effection";
+import type { Operation } from "effection";
 import assert from "node:assert/strict";
+import { realpath } from "node:fs/promises";
 import { join, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -13,8 +15,10 @@ import {
 } from "../../../packages/cli/tests/support/restore-progress.ts";
 import { useTempDirectory } from "../../../scripts/lib/temp-directory.ts";
 import { connectDriver } from "../lib/driver-client.ts";
-import { exitResult, type Launch, point } from "../lib/protocol.ts";
-import { prepareRun, root } from "../lib/run.ts";
+import { type Command, exitResult, type Launch, point } from "../lib/protocol.ts";
+import { denoCache, denoCommand, prepareRun, root } from "../lib/run.ts";
+
+type Dispatch = (command: Command) => Operation<unknown>;
 
 // prepareRun adds the source flags to a bare `deno run --allow-all` command.
 const fractionalRepl = [
@@ -91,6 +95,106 @@ Deno.test("driver reports the final CLI hint and ignores the cold restore comman
       });
     }
   }));
+
+const reopenSizes = [
+  { columns: 160, rows: 36 },
+  { columns: 120, rows: 30 },
+  { columns: 72, rows: 20 },
+];
+
+for (const viewport of reopenSizes) {
+  const at = `${viewport.columns}x${viewport.rows}`;
+  Deno.test(`the printed command reopens at ${at} with the loop a first save chose, from another folder`, () =>
+    run(function* () {
+      // The child names its working directory without links, as macOS has in its temporary one.
+      const base = yield* until(realpath(yield* useTempDirectory("xmd-bench-reopen-")));
+      const project = join(base, "Ada's  project");
+      yield* ensureDir(project);
+      const elsewhere = yield* useTempDirectory("xmd-bench-reopen-elsewhere-");
+      const home = yield* useTempDirectory("xmd-bench-driver-home-");
+      yield* Stdio.around(
+        {
+          // deno-lint-ignore require-yield
+          *stdout() {},
+        },
+        { at: "min" },
+      );
+
+      // Neither command starts with `deno`, so the private home needs the cache named.
+      const denoDir = yield* denoCache("deno", root);
+
+      /** Run one command on a terminal until `body` is done and Control-C ends it. */
+      function* session(
+        cwd: string,
+        command: string[],
+        body: (dispatch: Dispatch, press: (text: string) => Operation<void>) => Operation<void>,
+      ): Operation<string> {
+        return yield* scoped(function* () {
+          const { launch } = yield* prepareRun(cwd, viewport, [], { command, home });
+          const { dispatch, close } = yield* connectDriver({ ...launch, denoDir });
+          yield* dispatch({ action: "ready" });
+          yield* body(dispatch, function* (text) {
+            const found = point.parse(yield* dispatch({ action: "wait", text }));
+            yield* dispatch({ action: "click", at: found });
+          });
+          yield* dispatch({ action: "key", key: "Ctrl+C" });
+          const left = exitResult.parse(yield* dispatch({ action: "exit" }));
+          assert.equal((yield* close()).code, 0);
+          assert.equal(left.exitCode, 0);
+          assert.ok(left.location, "the driver reads the location beside the loop");
+          assert.ok(!left.location.includes("loop.md"));
+          const output = yield* readTextFile(join(launch.directory, "terminal.ansi"));
+          const printed = output.split("Reopen this view with:")[1]?.trim();
+          assert.ok(printed, `no reopen command. Evidence: ${launch.directory}`);
+          return printed;
+        });
+      }
+
+      // The profile `deno task xmd` declares, which is the one that states a launch.
+      const launched = [
+        "env",
+        "XMD_REPL_DENO_PROFILE=repository-task",
+        ...denoCommand(["repl", "--deny-all"]),
+      ];
+      const unselected = yield* session(project, launched, function* (dispatch, press) {
+        yield* dispatch({ action: "focus-shortcut", digit: "1", tab: "Sidekick" });
+        yield* dispatch({ action: "wait", text: "↻" });
+        yield* dispatch({ action: "screenshot", name: "default", format: "png" });
+        yield* press("↻");
+        yield* dispatch({ action: "wait", text: "Sidekick loop  Default" });
+      });
+      assert.ok(!unselected.includes("--sidekick-loop"));
+
+      const printed = yield* session(project, launched, function* (dispatch, press) {
+        yield* dispatch({ action: "focus-shortcut", digit: "1", tab: "Sidekick" });
+        yield* press("↻");
+        yield* dispatch({ action: "wait", text: "Sidekick loop  Default" });
+        yield* dispatch({ action: "type", text: "Checked by the loop. " });
+        yield* dispatch({ action: "wait", text: "Sidekick loop  Default  Edited" });
+        yield* press("Save");
+        yield* dispatch({ action: "wait", text: "Save the loop as" });
+        yield* dispatch({ action: "key", key: "Enter" });
+        yield* dispatch({ action: "wait", text: "Sidekick loop  Customized" });
+        yield* dispatch({ action: "wait", text: "Edited", present: false });
+      });
+      const file = join(project, "sidekick-loop.md");
+      assert.ok(printed.endsWith(` --sidekick-loop '${file.replaceAll("'", "'\\''")}'`));
+
+      const again = yield* session(
+        elsewhere,
+        ["/bin/sh", "-c", printed],
+        function* (dispatch, press) {
+          yield* dispatch({ action: "focus-shortcut", digit: "1", tab: "Sidekick" });
+          yield* dispatch({ action: "wait", text: "✎" });
+          yield* dispatch({ action: "screenshot", name: "reopened", format: "png" });
+          yield* press("✎");
+          yield* dispatch({ action: "wait", text: "Checked by the loop." });
+          yield* dispatch({ action: "screenshot", name: "reopened-loop", format: "png" });
+        },
+      );
+      assert.equal(again.split(" --sidekick-loop ")[1], printed.split(" --sidekick-loop ")[1]);
+    }));
+}
 
 Deno.test("driver quotes the REPL's own failure when it exits during an action", () =>
   run(function* () {

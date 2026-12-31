@@ -21,6 +21,7 @@ import { settledReading } from "./support/mounted-history.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading, ScreenScope } from "./support/repl-page.ts";
 import {
+  CUSTOMIZED_LOOP,
   LOOP,
   REPLY_ONLY_LOOP,
   sidekickIdle,
@@ -47,7 +48,7 @@ function* toSidekick(page: ReplPage): Operation<void> {
 }
 
 function* openLoop(page: ReplPage): Operation<ScreenReading> {
-  yield* page.press(LOOP);
+  yield* page.press(page.screen().loop === "customized" ? CUSTOMIZED_LOOP : LOOP);
   return yield* page.until("the loop in the editor", editing);
 }
 
@@ -156,8 +157,14 @@ describe("Sidekick's loop on the screen", () => {
       yield* page.until("the loop closed", (one) => !editing(one));
       yield* toSidekick(page);
       yield* page.until("the changed loop", (one) => one.loop === "customized");
-      expect(ink(page, "∞+")).toBe(REPL_PALETTE.loopCustomized);
+      expect(ink(page, CUSTOMIZED_LOOP)).toBe(REPL_PALETTE.loopCustomized);
       expect(page.repl.fake.prompts).toHaveLength(0);
+
+      // The loop this session chose for itself is the one the exit names.
+      page.repl.terminal.end();
+      yield* awaited("the command over", () => page.repl.outcome() !== undefined);
+      const left = page.repl.outcome();
+      expect(left?.ok && left.value.loopPath).toBe(file);
     });
 
     it(`says at ${at} why the loop stopped, keeps the message, and starts again when asked`, function* () {

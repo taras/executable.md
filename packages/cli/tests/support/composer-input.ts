@@ -119,6 +119,10 @@ export function composerOnScreen(screen: ColouredScreen | undefined): ComposerIn
 /** Which loop the Sidekick's Loop button says runs, read from its glyph. */
 export type LoopState = "default" | "customized";
 
+/** The Loop button's icon for the packaged loop, and for any other. */
+export const LOOP = "↻";
+export const CUSTOMIZED_LOOP = "✎";
+
 /**
  * The first row of the Sidekick's controls, which end directly above the
  * composer's edge.
@@ -143,7 +147,7 @@ export function controlsTop(
 
 /**
  * The Loop button's state in the controls directly above the composer's edge, or
- * none where they draw no `∞`.
+ * none where they draw neither of its icons.
  */
 export function loopState(
   cells: readonly (readonly string[])[],
@@ -153,14 +157,16 @@ export function loopState(
     return undefined;
   }
   let row = controlsTop(cells, composer);
-  let column = (cells[row] ?? []).lastIndexOf("∞");
+  const iconAt = (at: number) =>
+    (cells[at] ?? []).findLastIndex((cell) => cell === LOOP || cell === CUSTOMIZED_LOOP);
+  let column = iconAt(row);
   // Controls too wide for one row put the button on the next.
   if (column < composer.left - 1) {
     row += 1;
-    column = (cells[row] ?? []).lastIndexOf("∞");
+    column = iconAt(row);
   }
   if (column < composer.left - 1) {
     return undefined;
   }
-  return cells[row]?.[column + 1] === "+" ? "customized" : "default";
+  return cells[row]?.[column] === LOOP ? "default" : "customized";
 }

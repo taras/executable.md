@@ -145,8 +145,7 @@ export const ROUND_RUNNING: ScreenScope = {
   },
 };
 
-/** The glyph the Sidekick's Loop button starts with, whichever loop runs. */
-export const LOOP = "∞";
+export { CUSTOMIZED_LOOP, LOOP } from "./composer-input.ts";
 
 /** A loop that answers each message and leaves a finished Round with the person. */
 export const REPLY_ONLY_LOOP = `<Loop>

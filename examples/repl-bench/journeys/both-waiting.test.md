@@ -110,7 +110,7 @@
       <Terminal.Key key="Escape" />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
       <Repl.Focus.Message />
-      <Each in={size[0] === 72 ? ["Stop Sidekick","Enqueue"] : ["Stop Sidekick","Enqueue","∞","xmd-test-"]} let="control">
+      <Each in={size[0] === 72 ? ["Stop Sidekick","Enqueue"] : ["Stop Sidekick","Enqueue","↻","xmd-test-"]} let="control">
         <Terminal.Key key="Alt+ArrowUp" />
         <Terminal.WaitForText text={control} focused={true} />
       </Each>
@@ -182,7 +182,7 @@
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
       <Repl.Focus.Message />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
-      <Each in={size[0] === 72 ? ["Stop Sidekick","Enqueue"] : ["Stop Sidekick","Enqueue","∞","xmd-test-"]} let="control">
+      <Each in={size[0] === 72 ? ["Stop Sidekick","Enqueue"] : ["Stop Sidekick","Enqueue","↻","xmd-test-"]} let="control">
         <Terminal.Key key="Alt+ArrowUp" />
         <Terminal.WaitForText text={control} focused={true} />
       </Each>
@@ -270,7 +270,7 @@
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Terminal.WaitForText text="? Sidekick asks" />
       <Terminal.Screenshot name={"round-stopped-" + size.slice(0,2).join("x")} />
-      <Each in={size[0] === 72 ? ["Stop Sidekick","Enqueue"] : ["Stop Sidekick","Enqueue","∞","xmd-test-"]} let="control">
+      <Each in={size[0] === 72 ? ["Stop Sidekick","Enqueue"] : ["Stop Sidekick","Enqueue","↻","xmd-test-"]} let="control">
         <Terminal.Key key="Alt+ArrowUp" />
         <Terminal.WaitForText text={control} focused={true} />
       </Each>
@@ -309,7 +309,7 @@
       <Terminal.WaitForText text="Answer Sidekick" at={queuedAnswer} />
       <Terminal.WaitForText text="Submit to Sidekick" />
       <Terminal.Screenshot name={"queued-" + size.slice(0,2).join("x")} />
-      <Each in={size[0] === 72 ? ["Stop Sidekick","Enqueue"] : ["Stop Sidekick","Enqueue","∞","xmd-test-"]} let="control">
+      <Each in={size[0] === 72 ? ["Stop Sidekick","Enqueue"] : ["Stop Sidekick","Enqueue","↻","xmd-test-"]} let="control">
         <Terminal.Key key="Alt+ArrowUp" />
         <Terminal.WaitForText text={control} focused={true} />
       </Each>

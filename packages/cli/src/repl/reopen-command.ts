@@ -23,6 +23,11 @@ export function formatReopenCommand(launch: ReplLaunch, location: string): strin
   return `${formatLaunchCommand(launch)} repl ${quote(location)}`;
 }
 
+/** The same command, reading Sidekick's loop from `path` wherever it is run. */
+export function withSidekickLoop(command: string, path: string | undefined): string {
+  return path === undefined ? command : `${command} --sidekick-loop ${quote(path)}`;
+}
+
 export function describeReopen(
   location: string,
   command: string | undefined,

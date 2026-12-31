@@ -9,8 +9,8 @@
         ```
 
         <XMD.Repl columns={160} rows={36} sidekick-agent={"node " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop={kind === "supplied" ? "./copy.md" : undefined} waitTimeout="15s" expectExit={true} as="closed">
-          <Terminal.WaitForText text="∞ Loop" />
-          <Terminal.WaitForText text="∞+" present={false} />
+          <Terminal.WaitForText text="↻ Loop" />
+          <Terminal.WaitForText text="✎" present={false} />
 
           <Repl.Focus.Message />
           <Terminal.Type text="Search the checkout." />
@@ -47,7 +47,12 @@
           <Repl.Focus.Message />
           <Terminal.Type text="Carry on." />
           <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="Held · Sidekick stopped" />
           <Terminal.WaitForText text="[U] Carry on." />
+          <File path="sidekick-prompts.jsonl" as="stopped" />
+          <AssertEquals actual={stopped.includes("Carry on.")} expected={false} msg="A stopped Sidekick is sent nothing until Start" />
+          <Terminal.WaitForText text="Start Sidekick" as="start" />
+          <Terminal.Click at={start} />
           <Loop max={200}>
             <File path="sidekick-prompts.jsonl" as="after" />
             <If condition={after.includes("Carry on.")}><Break /></If>
@@ -109,7 +114,7 @@
       <Terminal.WaitForText text="Retry" present={false} />
       <Terminal.WaitForText text="Stop Sidekick" present={false} />
       <Terminal.WaitForText text="Result sent to Sidekick" present={false} />
-      <Terminal.WaitForText text="∞+ Loop" as="button" />
+      <Terminal.WaitForText text="✎ Loop" as="button" />
       <Terminal.Screenshot name="loop-step-failed" />
       <Terminal.Click at={button} />
       <Terminal.WaitForText text="Sidekick loop  Customized" />

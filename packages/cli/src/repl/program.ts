@@ -483,6 +483,8 @@ export interface ReplOutcome {
   readonly refusal: string | undefined;
   /** The project-relative path of an open document kept with unsaved edits, when leaving with one. */
   readonly unsavedDocument?: string;
+  /** The absolute path of the selected loop file, or none for the packaged loop. */
+  readonly loopPath?: string;
 }
 
 export interface ReplStartup {
@@ -6016,15 +6018,19 @@ function* drive(
   if (outcome.ok && departingQueue !== undefined) {
     yield* repository.saveSidekickQueue(execution, departingQueue);
   }
-  if (outcome.ok && documents !== undefined) {
-    if (documents.flush !== undefined) {
-      yield* documents.flush();
-    }
-    if (documents.current?.edited === true) {
-      return Ok({ ...outcome.value, unsavedDocument: documents.current.path });
-    }
+  if (outcome.ok && documents?.flush !== undefined) {
+    yield* documents.flush();
   }
-  return outcome;
+  if (!outcome.ok) {
+    return outcome;
+  }
+  const unsavedDocument = documents?.current?.edited === true ? documents.current.path : undefined;
+  const loopPath = loop.absolutePath;
+  return Ok({
+    ...outcome.value,
+    ...(unsavedDocument === undefined ? {} : { unsavedDocument }),
+    ...(loopPath === undefined ? {} : { loopPath }),
+  });
 }
 
 /**

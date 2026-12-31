@@ -104,7 +104,7 @@ import { useAcpxProvider } from "@executablemd/acp";
 import { API, command as hostCommand, cwd, Permissions } from "@executablemd/runtime";
 import { runReplProgram, withColdReplStartup } from "./repl/program.ts";
 import { ReplTerminal } from "./repl/terminal.ts";
-import { describeReopen } from "./repl/reopen-command.ts";
+import { describeReopen, withSidekickLoop } from "./repl/reopen-command.ts";
 import { ReplHost } from "./repl/host.ts";
 import { decodeLocation } from "./repl/route.ts";
 import { renderAgentOptions, renderAgentOptionsJson, scanAgentArgs } from "./agent-options.ts";
@@ -3348,8 +3348,13 @@ function* dispatch(
         yield* exit(1);
         break;
       }
-      const commandLine = yield* ReplHost.operations.command(ran.value.location);
-      const reopen = describeReopen(ran.value.location, commandLine, ran.value.unsavedDocument);
+      const { location, loopPath, unsavedDocument } = ran.value;
+      const commandLine = yield* ReplHost.operations.command(location);
+      const reopen = describeReopen(
+        location,
+        commandLine === undefined ? undefined : withSidekickLoop(commandLine, loopPath),
+        unsavedDocument,
+      );
       const written = yield* deliverWhole(`${reopen}\n`, process.stdout);
       if (!written.ok) {
         console.error(
