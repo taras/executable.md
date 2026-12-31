@@ -1,8 +1,9 @@
 /**
  * The five targets a release publishes, as one table.
  *
- * Two consumers read it, and they have to agree. `release.yml` compiles a
- * binary per target and names each artifact; `xmd upgrade` picks the artifact
+ * Two consumers read it, and they have to agree. The release build matrix names
+ * one artifact per target and the tag workflow admits exactly that set;
+ * `xmd upgrade` picks the artifact
  * for the machine it is running on. A second map would let the release publish
  * `xmd-aarch64-apple-darwin` while self-upgrade asked for something else, and
  * the failure would appear only on the platform nobody built for.

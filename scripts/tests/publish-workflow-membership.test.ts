@@ -9,10 +9,17 @@ import { RELEASE_TARGET } from "../lib/release-targets.ts";
 import { listWorkspacePaths } from "../lib/workspace.ts";
 
 const RELEASE_WORKFLOW = new URL("../../.github/workflows/release.yml", import.meta.url);
+const REHEARSAL_WORKFLOW = new URL(
+  "../../.github/workflows/bun-release-rehearsal.yml",
+  import.meta.url,
+);
 const PUBLISH_ONE_WORKFLOW = new URL("../../.github/workflows/publish-one.yml", import.meta.url);
 
-/** The one command every compile site goes through, as a workflow spells it. */
+/** The one command every Deno compile site goes through, as a workflow spells it. */
 const COMPILE_COMMAND = "scripts/compile.ts";
+
+/** The one command every published executable is built by. */
+const BUILD_COMMAND = "scripts/build-bun.ts";
 
 const SCOPE = "@executablemd/";
 const repoRoot = new URL("../../", import.meta.url);
@@ -59,7 +66,7 @@ function* workflow(): Operation<string> {
   return yield* readTextFile(new URL(".github/workflows/publish-packages.yml", repoRoot));
 }
 
-describe("release.yml binary compilation", () => {
+describe("published binary compilation", () => {
   /**
    * A compile that produces published binaries is invoked directly rather
    * than through `deno task build`, so it carries its own isolation. Without
@@ -113,13 +120,14 @@ describe("release.yml binary compilation", () => {
   });
 
   /**
-   * The `xmd` entrypoint is the one a release publishes, and it is compiled
-   * through the shared command everywhere. A workflow that named it on a
-   * `deno compile` line of its own would be a second answer to what a binary
-   * contains — which is exactly how the release came to ship no packaged
-   * component documentation while `deno task build` embedded all of it.
+   * The `xmd` entrypoint is the one a release publishes, and no workflow names
+   * it on a `deno compile` line of its own. Doing so would be a second answer to
+   * what a binary contains — which is exactly how the release came to ship no
+   * packaged component documentation while `deno task build` embedded all of
+   * it. The published executable is now built by `scripts/build-bun.ts`, and
+   * the same rule holds there: one command, in one workflow.
    */
-  it("compiles the published binary only through the shared command", function* () {
+  it("builds the published binary only through the shared command", function* () {
     const workflows = new URL("../../.github/workflows/", import.meta.url);
     const direct: string[] = [];
     const shared: string[] = [];
@@ -130,25 +138,25 @@ describe("release.yml binary compilation", () => {
         .filter((line) => !line.trim().startsWith("#"))
         .join("\n");
       if (commands.includes(COMPILE_ENTRYPOINT)) {
-        direct.push(`${entry} names ${COMPILE_ENTRYPOINT} instead of ${COMPILE_COMMAND}`);
+        direct.push(`${entry} names ${COMPILE_ENTRYPOINT} instead of ${BUILD_COMMAND}`);
       }
-      if (commands.includes(COMPILE_COMMAND)) {
+      if (commands.includes(BUILD_COMMAND)) {
         shared.push(entry);
       }
     }
 
     expect(direct).toEqual([]);
     // Non-vacuous: a rename that took the command out of every workflow would
-    // otherwise satisfy the check above by compiling the binary nowhere.
-    expect(shared).toEqual(["release.yml"]);
+    // otherwise satisfy the check above by building the binary nowhere.
+    expect(shared).toEqual(["bun-release-rehearsal.yml"]);
   });
 
   /**
-   * And the flags themselves, at the one place the published binary's are now
-   * written. This is what the per-workflow scan used to prove for it by reading
-   * the release's command line.
+   * And the flags themselves, at the one place the canonical Deno compile's are
+   * written. `deno task build` and `verify:clean` still reach it; a release no
+   * longer does.
    */
-  it("keeps the isolation on the command the release reaches", function* () {
+  it("keeps the isolation on the canonical compile command", function* () {
     const argv = compileArguments({ target: RELEASE_TARGET, output: "dist/xmd-release" });
 
     for (const flag of ["--node-modules-dir=none", "--cached-only", "--frozen"]) {
@@ -159,22 +167,42 @@ describe("release.yml binary compilation", () => {
   /**
    * A build installs nothing (AGENTS.md), so every workflow that builds on a
    * fresh checkout prepares first. Left out, the release fails at tag time,
-   * which is the wrong moment to find out.
+   * which is the wrong moment to find out. The release's own builder is the
+   * rehearsal, which prepares with `scripts/setup-bun.ts`.
    */
   it("prepares dependencies before building, in every workflow that builds", function* () {
-    for (const [workflow, buildCommand] of [
-      [RELEASE_WORKFLOW, COMPILE_COMMAND],
-      [PUBLISH_ONE_WORKFLOW, "scripts/build-npm.ts"],
+    for (const [workflow, prepareCommand, buildCommand] of [
+      [REHEARSAL_WORKFLOW, "scripts/setup-bun.ts", BUILD_COMMAND],
+      [PUBLISH_ONE_WORKFLOW, "deno task deps", "scripts/build-npm.ts"],
     ] as const) {
       const steps = (yield* readTextFile(workflow))
         .split("\n")
         .filter((line) => !line.trim().startsWith("#"));
-      const deps = steps.findIndex((line) => line.includes("deno task deps"));
+      const deps = steps.findIndex((line) => line.includes(prepareCommand));
       const build = steps.findIndex((line) => line.includes(buildCommand));
 
-      expect({ workflow: workflow.pathname, deps: deps > -1 && deps < build }).toEqual({
+      expect({ workflow: workflow.pathname, prepared: deps > -1 && deps < build }).toEqual({
         workflow: workflow.pathname,
-        deps: true,
+        prepared: true,
+      });
+    }
+  });
+
+  /**
+   * The release compiles nothing: a tag promotes the executables the rehearsal
+   * built on that same revision, so a compile here would publish bytes none of
+   * that pipeline's smokes, upgrade proofs or membership checks ever saw.
+   */
+  it("compiles nothing in the workflow that publishes", function* () {
+    const commands = (yield* readTextFile(RELEASE_WORKFLOW))
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("#"))
+      .join("\n");
+
+    for (const command of [COMPILE_COMMAND, BUILD_COMMAND, "deno compile"]) {
+      expect({ command, present: commands.includes(command) }).toEqual({
+        command,
+        present: false,
       });
     }
   });

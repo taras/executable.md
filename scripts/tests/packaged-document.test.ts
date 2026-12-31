@@ -168,9 +168,10 @@ describe("the canonical compile inputs", () => {
 });
 
 /**
- * One list, three compiles. Each site is checked for the way it reaches the
+ * One list, three build sites. Each site is checked for the way it reaches the
  * list rather than for a copy of it — a site that went back to spelling out
- * `deno compile` would be a fourth answer to what a binary contains.
+ * `deno compile` or its own `--include` set would be a fourth answer to what a
+ * binary contains.
  */
 describe("every compile site", () => {
   it("builds the local binary through the shared command", function* () {
@@ -182,18 +183,29 @@ describe("every compile site", () => {
     expect(build).not.toContain("deno compile");
   });
 
-  it("compiles the release matrix through the shared command", function* () {
-    // Executable lines only: the comment beside the step names the flags it
-    // replaced, and a comment compiles nothing.
-    const commands = (yield* readTextFile(path.join(ROOT, ".github/workflows/release.yml")))
+  /**
+   * The released binaries are the rehearsal's native Bun builds, and
+   * `scripts/lib/compile-bun.ts` reaches this same `EMBEDDED_ASSETS` list for
+   * them. The workflow's part of that is naming the builder and nothing else:
+   * an `--include` or an entrypoint written into the step would decide what a
+   * release embeds without this list.
+   */
+  it("builds the released binaries through the shared command", function* () {
+    // Executable lines only: the comments beside these steps name commands, and
+    // a comment builds nothing.
+    const commands = (
+      yield* readTextFile(path.join(ROOT, ".github/workflows/bun-release-rehearsal.yml"))
+    )
       .split("\n")
       .filter((line) => !line.trim().startsWith("#"))
       .join("\n");
 
-    expect(commands).toContain("scripts/compile.ts");
-    expect(commands).toContain("--target ${{ matrix.target }}");
-    expect(commands).toContain("--output dist/${{ matrix.artifact }}");
+    expect(commands).toContain("scripts/build-bun.ts");
     expect(commands).not.toContain("deno compile");
+    expect(commands).not.toContain("--include");
+    for (const asset of EMBEDDED_ASSETS) {
+      expect({ asset, named: commands.includes(asset) }).toEqual({ asset, named: false });
+    }
   });
 
   // The third site, `verify:clean`'s release phase, is asserted in

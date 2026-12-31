@@ -13,8 +13,9 @@ PRs merged since the last published release. A release is triggered by a
 maintainer publishing that draft via the GitHub Releases UI, which creates a
 `vX.Y.Z` tag from `main`. No workflow creates tags.
 
-The tag starts two workflows: `release.yml` compiles the `xmd` binaries, attests
-each one, and attaches them to the release; `publish-packages.yml` publishes
+The tag starts two workflows: `release.yml` builds the `xmd` executables
+through the Bun release rehearsal (§15), attests them, and attaches them to the
+release; `publish-packages.yml` publishes
 every `@executablemd/*` package to npm (primary) and JSR (secondary). npm publishes
 per package; JSR publishes all workspace packages together. Binaries come
 first: `publish-packages.yml` publishes nothing until `release.yml` succeeds,
@@ -27,6 +28,7 @@ sequenceDiagram
     participant DR as draft-release.yml
     participant GH as GitHub
     participant R as release.yml
+    participant BR as bun-release-rehearsal.yml
     participant PP as publish-packages.yml
     participant PO as publish-one.yml (per package)
     participant NPM as npm
@@ -38,7 +40,9 @@ sequenceDiagram
     GH->>R: push: tags v*
     GH->>PP: push: tags v*
     R->>R: validate tag matches every manifest
-    R->>GH: compile and attest xmd per target,<br/>attach binaries + checksums to the release
+    R->>BR: call the rehearsal on the tagged revision<br/>(read-only, same run)
+    BR->>R: five verified executables + checksums.txt
+    R->>GH: attest the verified subjects,<br/>attach binaries + checksums to the release
     PP->>PP: validate tag matches every manifest,<br/>wait for release.yml to succeed
     PP->>PO: one call per package,<br/>needs-ordered (deps first)
     M-->>PO: approve npm-publish environment
@@ -105,29 +109,52 @@ The bump touches nothing else.
   version is already released, the draft's notes carry a warning banner saying
   the manifests need bumping; once bumped, the banner clears and the draft's
   tag and title default to the guard-passing `v<version>`.
-- **`release.yml`** (`push: tags v*`): a preflight job validates the tag
+- **`release.yml`** (`push: tags v*`): three jobs — refuse the tag, build it,
+  publish it.
+
+  The `preflight` job validates the tag
   against both manifests of every publishable member (§2); on mismatch it flags
   the just-published release on
   the Releases page — caution note in the notes, a failed title, and the
   prerelease marker — so a forgotten bump is visible where the release was
-  made, then refuses to build. On a valid tag it compiles
-  `packages/cli/src/compiled.ts` per target through `scripts/compile.ts`, which
-  supplies every embedded asset from the one canonical list (§10), and attaches
-  the binaries and
-  sha256 checksums to the tag's GitHub Release. That module is the
-  compiled-binary entrypoint: it installs the `API.Env.command` adapter that
-  relaunches the binary as itself, which a source entrypoint cannot do. The
-  matrix supplies only what differs per job: `--target ${{ matrix.target }}` and
-  `--output dist/${{ matrix.artifact }}`. On the one member the runner can
-  execute — `x86_64-unknown-linux-gnu` — the job then runs
-  `scripts/smoke-documentation.ts` against the binary it just built, before it
-  attests (§10). Between
-  that compile and the upload, each matrix job attests its
-  `dist/${{ matrix.artifact }}` with a commit-pinned `actions/attest`, so GitHub
-  publishes build provenance for the exact bytes the job produced — one attested
-  subject per target, from one shared step. The `release` job needs the whole
-  `build` matrix, so a failed attestation withholds every binary instead of
-  releasing an unattested one.
+  made, then refuses to build. Having refused nothing, it records the version
+  those manifests agree on as a step output. Nothing downstream strips the ref
+  again: a release rehearses and ships the number this gate checked.
+
+  The `build` job is that version handed to the
+  [Bun release rehearsal](#15-bun-executable-release-rehearsal), called as a
+  reusable workflow from the tagged revision. A release therefore publishes the
+  rehearsal's candidates: each executable built natively on its own runner
+  through `scripts/build-bun.ts`, which embeds every asset from the one
+  canonical list (§10), smoked for its packaged documentation, run with an empty
+  executable search directory, upgraded into on Windows, and checked as an exact
+  asset set against the shipped release-target table. Those jobs run in this
+  same workflow run, so their `bun-release-rehearsal` artifact is the caller's
+  to download by name. The called workflow declares `contents: read` and the
+  calling job caps it there as well, so no job that builds an executable holds a
+  scope that could attest or publish one.
+
+  The `release` job promotes that one artifact and nothing else — the same run
+  also holds the per-target candidates and the transfer packets, and a nameless
+  download would merge all of them into the published files. It re-derives the
+  admitted asset set from `packages/cli/src/release-targets.ts` at the tag,
+  requires the downloaded set to be exactly those executables plus
+  `checksums.txt`, requires that file to name each of them exactly once in GNU
+  `sha256sum` format, and verifies every digest against the bytes it is about to
+  upload. Then it attests them with a commit-pinned `actions/attest`, passing
+  the verified file to `subject-checksums`: GitHub publishes build provenance
+  for all five executables in one attestation, and `checksums.txt` — the subject
+  list rather than an artifact anybody verifies provenance for — is not among
+  the subjects. That input reads its digests from the file instead of re-hashing
+  the executables, which is why the verification stands in front of it. The
+  publish step is the only step after the attestation, and the `release` job
+  needs `build`, so a failed build, a failed verification or a failed
+  attestation withholds every binary instead of releasing an unattested one.
+
+  No recompiling: the bytes attested and attached are the bytes those native
+  runners produced. `packages/cli/src/compiled.ts` and `scripts/compile.ts`
+  remain the canonical Deno compile for `deno task build` and `verify:clean`
+  (§8, §10); no workflow reaches them.
 - **`publish-packages.yml`** (`push: tags v*`): GENERATED by
   `scripts/gen-publish-workflow.md` — an executable markdown document that
   expands the root `workspace` entries (including one-level globs such as
@@ -469,24 +496,31 @@ per `publish-one.yml` call, and `deno publish` filters already-published
 workspace members individually — so a rerun after a partial publish picks up
 only what is missing. No dispatch path publishes outside a tag.
 
-A rerun of a `build` job compiles and attests again, and the release cannot
-publish until that attestation succeeds. The guarantee is that the released
+A rerun of the `release` job verifies and attests the same promoted artifact
+again — the run keeps it — and the release cannot publish until that
+attestation succeeds. A rerun of a failed build job rebuilds that target and
+reassembles the set, so the bytes the rerun publishes are the ones it just
+verified. The guarantee is that the released
 digest carries valid provenance from this repository, not that it was attested
 exactly once — GitHub accepts more than one attestation for a subject, and
 verification is satisfied by any valid one.
 
 ## 8. Preparation, build isolation, and release verification
 
-A build installs nothing: `deno task build`, `scripts/compile.ts`, and
-`release.yml`'s compile run under node-modules and cache modes
+A build installs nothing: `deno task build` and `scripts/compile.ts` run under
+node-modules and cache modes
 (`--node-modules-dir=none --cached-only --frozen`) that cannot create, relink,
-or fetch, and refuse on an unprepared worktree (`scripts/preflight.ts`).
-`release.yml` compiles the binaries through the shared compile command (§10)
-rather than through `deno task build`, which compiles for the host.
-`scripts/tests/publish-workflow-membership.test.ts` asserts those isolation
-flags on that command, asserts that no workflow names the `xmd` entrypoint on a
-`deno compile` line of its own, asserts that preparation precedes building in
-`release.yml` and `publish-one.yml`, and keeps the per-invocation flag scan for
+or fetch, and refuse on an unprepared worktree (`scripts/preflight.ts`). The
+published executables are built by `scripts/build-bun.ts`, which installs
+nothing and refuses an unprepared Bun checkout for the same reason (§10).
+`scripts/tests/publish-workflow-membership.test.ts` asserts the Deno isolation
+flags on the shared compile command, asserts that no workflow names the `xmd`
+entrypoint on a
+`deno compile` line of its own, asserts that the one workflow building the
+published executables names `scripts/build-bun.ts` and nothing else, asserts
+that preparation precedes building in
+`bun-release-rehearsal.yml` and `publish-one.yml`, asserts that the workflow
+which publishes compiles nothing, and keeps the per-invocation flag scan for
 every *other* entrypoint a workflow compiles.
 
 Preparation comes in two kinds, and only one of them is anybody's routine.
@@ -497,29 +531,34 @@ rows are the exception: they receive generated modules and run [a dependency
 phase of their own](#the-native-dependency-phase). **Target preparation** —
 `deno task deps:target <target>` — caches the *selected target's* dependency
 graph, whether or not that target happens to match the runner's own platform,
-and exists solely for a release job and for `verify:clean`'s representative
-target. A local setup never performs it, so it never downloads five platforms'
+and exists for `verify:clean`'s representative target and for any other caller
+compiling for a platform it is not running on.
+A local setup never performs it, so it never downloads five platforms'
 packages.
 
-`--cached-only` holds across the matrix because each job prepares its own
-target. `deno compile --target` resolves the npm packages of the platform it
+Target preparation exists because `deno compile --target` resolves the npm
+packages of the platform it
 compiles *for*, which host preparation never cached — measured, a
 `x86_64-unknown-linux-gnu` compile on a host-prepared tree fails on
-`@msgpackr-extract/msgpackr-extract-linux-x64`. So every matrix job runs
-`deno task deps:target ${{ matrix.target }}` between host preparation and the
+`@msgpackr-extract/msgpackr-extract-linux-x64`. A cross-target compile therefore
+runs `deno task deps:target <target>` between host preparation and the
 compile. That step is `deno install --entrypoint --node-modules-dir=none
---frozen` with the target's OS and architecture: it populates the job's Deno
-cache and neither replaces nor relinks `node_modules`. The target-to-platform
+--frozen` with the target's OS and architecture: it populates the Deno
+cache and neither replaces nor relinks `node_modules`. A release needs none of
+it: each executable is built on its own native runner, where the target is the
+host. The target-to-platform
 mapping is contractual and lives in `scripts/lib/release-targets.ts`;
-`scripts/tests/release-targets.test.ts` holds it to the workflow matrix by exact
-set equality, checks the preparation argv per target, requires preparation to
-precede compilation inside the build job, requires the compile to keep
-`--target`, `--cached-only`, and `--frozen`, and requires the documentation
-smoke to sit between the compile and the attestation on the runnable member.
+`scripts/tests/release-targets.test.ts` holds it to the build matrix by exact
+set equality, checks the preparation argv per target, requires the canonical
+compile to keep
+`--target`, `--cached-only`, and `--frozen`, requires the documentation smoke to
+precede every candidate's upload, and holds the tag workflow to calling the
+rehearsal, verifying the promoted checksum set, and attesting before it
+publishes.
 
 `deno task verify:clean` exercises that same sequence against a prepared clone,
 offline, for the representative `x86_64-unknown-linux-gnu` — proving `deno task
-build` and the release compile fetch nothing and change neither dependency
+build` and the canonical cross-target compile fetch nothing and change neither dependency
 layout nor the lock, and that target preparation itself leaves the host tree and
 lock untouched. It closes with the concurrent interference proof (`deno task
 verify`): `deno task build` running while Deno, Node and Bun resolve and read
@@ -531,8 +570,7 @@ runs no application suite — those are the dedicated CI jobs `green` requires
 
 Host preparation is `deno task deps`, which owns `node_modules/`, the cached
 module graphs, and the prepared generated modules (§11–§14). Every job that
-builds, packages, publishes, or releases the workspace runs it first; a release
-job adds target preparation on top, for the target it is compiling:
+builds, packages or publishes the workspace through Deno runs it first:
 
 - **`ci.yml`'s `test-deno` job**, before typechecking, workflow-generation
   checks, and running the Deno shards.
@@ -552,7 +590,6 @@ job adds target preparation on top, for the target it is compiling:
   `scripts/gen-publish-workflow.md` and held by
   `scripts/tests/publish-workflow-generator.test.ts` to run `deno task deps`
   before `deno publish`.
-- **`release.yml`**, before target preparation and `scripts/compile.ts`.
 
 CI and release preparation run `scripts/ci-prefetch.sh` in the same preparation
 step before invoking `deno task deps` or `deno task setup`. The script runs
@@ -595,17 +632,21 @@ own HTML and declared same-origin assets to `livePage()` or `usePageServer()`
 also what a self-upgrade depends on:
 
 - `packages/cli/src/release-targets.ts` owns the platform, architecture, target
-  triple and exact artifact name of every published target. `release.yml`'s
-  matrix and `scripts/lib/release-targets.ts` are held to that one table by
+  triple and exact artifact name of every published target. The build matrix in
+  `bun-release-rehearsal.yml` and `scripts/lib/release-targets.ts` are held to
+  that one table by
   `scripts/tests/release-targets.test.ts`, so the release and a self-upgrade can
-  never choose different artifacts.
+  never choose different artifacts. The `release` job re-derives the admitted
+  set from that same table at the tag before it attests or publishes, so an
+  artifact the table does not name reaches no release.
 - Every published target has exactly one artifact, named exactly as that table
   names it, `.exe` included for Windows.
 - `checksums.txt` carries exactly one SHA-256 entry per artifact, in GNU
   `sha256sum` format, whose filename is the artifact's exact basename.
 - A release is not a valid self-upgrade source until every artifact and the
-  checksum set are published. `release.yml` generates the checksums and
-  publishes them with the binaries in the same step, and `fail_on_unmatched_files`
+  checksum set are published. `release.yml` publishes the verified
+  `checksums.txt` with the binaries in the same step, and
+  `fail_on_unmatched_files`
   refuses a partial set.
 - A missing artifact for the current target, or a checksum set that does not
   name it exactly once, fails the upgrade closed. There is no fallback to
@@ -792,8 +833,10 @@ the production path in §3.
 ### The standalone Bun build
 
 `scripts/compile-bun.ts` compiles `packages/cli/src/bun-compiled.ts` into an
-executable that carries Bun, for the host it runs on. No release publishes it
-and no release job runs it; `deno task build` and `release.yml` are unaffected.
+executable that carries Bun, for the host it runs on. It is the host command: no
+release job runs it, and `deno task build` is unaffected. A release reaches that
+same entrypoint through `scripts/build-bun.ts` on each target's native runner
+(§3, §15).
 It supports two mutually exclusive checkout layouts and refuses mixed state,
 symlinked roots, or unprepared checkouts before importing Effection:
 
@@ -1485,8 +1528,10 @@ Round Output need no download or Ghostty installation.
 
 ## 15. Bun executable release rehearsal
 
-Run the **Bun release rehearsal** Actions workflow on the revision to qualify
-and supply its workspace version. The first job checks both manifests of every
+This pipeline qualifies a revision and builds every production release. Run the
+**Bun release rehearsal** Actions workflow on the revision to qualify
+and supply its workspace version; a tag runs the same jobs by calling the
+workflow (§3). The first job checks both manifests of every
 publishable member against that version. It prepares the Markdown and terminal
 transfer packets on the native Linux x64 Bun producer.
 
@@ -1521,3 +1566,8 @@ table and verifies every downloaded binary against its runner checksum. It
 corrupts a scratch copy to check that verification refuses changed bytes. The
 `bun-release-rehearsal` Actions artifact carries the five executables and
 `checksums.txt`. The job logs record the revision, target, host and Bun version.
+
+Every job here is read-only. The workflow declares `contents: read` under both
+triggers, and the calling job in `release.yml` caps it there as well, so the
+pipeline that builds an executable holds no scope that could attest or publish
+one. Attestation and publication are the tag workflow's (§3).
