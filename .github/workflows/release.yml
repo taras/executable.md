@@ -149,7 +149,13 @@ jobs:
             | sort > "$RUNNER_TEMP/expected-release-files"
           printf '%s\n' * | sort > "$RUNNER_TEMP/actual-release-files"
           diff -u "$RUNNER_TEMP/expected-release-files" "$RUNNER_TEMP/actual-release-files"
-          while IFS= read -r line; do
+          # `|| [[ -n "$line" ]]` admits a final record with no newline after
+          # it. Without it `read` returns non-zero at that EOF and the body
+          # never runs, so a sixth unterminated duplicate line stays out of the
+          # name set this diffs — while sha256sum --check and the attestation
+          # both still read it, and the release publishes a checksums.txt that
+          # names an artifact twice.
+          while IFS= read -r line || [[ -n "$line" ]]; do
             read -r digest name extra <<< "$line"
             name=${name#\*}
             [[ "$digest" =~ ^[0-9a-f]{64}$ && -z "$extra" ]]
