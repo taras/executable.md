@@ -24,15 +24,6 @@
         <Terminal.WaitForText text="↳ Started by Sidekick" row={round.row + 3} />
         <Terminal.WaitForText text="Sidekick · waiting for Round 1" row={round.row + 4} />
         <Terminal.Screenshot name={"round-running-" + size.join("x")} />
-
-        {/* The note takes the next row where it does not fit beside the time */}
-        <Terminal.WaitForText text="∞" as="toggle" />
-        <Terminal.Click at={toggle} />
-        <Terminal.WaitForText text="Follow off, won’t continue" as="note" />
-        <Terminal.WaitForText text="[R] Round 1 · ● running" as="round" />
-        <AssertEquals actual={note.row} expected={size[0] === 120 ? round.row + 1 : round.row} />
-        <Terminal.WaitForText text="s" row={round.row} endOfLine={true} />
-        <Terminal.Screenshot name={"follow-off-" + size.join("x")} />
       </XMD.Repl>
     </TempDir>
   </Test>

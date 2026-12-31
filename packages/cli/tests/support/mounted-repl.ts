@@ -15,7 +15,7 @@ import { installTodoSource } from "../../src/node-todo-source.ts";
 
 import { action, ensure, resource, sleep, spawn, until, withResolvers } from "effection";
 import type { Operation, Result, Stream, Subscription } from "effection";
-import { appendFile, open as openFile, readdir } from "node:fs/promises";
+import { appendFile, open as openFile, readdir, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { randomBytes } from "node:crypto";
 import { exists, FsApi, readTextFile } from "@effectionx/fs";
@@ -949,6 +949,10 @@ export function* useMountedRepl(
     readonly sidekickAcp?: string;
     readonly size?: ReplTerminalSize;
     readonly location?: string;
+    /** The source of a loop file this REPL is started with. */
+    readonly loop?: string;
+    /** The loop file this REPL is started with, which the case owns. */
+    readonly loopPath?: string;
     readonly pagedHistory?: boolean;
     /** A host already installed, for a case that reopens the same root. */
     readonly host?: MountedHost;
@@ -991,6 +995,11 @@ export function* useMountedRepl(
       ...(options.hostFiles === undefined ? {} : { hostFiles: options.hostFiles }),
       ...(options.agentCwd === undefined ? {} : { agentCwd: options.agentCwd }),
     }));
+  let loop = options.loopPath;
+  if (options.loop !== undefined) {
+    loop = join(yield* useTemporary("xmd-loop-file-"), "loop.md");
+    yield* until(writeFile(loop, options.loop));
+  }
   const recording = recordingTerminal(options.size ?? { columns: 160, rows: 36 });
   yield* recording.install();
   const settledOutcome: { value?: Result<ReplOutcome> } = {};
@@ -1000,6 +1009,7 @@ export function* useMountedRepl(
       ...(options.pagedHistory === undefined ? {} : { pagedHistory: options.pagedHistory }),
       ...(options.sidekickAcp === undefined ? {} : { sidekickAcp: options.sidekickAcp }),
       ...(options.location === undefined ? {} : { location: options.location }),
+      ...(loop === undefined ? {} : { loop }),
     });
     settledOutcome.value = outcome;
     recording.terminal.stopped(outcome.ok ? undefined : outcome.error);

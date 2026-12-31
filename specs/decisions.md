@@ -39,6 +39,8 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Narrowing `@executablemd/web` to caller-supplied browser pages | [DEC-040](#dec-040-remove-webform-and-json-form-generation-retain-caller-supplied-browser-pages-in-executablemdweb); [the web page specification](web-form-spec.md) owns current behavior. |
 | Directories a `<Glob>` search reads | [Decision record 007](decisions/007-glob-prefix-pruning.md); [the language specification](executable-mdx-spec.md#which-directories-are-read) owns current behavior. |
 | Loops without a bound | [Decision record 008](decisions/008-optional-loop-bound.md); [the language specification](executable-mdx-spec.md#loop-repetition-directive) owns current behavior. |
+| Sidekick's conversation as a document | [Decision record 009](decisions/009-sidekick-conversation-loop.md); [the REPL specification](repl-spec.md#the-conversation-loop) owns current behavior. |
+| The file Sidekick's conversation runs from | [Decision record 010](decisions/010-sidekick-loop-file.md); [the REPL specification](repl-spec.md#sidekicks-loop) owns current behavior. |
 
 ---
 

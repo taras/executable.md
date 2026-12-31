@@ -41,6 +41,7 @@ import {
   readSidekickRecords,
   SIDEKICK_FILE,
 } from "../../../../src/repl/sidekick/history.ts";
+import { isLoopRecord } from "../../../../src/repl/sidekick/loop-record.ts";
 import type { SidekickRecord } from "../../../../src/repl/sidekick/history.ts";
 import { ROOT_IMPORT } from "../../../../src/repl/entries.ts";
 import { pairedReplRepository } from "../../../../src/repl/sidekick/repository.ts";
@@ -175,18 +176,6 @@ function* useHost(dataRoot: string): Operation<void> {
     identify: () => randomBytes(8).toString("hex"),
     createExclusive: (path) => open(path, "wx").then((handle) => handle.close()),
     appendRecord: async (path, record) => {
-      if (holdWhen?.(record) === true) {
-        holding = record;
-        reached.resolve();
-        await new Promise(() => {});
-      }
-      if (holdAt !== undefined && record.includes(holdAt)) {
-        reached.resolve();
-        // Suspends rather than resolves or throws: this write never happens and
-        // neither does anything waiting on it, which is what a process ending
-        // here leaves behind.
-        await new Promise(() => {});
-      }
       if (interruptAt !== undefined && record.includes(interruptAt)) {
         throw new Error("this process stopped before it could finish publishing");
       }
@@ -194,6 +183,35 @@ function* useHost(dataRoot: string): Operation<void> {
       appended.push(path);
     },
   });
+  // Held before the host has the record. A write the host has started is joined on
+  // the way out, and one that never ends would keep this process from ending.
+  yield* ReplHost.around(
+    {
+      *appendRecord([path, record], next) {
+        if (holdWhen?.(record) === true) {
+          holding = record;
+          reached.resolve();
+          yield* suspend();
+        }
+        if (holdAt !== undefined && record.includes(holdAt)) {
+          reached.resolve();
+          yield* suspend();
+        }
+        yield* next(path, record);
+      },
+    },
+    { at: "max" },
+  );
+}
+
+/** The conversation's own Prompt record, and not the one its document journals. */
+function conversationPrompt(record: string): boolean {
+  return record.includes('"kind":"event"') && record.includes('"type\\":\\"agent_prompt');
+}
+
+/** The kinds a chat history holds, without the records of the document running it. */
+function chatKinds(records: readonly SidekickRecord[]): string[] {
+  return records.filter((one) => !isLoopRecord(one)).map((one) => one.kind);
 }
 
 /**
@@ -212,12 +230,12 @@ const boundaries: Record<string, (record: string) => boolean> = {
   // state nothing may guess at.
   laterTurn: (() => {
     let seen = 0;
-    return (record: string) => record.includes('"type\\":\\"agent_prompt') && ++seen === 2;
+    return (record: string) => conversationPrompt(record) && ++seen === 2;
   })(),
   // The canonical Prompt. Held, the provider has accepted the turn and asserted
   // the conversation it ran in, and the history that would have acknowledged
   // that mapping is never written.
-  turn: (record) => record.includes('"type\\":\\"agent_prompt'),
+  turn: conversationPrompt,
   // The delivery marker that names its turn. The claim-nothing marker before
   // the turn has `"turn":null`, so this is the one that asserts acceptance.
   delivered: (record) => record.includes('"kind":"feedback"') && !record.includes('"turn":null'),
@@ -910,7 +928,7 @@ function* phases(): Operation<unknown> {
         form: opened.chat.form,
         origin: opened.chat.form === "paired" ? opened.chat.owner.origin : undefined,
         entries: (yield* opened.stream.readAll()).length,
-        records: (yield* readSidekickRecords(sidekick)).map((record) => record.kind),
+        records: chatKinds(yield* readSidekickRecords(sidekick)),
         // Nothing may be appended by opening a history. A reader that wrote
         // would have changed what it was reading.
         appended: appended.length,
@@ -934,7 +952,7 @@ function* phases(): Operation<unknown> {
     for (const record of conversationWithReply()) {
       yield* published.sidekick.append(record);
     }
-    return { seeded: true, records: (yield* readSidekickRecords(sidekick)).map((one) => one.kind) };
+    return { seeded: true, records: chatKinds(yield* readSidekickRecords(sidekick)) };
   }
 
   if (phase === "prior") {
@@ -1024,7 +1042,7 @@ function* phases(): Operation<unknown> {
     yield* reached.operation;
     return {
       stopped: phase,
-      records: (yield* readSidekickRecords(sidekick)).map((one) => one.kind),
+      records: chatKinds(yield* readSidekickRecords(sidekick)),
     };
   }
 
@@ -1092,7 +1110,7 @@ function* phases(): Operation<unknown> {
     // 6 are about what that owner leaves behind.
     yield* useHost(dataRoot);
     yield* publishPair(repository, execution);
-    return { seeded: true, records: (yield* readSidekickRecords(sidekick)).map((one) => one.kind) };
+    return { seeded: true, records: chatKinds(yield* readSidekickRecords(sidekick)) };
   }
 
   if (phase === "chat-say") {
@@ -1118,7 +1136,7 @@ function* phases(): Operation<unknown> {
       return {
         stopped: "question",
         pending: held.owner.questions.pending?.message ?? null,
-        records: (yield* readSidekickRecords(sidekick)).map((one) => one.kind),
+        records: chatKinds(yield* readSidekickRecords(sidekick)),
       };
     }
     if (holdWhen !== undefined) {
@@ -1165,7 +1183,7 @@ function* phases(): Operation<unknown> {
         asserted,
         accepted: held.fake.prompts.length,
         prompts: held.fake.prompts.length,
-        records: (yield* readSidekickRecords(sidekick)).map((one) => one.kind),
+        records: chatKinds(yield* readSidekickRecords(sidekick)),
         durables: durablesOf(yield* readSidekickRecords(sidekick)),
       };
     }
@@ -1179,7 +1197,7 @@ function* phases(): Operation<unknown> {
       sessions: held.fake.ensured.map((one) => one.sessionKey),
       prompts: held.fake.prompts.length,
       draft: held.draft(),
-      records: (yield* readSidekickRecords(sidekick)).map((one) => one.kind),
+      records: chatKinds(yield* readSidekickRecords(sidekick)),
       durables: durablesOf(yield* readSidekickRecords(sidekick)),
       turns: turnsOf(yield* readSidekickRecords(sidekick)),
     };
@@ -1197,7 +1215,7 @@ function* phases(): Operation<unknown> {
       sessions: held.fake.ensured.length,
       prompts: held.fake.prompts.length,
       appended: appended.length,
-      records: (yield* readSidekickRecords(sidekick)).map((one) => one.kind),
+      records: chatKinds(yield* readSidekickRecords(sidekick)),
       durables: durablesOf(yield* readSidekickRecords(sidekick)),
       turns: turnsOf(yield* readSidekickRecords(sidekick)),
       // Every delivery claim this CLI wrote, with the turn it names. A claim

@@ -23,3 +23,5 @@ do not govern behavior.
 - [006 — Structural indentation is not content](006-structural-indentation.md)
 - [007 — Glob reads only directories an include can reach](007-glob-prefix-pruning.md)
 - [008 — An authored loop may omit its bound](008-optional-loop-bound.md)
+- [009 — Sidekick's conversation is one running document](009-sidekick-conversation-loop.md)
+- [010 — Sidekick's loop is a file the person selects](010-sidekick-loop-file.md)

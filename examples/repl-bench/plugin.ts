@@ -170,6 +170,7 @@ const bench = size.partial().extend({
   noColor: z.boolean().default(false),
   scenario: z.string().min(1).optional(),
   "sidekick-agent": z.string().min(1).optional(),
+  "sidekick-loop": z.string().min(1).optional(),
   entryPermissionFixture: z.boolean().default(false),
   entryBenchFixture: z.boolean().default(false),
   include: z.array(z.string().min(1)).default([]),
@@ -404,6 +405,9 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
     }
     args.push("--sidekick-agent", sidekickAgent);
   }
+  if (wanted["sidekick-loop"] !== undefined) {
+    args.push("--sidekick-loop", wanted["sidekick-loop"]);
+  }
   if (scenario !== undefined || scripted) {
     if (resume !== undefined || home === undefined) {
       throw new Error("A scripted Sidekick requires a fresh REPL.");
@@ -561,6 +565,7 @@ const replLaunch = {
     noColor: boolean,
     scenario: string,
     "sidekick-agent": string,
+    "sidekick-loop": string,
     entryPermissionFixture: boolean,
     entryBenchFixture: boolean,
     include: strings,

@@ -32,6 +32,9 @@ export const CHANGE_WITH_SIDEKICK_DOCUMENT = "sidekick/Editor.ChangeWithSidekick
 /** The packaged component that writes the prompt for a question about a passage. */
 export const ASK_SIDEKICK_DOCUMENT = "sidekick/Editor.AskSidekick.md";
 
+/** The document that runs Sidekick's conversation. */
+export const SIDEKICK_LOOP_DOCUMENT = "sidekick/loop.md";
+
 /**
  * The packaged `<Plan>` Component, which owns the workflow that writes a Plan
  * wherever a Plan is written.

@@ -1,5 +1,6 @@
 import { ELICIT_CONTROL, submitObservation } from "./controls.ts";
 import { REFUSAL_LIMIT } from "./feedback.ts";
+import { isLoopRecord } from "./loop-record.ts";
 import type { EntryPlacement } from "../entry-placement.ts";
 import { recoveryBlocked, recoveryFacts, uncertainRequests } from "./recovery-state.ts";
 import type { HumanStopFact, RecoveryDisposition } from "./recovery-state.ts";
@@ -242,7 +243,8 @@ export type SidekickChatItem =
   | {
       readonly kind: "reply";
       readonly conversation: string;
-      readonly turn: number;
+      /** The turn it answers, or `null` for a reply another session gave. */
+      readonly turn: number | null;
       readonly response: string;
       /** What the response actually rendered, partial renderings included. */
       readonly text: string;
@@ -1255,6 +1257,9 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
   }[] = [];
 
   for (const [index, record] of records.entries()) {
+    if (isLoopRecord(record)) {
+      continue;
+    }
     const position = index + 1;
     // Every record but the publication names a conversation, and it has to be
     // one this history prepared: a record for an unknown conversation is a
@@ -1446,7 +1451,11 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
         // history does not hold would show somebody a conversation the provider
         // never had: provider deltas, and a record written before the turn
         // settled, are not an admitted response.
-        if (!conversations.get(record.conversation)!.completed.has(record.turn)) {
+        // A reply from another session names no turn, because it answers none here.
+        if (
+          record.turn !== null &&
+          !conversations.get(record.conversation)!.completed.has(record.turn)
+        ) {
           return Err(
             new SidekickProjectionError(
               `this chat history holds a reply for a turn it never completed (record ` +
@@ -1454,8 +1463,10 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
             ),
           );
         }
-        replies.set(`${record.conversation}\u0000${record.turn}`, record);
-        responses.set(`${record.conversation}\u0000${record.response}`, record.turn);
+        if (record.turn !== null) {
+          replies.set(`${record.conversation}\u0000${record.turn}`, record);
+          responses.set(`${record.conversation}\u0000${record.response}`, record.turn);
+        }
         chatAt.push(index);
         chat.push({
           kind: "reply",

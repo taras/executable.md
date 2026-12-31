@@ -10,6 +10,7 @@ xmd repl                                  # a fresh execution with an empty draf
 xmd repl 'xmd://repl/<execution>/entries' # reopen exactly that retained history
 xmd repl --deny-all                       # the same, answering every agent request with no
 xmd repl --sidekick-agent claude           # the same, with a Sidekick that talks to claude
+xmd repl --sidekick-loop ../review-loop.md # the same, with that file as Sidekick's loop
 xmd repl --include ../shared --include=/absolute/other
 xmd repl 'xmd://repl/<execution>/entries' --include ../shared
 ```
@@ -58,6 +59,13 @@ opens or serves the conversation. Each scripted conversation gets its own
 scenario and retains the selected fixture's identity. A saved conversation under
 a named agent keeps that name when the startup selection changes. Scripted
 scenarios live for the invoking process, which joins their workers on teardown.
+
+`--sidekick-loop` names the file that runs [Sidekick's loop](#sidekicks-loop), in
+place of the packaged document. The path is relative to the launch directory or
+absolute, and may be outside the project. A saved location accepts it too. A file that
+is missing or cannot run refuses startup with the reason and its line, and creates no
+session. The option is refused when the command joins a live child, because that REPL
+already has its loop.
 
 Cold startup settles an unfinished entry's recorded project before loading any
 plugin or finalizing the profile. An available original directory with a different
@@ -863,6 +871,144 @@ Moving the caret, scrolling and a Format that changes nothing or fails keep
 the marks. A message about the
 last action takes that row while it stands, and the bars remain. Loading the
 file again starts without marks, and they are not kept with unsaved edits.
+
+## Sidekick's loop
+
+An XMD document decides what Sidekick does with each message.
+[The conversation loop](#the-conversation-loop) says what that document can do. This
+section says which file it is, how a person changes it while the REPL runs, and what
+happens when it cannot run.
+
+### The file in use
+
+A session uses the packaged document, or the file
+[`--sidekick-loop`](#the-command-line-and-the-order-it-is-read-in) names. The first
+save of a changed default selects the file it was saved to. A project file is never
+used because of its name or its place, and the session keeps no copy, so a later
+launch names the file again.
+
+The REPL watches the selected file as it watches the
+[bundled checklist](#editing-the-bundled-todo-list), including one an editor replaces
+with a rename and one named through a link. When the link is pointed at another file, the REPL
+watches that one instead. It also reads the file every two seconds, because a sandbox or
+a network drive can report no change, and before it takes each message. Every change of
+the file that can run is used, whoever wrote it: the person, another program or
+Sidekick's own tools. Text that is only in the editor is not used.
+
+| The file | What happens |
+| --- | --- |
+| holds the same text | nothing |
+| holds a new program that can run, while Sidekick is idle | it replaces the running document at once |
+| holds a new program that can run, during an exchange | the exchange finishes with the document it began with, including a Round it submitted and the turn for that Round's result; the new program then replaces it before the next message is taken |
+| changes several times during an exchange | only the last one that can run is used |
+| cannot run, is missing or cannot be read | the running document stays, and the reason is shown |
+
+Replacing ends the running document and waits until everything it held is released.
+Then the new one starts from its beginning, so its setup runs once. Before the first
+message of a REPL no document is running, and a change starts nothing. **Stop
+Sidekick** ends the document with the exchange, and the next message uses the new
+program.
+
+Stop sends no message again. A person's message that was neither saved in the chat nor
+given to an agent, because the document was still setting up or had not reached its
+Prompt, returns to the front of the queue. The queue is then held, and the message goes
+on only with **Resume queue**. A message from an ACP attachment ends as cancelled
+instead. When the message is being written to the history, Stop waits until the write
+ends. If the write succeeded, the message counts as saved.
+
+Whether a program can run is checked without running it. A program with an unknown
+component, invalid syntax or text that secret detection refuses cannot run.
+
+### Opening and changing it
+
+`∞ Loop` stands after the settings button and opens the loop in the
+[document editor](#editing-a-project-document), where everything said there about
+text, selections, co-editing, **Undo**, **Format**, disk conflicts and unsaved edits
+applies. Because the person asked for it, focus goes to the text. Opening it over a
+document with unsaved changes asks as any other document does.
+
+The button and the heading say which loop is in use: `∞ Loop` and a grey `Default`
+for the packaged text, or a violet `∞+ Loop` and `Customized` for any other. The button
+is named `Loop, default` or `Loop, customized`. A loop that is only edited, or saved
+and not yet in use, changes neither.
+
+```text
+  Sidekick loop  Customized  Edited
+────────────────────────────────────────
+  1 <Loop>
+  2   <Sidekick.NextMessage as="input" />
+
+Saved. Starts after this message.
+
+                        Restore default
+
+           Undo  Redo  Format  Save  Close
+```
+
+These things differ from a project document:
+
+- The heading reads `Sidekick loop`, and a request about a selection is named
+  `Sidekick loop, line 7`. There is no **Copy link** or **Copy #L**.
+- While the packaged document is selected, **Save** asks `Save the loop as` with
+  `sidekick-loop.md` filled in. The path is relative to the project directory or
+  absolute, and missing directories are made. A file that is there, even one another
+  program creates during the save, is replaced only after `Replace sidekick-loop.md?`.
+  A path that cannot be written keeps the question
+  and says why. **Cancel** writes nothing, selects nothing and keeps the edit.
+- Once a file is selected, **Save** writes that file, including one outside the
+  project.
+- **Restore default** puts the packaged text in the editor as one edit, which **Undo**
+  takes back. It is there once a customized loop is saved, and dimmed while the text
+  already is the default. The selected file and the loop in use change only on
+  **Save**.
+- Sidekick names the loop `sidekick:loop` in `<Editor.Open>` and `<Editor>`. Its
+  change always stays **Edited** until the person presses **Save**.
+
+The line above the buttons says what the saved file does:
+
+| Line | When |
+| --- | --- |
+| `Saved. Starts after this message.` | an exchange is still running |
+| `× Saved, but not used. Line 4: …` | the editor saved a program that cannot run |
+| `× Changed on disk, but not used. Line 4: …` | another program wrote one that cannot run |
+| `× The loop file does not exist. The loop in use stays.` | the file is missing or cannot be read |
+| `× Loop stopped. Line 4: …` | the loop in use [stopped](#a-loop-that-stops) |
+
+A line that starts with `×` is red, and so is the number of the line it names. The
+notice wraps rather than losing its reason. An unsaved edit hides it.
+
+### A loop that stops
+
+A step can fail while the document sets up, or after it takes a message and before
+anything of that message is sent to an agent. The document then ends, and everything
+it held is released. The message returns to the front of the queue, unsent. The chat
+says why:
+
+```text
+[S] × Loop stopped
+    Line 5: Command failed (exit 3): no database
+
+     Retry   Open loop
+```
+
+What a loop's commands print is not shown. A command that fails gives its error output
+as the reason, and the history keeps every command's result.
+
+The loop stays stopped until the person presses **Retry**, or the file holds a
+different program that can run. New messages wait in the queue and start nothing, so
+no setup step repeats because of a message. **Retry** starts the same program from its
+beginning, which repeats its setup, also when the document had already taken the
+message and after reopening. When a program starts, the waiting messages go on
+in order. The editor and the watch keep working, and **Change** and **Ask** pass the
+messages that wait, so Sidekick can help repair the loop.
+
+The history keeps each stop with its reason. Reopening with the same source shows the
+stopped loop and runs nothing. Reopening with another source starts that one with the
+next message.
+
+A document that ends without asking for a message stops in the same way. One that fails
+after its message was sent does not: the message reports the error, and the next
+message [continues the run](#the-conversation-loop).
 
 ## Testing session components
 
@@ -1956,7 +2102,7 @@ an absence of messages.
 Omitting the chat follows the current one. An explicit identifier pins the
 reading to that chat, and it has the usual controls only while it *is* the
 active association. Every other saved chat is read-only: no composer, no
-Send, no Retry, no Configure, no pending question, no Follow, TODO or
+Send, no Retry, no Configure, no pending question, no Loop, TODO or
 QUEUE and no Stop addressing it, absent from the screen, its focus order and its target map
 rather than drawn and refused. When a mid-session path to an older chat exists
 ([#1758](https://github.com/taras/executable.md/issues/1758)), a current-chat
@@ -2051,11 +2197,11 @@ settles nothing, including any later request.
 While the Sidekick reply that submitted the Round is still waiting in its
 Submit, the drawer and the submitting exchange offer **Let Sidekick decide**
 for that one request. The control is bound to the exact live request, the Round
-entry whose turn asked, and that Sidekick reply. With Follow on at arrival, the
-REPL starts this decision once, even while another request is open. With Follow
-off, the person may activate it explicitly. A request from a person-submitted
-Round waits for the person. Redraws and later changes to Follow do not start a
-consultation for a pending request. The request is sent as a decision prompt to
+entry whose turn asked, and that Sidekick reply. The REPL starts this decision once
+when the request arrives, even while another request is open and whichever
+[loop](#sidekicks-loop) is in use. A request from a person-submitted Round waits for
+the person. Redraws do not start a consultation for a pending request. The request is
+sent as a decision prompt to
 the native Sidekick session that submitted the Round, under that session's
 current model, effort, and restricted provider. The submitting reply's XMD
 evaluation stays open while Submit waits. Only these decision prompts can
@@ -2463,7 +2609,7 @@ Sidekick works and asks, with six messages waiting and the chat scrolled up:
    [U] Weigh parcel 2.                              X
    ↓ 4 more
 
-  gpt-6.2-sol medium  ∞       Enqueue   Stop Sidekick
+  gpt-6.2-sol medium   ∞      Enqueue   Stop Sidekick
  ┌───────────────────────────────────────────────────┐
  │ Send sidekick a message                           │
  └───────────────────────────────────────────────────┘
@@ -2477,20 +2623,20 @@ This is it at 72×20:
    [U] Weigh parcel 1.                                              X
    ↓ 5 more
 
- gpt-6.2-sol medium  ∞  Answer Sidekick       Enqueue   Stop Sidekick
+ gpt-6.2-sol medium   ∞   Answer Sidekick     Enqueue   Stop Sidekick
 ┌────────────────────────────────────────────────────────────────────┐
 │ Send sidekick a message                                            │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
-The settings button and `∞` are at the left of the row of controls. At its right
+The settings button and the loop button are at the left of the row of controls. At its right
 are **Enqueue** and **Stop Sidekick** while Sidekick works, and **Send** when it
 is idle. The full label tells **Stop Sidekick** from the Round's own **Stop**.
 [Waiting messages](#waiting-messages) are directly under the line, and one blank row
 follows them at every size.
 
 Without a queue, the controls sit directly below the divider at every size.
-**Answer Sidekick** follows `∞` when the control row itself is at least 68 cells
+**Answer Sidekick** follows the loop button when the control row itself is at least 68 cells
 wide. This includes 72×20, and starts at 161 columns with
 [Sessions and Transcript](#folding-sessions-and-transcript) open or 125 folded.
 On shorter rows the button sits in the left end of the divider, aligned with
@@ -2499,20 +2645,16 @@ keeps the right end of the divider. Showing, hiding or focusing either button
 leaves the chat, queue, controls and message box in place.
 
 The controls take one row at every size and never
-wrap. When they do not all fit, the name on the settings button is shortened and ends
-in `…`. The panel it opens gives the settings in full, and every other label
+wrap. When they do not all fit, the loop button gives up its word first and shows its
+icon alone. Then the name on the settings button is shortened and ends in `…`. The panel it opens gives the settings in full, and every other label
 stays whole. A row that can hold **Answer Sidekick** keeps the cells for it while
 nothing is asked, so a question that arrives moves no control and changes no name.
 Alt+Up walks from Message through the controls from right to left, then **Answer
 Sidekick** when it sits in the divider, the waiting messages and `Jump to latest ↓`.
 Alt+Down walks back to Message.
-The loop toggle is Follow. It draws only `∞`, is named
-loop and exposes whether it is pressed, starts pressed in cyan (`#7ed3e8`) and
-is grey (`#7b858d`) when released. On the fill focus puts behind it, it is dark
-and bold when pressed and grey (`#495259`) when released. Enter or Space toggles it
-where it has focus. It takes three cells — a blank cell, the glyph and one
-more — with no fill, so one blank cell separates the glyph from the button on
-either side of it. Stop, Send and Enqueue are filled rectangles (`#26343e`) with
+The loop button opens [Sidekick's loop](#sidekicks-loop). It reads `∞ Loop` in the
+ordinary button colour while the packaged loop is in use, and `∞+ Loop` in violet
+(`#b8a8ec`) for any other. Stop, Send and Enqueue are filled rectangles (`#26343e`) with
 one cell of fill on either side of the full title. Stop Sidekick's title is coral (`#c3756e`). Send and Enqueue are light
 (`#e6ecf0`) with a message and remain visible, muted (`#495259`) and disabled
 when the composer is empty. Focus fills a control's own cells, so nothing moves.
@@ -2565,7 +2707,7 @@ pending status. While Sidekick is working, you can compose the next message. Ent
 or clicking Enqueue appends the nonempty draft once to the waiting queue and
 clears the composer. The active turn continues and the queue keeps admission
 order. An unsent draft stays in the composer when the turn finishes. Stop
-joins only the Sidekick turn. An entry it already admitted belongs to the
+joins only the Sidekick turn, and [keeps a message nobody has yet](#the-file-in-use). An entry it already admitted belongs to the
 session and goes on running. See the
 [waiting messages journey](./sidekick.test.md#waiting-messages).
 
@@ -2884,7 +3026,7 @@ replies preserve indentation, internal spacing and recorded output.
 
 An addressed Sidekick exchange keeps the person's message and the explicit
 Output from its saved replies. A queued person's message keeps its own request
-even when the same prompt delivers earlier feedback. When Follow sends a Round
+even when the same prompt delivers earlier feedback. When the loop sends a Round
 result with a waiting message, the Round's receipt reads
 `↳ Result sent to Sidekick with 1 waiting message`. The delivered message
 appears once in chat with `· sent with Round n result`. The association comes
@@ -3129,8 +3271,7 @@ The bundled checklist contributes **TODO** to the tab strip. With open tasks, th
 shared checklist in the reading area, with Message and its actions below.
 Bindings is available at the two three-column sizes.
 
-Follow starts pressed and keeps its live setting across rounds, navigation and
-resizing. A held queue offers a filled **Resume queue** beside the other
+A held queue offers a filled **Resume queue** beside the other
 fixed actions.
 
 The three-column workspace and the 72×20 views use filled buttons for
@@ -3188,7 +3329,7 @@ as many rows as the list shows, so no message is passed over. When the queue
 holds two or three more rows than fit, a tick moves at most one row fewer than
 that overflow, so the first tick from either end can show both arrows.
 
-Message is the fixed entry of its keyboard region. Follow, the composer action,
+Message is the fixed entry of its keyboard region. The loop button, the composer action,
 Stop, Resume, `Jump to latest ↓` and the vertical group of pending X controls
 belong to that same region, adding no Tab stop. Local navigation reveals a hidden neighbour before
 focusing it. Wheel scrolls only the queue viewport, preserves focus and stops before hiding its
@@ -3197,8 +3338,8 @@ changes request no focus and change no drafts, selection, timeline, filter or
 route. Existing modal ownership contains the queue controls.
 
 The accepted `160x36`, `120x30` and `72x20` compositions retain their geometry,
-colour, focus, caret and wheel contracts. Follow uses the existing measured
-header and input region; an inactive narrow outlet offers no Follow target.
+colour, focus, caret and wheel contracts. An inactive narrow outlet offers no loop
+button.
 
 Resizing the window is ordinary. Dragging a corner produces a stream of sizes,
 and each one redraws the screen for the size that is actually there: the
@@ -3808,7 +3949,7 @@ to show its complete Output, including on the narrow surface and after reopening
 
 Each pending native permission request stays under the Round that submitted it,
 including when another message arrives. The Round's status rows come first and stay
-together: Follow's state, the agent's activity and the component path. The request
+together: the agent's activity and the component path. The request
 follows, with one blank row before it. It shows the whole command the agent
 wants to run (or the request's headline when there is no command) in white, with a
 grey line at its left on every row it takes. After another blank row its filled
@@ -3833,14 +3974,6 @@ once they are offered.
 Once this process settles the request, the submitting exchange shows which
 choice was made and whether the person or Sidekick decided it. None of these
 lines is retained.
-
-While a Sidekick Round runs with Follow off, its status ends with the gold
-suffix `· Follow off, won’t continue`, which takes the next row without its dot where
-it does not fit beside the time. When the Round completes and the Sidekick
-skips continuation because Follow is off, the conversation keeps the plain
-note `Round n completed · not sent, because Follow is off` beside the
-inspectable result for the open REPL. The note reflects the decision at
-settlement.
 
 During sequential Round work at the live head, Sidekick chat shows one read-only
 component path under the running Round that belongs to the displayed exchange,
@@ -5402,7 +5535,7 @@ owns the terminal. Each entry installs its downstream process display handlers
 before acquiring execution resources and keeps them through joined teardown.
 Cleanup output belongs to that entry even after root Close, while another
 history position is selected, or while Sidekick is active. Arrival wakes the
-screen without moving selection, focus, Follow or either editable draft.
+screen without moving selection, focus or either editable draft.
 Ordinary `xmd run` retains its existing foreground forwarding.
 
 The chat attaches “Feedback receipt unknown.” to the response identified by the
@@ -5837,7 +5970,8 @@ automatic retry. Fatal failures retain their authority. Pending work must be
 removed before ordinary agent replacement.
 
 Clean Exit saves waiting messages submitted through the local composer and
-questions submitted through the editor’s **Ask** action.
+questions submitted through the editor’s **Ask** action. One that has started but was
+neither saved nor given to an agent is still waiting, and is saved first.
 Reopening the same execution restores them in order, held until Resume queue.
 The interface does not announce that waiting messages are saved or restored.
 The snapshot is separate from the unsent composer draft and from the admission
@@ -6716,26 +6850,24 @@ answered. Its safe error retains that earlier answer as partial evidence. A
 preview, a successful first turn, idle state and a product verdict inside Output
 are distinct from the final exchange result.
 
-Follow is about execution, not scrolling: it decides whether a Sidekick Send
-goes on after the entry it submitted settles, and has nothing to do with whether
-a reading keeps its newest rows in view. It is on when the REPL starts, stays as
-you set it across rounds, navigation and resizing, and is not saved — the next
-REPL starts with it on again. Only an entry the Sidekick submitted during Send
-is a round; a Draft Send is not, and a round is one admitted entry rather than one provider
-turn. The evaluation the Sidekick invokes during Send creates and owns the
-continuation, so nothing else watches entries and starts turns.
+[Sidekick's loop](#sidekicks-loop) decides whether a Sidekick Send goes on after the
+entry it submitted settles, by prompting with the result. The packaged loop does. Only an entry the Sidekick
+submitted during Send is a round; a Draft Send is not, and a round is one admitted
+entry rather than one provider turn. The evaluation the Sidekick invokes during Send
+creates and owns the continuation, so nothing else watches entries and starts turns.
 
 When that exact entry settles, the continuation carries the Submit receipt
-and the results of any controls the response explicitly requested. With Follow
-on, the next eligible queued message goes first and another autonomous
+and the results of any controls the response explicitly requested. When the loop
+sends the result, the next eligible queued message goes first and another autonomous
 round only after it, under the queue's own rules (#964). That message carries
 the settled round's results and its request uses the
 [live feedback exception](#live-feedback-exception). FIFO applies across
-origins and the handoff leaves a held queue in place. Turning Follow off lets
-the current round finish and ends automatic continuation at that point.
+origins and the handoff leaves a held queue in place. When the loop does not send
+the result, the round has finished and continuation ends at that point.
 The receipt and control results remain retained without a delivery marker for
-feedback that was not sent. Ordinary read-only designated feedback still
-receives its answer with Follow off; a refused Submit creates no round.
+feedback that was not sent. The answer to a read-only control is
+feedback of the same kind, so a loop that prompts once for each message sends neither.
+A refused Submit creates no round.
 Fatal storage, disclosure and cleanup failures keep their outcome, feedback
 whose acceptance is unknown is never resent, and only explicit evaluated Output
 becomes the Sidekick's chat. Submitted work appears beside its message as a
@@ -6745,14 +6877,15 @@ There are two Stops. The Draft's Stop is Entry Stop: it finishes the running
 entry as interrupted, retains that outcome, and joins the entry's cleanup before
 the next entry may be admitted. The stopped entry cannot be resumed as that
 entry; what it completed stands and what it printed stays partial. Its
-interrupted outcome reaches the Sidekick as the round's result, and Follow stays
-on. Leaving with Exit is different and keeps its recovery: an entry Exit leaves
+interrupted outcome reaches the Sidekick as the round's result, as any other
+outcome does. Leaving with Exit is different and keeps its recovery: an entry Exit leaves
 running stays unfinished, and reopening the history continues it.
 
 The Sidekick's Stop ends the asking and nothing else. It is there while a reply
 is generating and while the Sidekick's question is waiting, whether or not an
-entry is running. It ends the current Send and the continuation that Send would
-have made, preserves your Follow setting for the next Send you make, cancels the
+entry is running. It ends the current Send, the running loop and the continuation
+that Send would have made, so stopping while a round runs lets that round finish and
+starts nothing after it. The next message starts the loop again. Stop cancels the
 generation in flight, the controls of the response being evaluated and the wait for an entry's
 outcome, and it stops any turn that would have followed — and it returns only once all of
 that has come down, so nobody is told their Sidekick stopped while it is still
@@ -6854,7 +6987,8 @@ chat established is not withheld: it keeps the refusal any other credential in
 a record receives, records no completion and delivers nothing. One message may
 take any number of turns: each one costs a provider turn, a response that asks
 for nothing ends it, and a provider failure pauses. The one count is of
-refusals.
+refusals. [The conversation loop](#the-conversation-loop) is the document that
+decides each of these turns.
 
 A response's program is checked whole before anything in it runs. A program
 that fails the check is **refused**: nothing in it ran, and nothing is cut out
@@ -6936,6 +7070,106 @@ reaching for a control that has just appeared reaches whatever used to be there.
 Nothing is drawn and no frame is acknowledged for it, and a pointer is still
 resolved against the frame that published its coordinates.
 
+### The conversation loop
+
+An XMD document runs Sidekick's conversation. This is the whole packaged
+document, `sidekick/loop.md`:
+
+```xmd
+<Loop>
+  <Sidekick.NextMessage as="input" />
+
+  <Loop>
+    <Prompt as="code">{input}</Prompt>
+    <Sidekick.Evaluate code={code} as="result" />
+    <Let as="input" value={result.ok ? result.value : result.error.message} />
+    <If condition={input === null}>
+      <Break />
+    </If>
+  </Loop>
+</Loop>
+```
+
+The outer loop takes one message at a time and owns everything that message
+leads to. The inner loop prompts once for each response. One execution of the
+document serves every message of the session, in every conversation it holds. It
+starts with the first message and not before: opening or reopening a session
+starts nothing and writes nothing.
+
+| Component | What it does | Result |
+| --- | --- | --- |
+| `<Sidekick.NextMessage>` | Waits for the next message the queue sends | The message's text |
+| `<Prompt>` | Sends one turn and waits for the whole response | The response's program |
+| `<Sidekick.Evaluate code={…}>` | Runs that program once and shows its Output in the chat | A `Result`: the text to send next, or `null` when nothing is owed |
+
+When secret detection refuses a message, the message is neither saved nor sent,
+and the document never receives it. A document that is waiting keeps waiting,
+with everything it holds. A message sent from the message box stays there, and
+the error says why.
+
+The document has the components, project directory, access and mounts a Round of
+this session has. `<Sidekick.NextMessage>` and `<Sidekick.Evaluate>` exist only
+in this document. The public `<Evaluate>` is a different component and is
+unchanged.
+
+**Prompt.** A Prompt that names no session, and names no agent or names the
+conversation's own, is the next turn of the active Sidekick conversation. It
+runs under that conversation's model, effort, permissions and history, and its
+response streams into the chat as it arrives. A Prompt with another agent, or
+inside or naming a `<Session>`, resolves as it does in any document: it uses that
+agent and session, it is not a turn of the Sidekick conversation, and it does not
+stream into the chat. Its response can still be given to `<Sidekick.Evaluate>`,
+whose Output then appears in the chat after the person's message.
+
+The first Prompt after a message sends that message. A Prompt that contains the
+text `<Sidekick.Evaluate>` returned delivers those results, with any images they
+carry. A Prompt with other text is the document's own request: it is sent and
+saved, and the chat shows no message for it.
+
+A Prompt whose turn fails, is cancelled or runs past its `timeout` throws, with
+or without `throwOnError`. Its partial text never reaches a later step, so no
+part of an unfinished program runs. When secret detection withholds a response,
+Prompt returns an empty string and the following `<Sidekick.Evaluate>` runs
+nothing and returns `null`.
+
+**Evaluate.** Each response runs once. `code` must be the whole text of a
+response to this message that has not run yet, apart from surrounding whitespace.
+Any other text is an error and runs nothing, even while another response is
+waiting. The value is `null` when the response asked for nothing and after the third
+refusal in a row. A document that does not prompt with a Round's result leaves that
+Round with the person. When a message is
+waiting as a Round finishes, the value is `null` and that message carries the
+Round's result.
+
+A Round that ran and failed is a completed step, so its receipt is an ordinary
+value. A program that was refused, or that stopped while running, returns an
+error. Its message is the correction the agent receives, including what already
+ran.
+
+**What the REPL keeps.** The document decides what to send and when to stop. The
+REPL keeps the queue and its order, permission decisions, recovery, the limit on
+refusals and the record of which inputs reached the agent. No document can turn
+these off.
+
+**Stopping and continuing.** Stop ends the turn or evaluation in progress and the
+document with it. An admitted Round keeps running. An error the document does not
+catch, including a failed Prompt, also ends it, and the message that was being
+answered reports the error.
+
+The session's chat history records each run of the document: its exact source,
+its journal and each point where it waited for a message. The next message, in
+the same process or after reopening, continues the run from the last point where
+it waited. Steps completed before that point are replayed, not run again, so a
+setup step written before the outer loop runs once. Nothing after that point is
+replayed or repeated. What the interrupted exchange did reaches the agent through
+the existing recovery account. A new run starts when there is no run to continue,
+when the last one [stopped before it sent its message](#a-loop-that-stops), when [the file](#the-file-in-use) holds another program, or when the saved run cannot
+return to the point where it waited. A program never continues the journal of another
+one: it starts with new bindings, and an interrupted message is not sent again.
+
+**Change** and **Ask** in the Round editor send one request straight to Sidekick
+and run none of the document's steps.
+
 ## Exclusions
 
 - Two processes writing one execution is unsupported. There is no lease protocol;
@@ -6992,8 +7226,8 @@ resolved against the frame that published its coordinates.
   rather than this command's: an interrupted upsert presents the key it used
   the first time, and the tracker answers with the issue it already filed under
   that mark.
-- `xmd repl` takes one optional location, the five Agent options above and
-  `--sidekick-agent`. It renders no file and takes no document reference.
+- `xmd repl` takes one optional location, the five Agent options above,
+  `--sidekick-agent` and `--sidekick-loop`. It renders no file and takes no document reference.
 - `<Session.Launch>` is unavailable. This command has no terminal to give away —
   it is using it — so a document that reaches for a native agent UI refuses
   through the established missing-launcher contract, starts no foreground

@@ -1418,7 +1418,7 @@ describe("1151 — ordinary Send after a joined human Stop", () => {
     expect(fresh).toHaveLength(2);
     expect(fresh[0]?.response).toBe(reader);
     expect(fresh[1]?.response).not.toBe(reader);
-    expect(fresh[1]!.turn).toBe(fresh[0]!.turn + 1);
+    expect(fresh[1]!.turn).toBe(fresh[0]!.turn! + 1);
     const claims = after.flatMap((one) =>
       one.kind === "feedback" && one.turn !== null ? [[one.response, one.turn]] : [],
     );

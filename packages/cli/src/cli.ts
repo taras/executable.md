@@ -368,8 +368,9 @@ function routerOptions(options: PluginCommandOptions) {
  * the same ordered include option. The command takes no document reference or
  * props file and exposes no trace or execution deadline.
  *
- * The one option of its own is `--sidekick-agent`, because this command has a
- * Sidekick and a run has none. It is a separate selection from
+ * Two options are its own, because this command has a Sidekick and a run has
+ * none. `--sidekick-loop` names the file that runs its conversation.
+ * `--sidekick-agent` is a separate selection from
  * `--default-agent` rather than a second spelling of it: that one is what a
  * `<Session>` an entry writes means by default, and who a person talks to about
  * their entries is not the same choice as who their entries talk to.
@@ -410,6 +411,11 @@ const replConfig = command(
   option(
     cliName("sidekickAgent"),
     cliDescription("agent name or explicit path to a Markdown TestAgent for the Sidekick"),
+    schema(z.string().optional()),
+  ),
+  option(
+    cliName("sidekickLoop"),
+    cliDescription("path to the XMD file that runs Sidekick's conversation"),
     schema(z.string().optional()),
   ),
 );
@@ -923,6 +929,7 @@ export const REPL_VALUES: readonly string[] = [
   "--agent-provider",
   "--default-agent",
   "--sidekick-agent",
+  "--sidekick-loop",
   "--sidekick-acp",
   "--attach",
 ];
@@ -934,6 +941,10 @@ const REPL_SWITCHES: readonly string[] = [
   "--deny-all",
   "--allow-absolute",
 ];
+
+const REPL_LOOP_NEEDS_SESSION =
+  "xmd repl: --sidekick-loop chooses the loop of the REPL it starts, and --attach joins one " +
+  "that is already running.";
 
 const REPL_LOCATION_SLOT =
   "xmd repl: write the reopen location immediately after repl, before options.";
@@ -949,6 +960,7 @@ export function replGrammarError(
   const positional: string[] = [];
   let attachmentPath = false;
   let childAttachment = false;
+  let namedLoop = false;
   for (let at = 0; at < rest.length; at += 1) {
     const token = rest[at] ?? "";
     if (!token.startsWith("-") || token === "-") {
@@ -997,6 +1009,9 @@ export function replGrammarError(
       }
       continue;
     }
+    if (name === "--sidekick-loop") {
+      namedLoop = true;
+    }
     if (REPL_VALUES.includes(name)) {
       if (written !== undefined) {
         if (written.length === 0) {
@@ -1020,7 +1035,7 @@ export function replGrammarError(
     return (
       `unrecognized option for xmd repl: ${name} — xmd repl takes one optional location, ` +
       "the agent options --agent-provider, --default-agent, --approve-all, --approve-reads " +
-      "and --deny-all, --include for component directories, --mount SOURCE:TARGET for workspace directories, and --sidekick-agent for the Sidekick's own conversations"
+      "and --deny-all, --include for component directories, --mount SOURCE:TARGET for workspace directories, --sidekick-agent for the Sidekick's own conversations, and --sidekick-loop for the file that runs its conversation"
     );
   }
   if (positional.length > 1) {
@@ -1031,6 +1046,9 @@ export function replGrammarError(
   }
   if (childAttachment && (positional.length > 0 || attachmentPath)) {
     return "xmd repl: --attach selects a live child and accepts no cold location or --sidekick-acp.";
+  }
+  if (namedLoop && childAttachment) {
+    return REPL_LOOP_NEEDS_SESSION;
   }
   if (positional.length === 1 && positional[0] !== rest[0]) {
     return REPL_LOCATION_SLOT;
@@ -2949,6 +2967,8 @@ function* dispatch(
   testPlugins: TestPlugins,
   cold?: ColdReplCommand,
   parsedRepl?: ReplSelection,
+  /** The file `--sidekick-loop` named, from where the command was run. */
+  loop?: string,
 ): Operation<void> {
   // Before the props phase, and before the help short-circuit below. `--help`
   // is lifted out of argv early enough that a command's own grammar never sees
@@ -3317,6 +3337,7 @@ function* dispatch(
         ...(command.config.sidekickAcp === undefined
           ? {}
           : { sidekickAcp: command.config.sidekickAcp }),
+        ...(loop === undefined ? {} : { loop }),
         ...(command.config.location === undefined ? {} : { location: command.config.location }),
       });
       if (cold !== undefined) {
@@ -3782,6 +3803,7 @@ function* runCommand(
     return;
   }
   let parsedRepl: ReplSelection | undefined;
+  let loopFile: string | undefined;
   if (coldLocation !== undefined) {
     const decoded = decodeLocation(coldLocation);
     if (!decoded.ok) {
@@ -3825,6 +3847,7 @@ function* runCommand(
       (document) => installTestPlugins(document, selection, loadPluginModule),
       cold,
       parsedRepl,
+      loopFile,
     );
 
   // The typed configuration this command line settled, then the Plugins — so a
@@ -3888,6 +3911,9 @@ function* runCommand(
             const stack = yield* resolveAgentStack(config, sessions);
             if (!stack.ok) {
               throw stack.error;
+            }
+            if (config.sidekickLoop !== undefined) {
+              loopFile = resolve(yield* cwd(), config.sidekickLoop);
             }
             if (
               cold === undefined &&

@@ -1,5 +1,5 @@
 <Cwd as="checkout" />
-<Test name="A failed Follow turn marks Sidekick once and keeps its reason in chat" timeout="90s">
+<Test name="A failed automatic turn marks Sidekick once and keeps its reason in chat" timeout="90s">
   <TempDir>
     <XMD.Repl columns={72} rows={20} sidekick-agent={checkout + "/examples/repl-bench/fixtures/failing-follow.md"} waitTimeout="12s" expectExit={true} as="closed">
       <Terminal.WaitForText text="Parcel review ready." />

@@ -35,7 +35,7 @@
       </Each>
       <Terminal.WaitForText text={"Queued parcel " + (size.shown + 1)} present={false} />
       <Terminal.WaitForText text={" ".repeat(50)} at={{row:cue.row + 1,column:cue.column}} />
-      <Terminal.WaitForText text={size.divider ? "Answer Sidekick" : "  ∞  Answer Sidekick "} row={answer} />
+      <Terminal.WaitForText text={size.divider ? "Answer Sidekick" : "∞   Answer Sidekick "} row={answer} />
       <Terminal.WaitForText text="Enqueue   Stop Sidekick" row={controls} endOfLine={true} />
       <Terminal.WaitForText text={size.divider ? "Gate log 45." : "? Sidekick asks"} />
       <Terminal.Screenshot name={"queue-" + name} />
@@ -181,14 +181,14 @@
         <Terminal.WaitForText text="∞" as="loop" />
         <Terminal.WaitForText text="…" row={loop.row} as="shortened" />
         <Terminal.Screenshot name="model-before-question-72x20" />
-        <Terminal.WaitForText text="∞  Answer Sidekick " at={loop} as="asked" />
+        <Terminal.WaitForText text="∞   Answer Sidekick " at={loop} as="asked" />
         <Terminal.WaitForText text="…" at={shortened} />
         <Terminal.WaitForText text="Enqueue   Stop Sidekick" row={loop.row} endOfLine={true} />
         <Terminal.Screenshot name="model-question-72x20" />
         <Terminal.Resize columns={120} rows={30} />
         <Repl.Focus.Message />
         <Repl.Sidekick.ReadComposer as="separate" />
-        <Terminal.WaitForText text="∞  " row={separate.top - 2} />
+        <Terminal.WaitForText text="∞" row={separate.top - 2} />
         <Terminal.WaitForText text="Answer Sidekick" row={separate.top - 3} />
         <Terminal.WaitForText text="Enqueue   Stop Sidekick" row={separate.top - 2} endOfLine={true} />
         <Terminal.Screenshot name="model-question-120x30" />

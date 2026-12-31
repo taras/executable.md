@@ -58,7 +58,7 @@ the choices rather than on one, so a key already in flight decides nothing.
   </ReplBench>
 </Test>
 
-<Test name="Follow consults once per arriving Sidekick request while Submit waits" timeout="180s">
+<Test name="Sidekick is consulted once per arriving Sidekick request while Submit waits" timeout="180s">
   <Cwd as="checkout" />
   <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
   <TempDir>
@@ -128,7 +128,7 @@ the choices rather than on one, so a key already in flight decides nothing.
   </TempDir>
 </Test>
 
-<Test name="Follow leaves a person-submitted Round permission for its author" timeout="180s">
+<Test name="The loop leaves a person-submitted Round permission for its author" timeout="180s">
   <Cwd as="checkout" />
   <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
   <TempDir>
@@ -158,8 +158,6 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="audit A complete" />
       <File path="permission-peer.log" as="delivered" />
       <AssertEquals actual={delivered.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn:"audit-A",optionId:"deny-A"}]} />
-      <ReplBench.WaitForText text="∞" as="follow" />
-      <ReplBench.Click at={follow} />
       <Repl.Focus.Draft />
       <ReplBench.Key key="Enter" />
       <Let as="questionRound" select="code">
@@ -240,7 +238,7 @@ the choices rather than on one, so a key already in flight decides nothing.
   </TempDir>
 </Test>
 
-<Test name="Follow finds the live Submit after a clean reopen" timeout="120s">
+<Test name="The consultation finds the live Submit after a clean reopen" timeout="120s">
   <Cwd as="checkout" />
   <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
   <TempDir>

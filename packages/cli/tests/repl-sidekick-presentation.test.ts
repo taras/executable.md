@@ -214,8 +214,9 @@ describe("987 — mounted original recovery", () => {
       page.repl.fake.script({ reply: "", failure: "Internal error" });
       yield* sendMessage(page, "Inspect output.");
       yield* inlineFailure(page);
-      yield* page.until("the failed feedback recovery action", (one) =>
-        one.shows("Feedback receipt unknown"),
+      yield* page.until(
+        "the failed feedback recovery action",
+        (one) => one.shows("Feedback receipt unknown") && sidekickIdle(one),
       );
       const before = yield* settledReading(page.repl);
       const feedback = before.chat.find((one) => one.kind === "feedback");
@@ -629,11 +630,12 @@ function inks(title: string, colour: number): number[] {
   return Array.from(title, () => colour);
 }
 
+/** The Loop button at the default loop, where its whole label fits. */
+const LOOP_LABEL = "∞ Loop";
+
 /** The revised Flow 1 spec's exact composer colours. */
 const SPEC = Object.freeze({
   pane: 0x0a0c0e,
-  loopOn: 0x7ed3e8,
-  loopOff: 0x7b858d,
   buttonFill: 0x26343e,
   sendMuted: 0x495259,
   sendLight: 0xe6ecf0,
@@ -665,14 +667,12 @@ describe("Flow 1 composer presentation", () => {
     expect(loop.row).toBe(send.row);
     // The controls touch the box from above.
     expect(send.row).toBe((empty.composer?.top ?? 0) - 2);
-    // Only ∞, active cyan, directly after the settings, and a six-cell filled
-    // Send whose fill ends on the box's right edge column. The toggle is its
-    // marker cell, its glyph and one cell, so one blank cell separates the glyph
-    // from the settings' fill.
+    // Loop directly after the settings, and a six-cell filled Send whose fill
+    // ends on the box's right edge column.
     const fill = { from: send.column - 1, to: send.column + SEND.length };
     expect(fill.to).toBe(empty.composer?.right);
-    expect(empty.loop).toBe("pressed");
-    expect(ink(loop.column, loop.row).foreground).toBe(SPEC.loopOn);
+    expect(empty.loop).toBe("default");
+    expect(controlInks(ink, loop, LOOP_LABEL)).toEqual(inks(LOOP_LABEL, SPEC.sendLight));
     // Disabled and muted while the draft is empty.
     expect(controlInks(ink, send, SEND)).toEqual(inks(SEND, SPEC.sendMuted));
     const configure = empty.locate("scribe");
@@ -680,13 +680,13 @@ describe("Flow 1 composer presentation", () => {
       from: configure.column - 1,
       to: configure.column + "scribe".length,
     };
-    expect(loop.column - configFill.to).toBe(2);
-    // Only the two buttons fill their own cells.
+    const loopFill = { from: loop.column - 1, to: loop.column + LOOP_LABEL.length };
+    expect(loopFill.from - configFill.to).toBe(2);
+    // Only the three buttons fill their own cells.
     for (let column = corner.column - 1; column < WIDE.columns; column += 1) {
       expect([column, ink(column, send.row).background]).toEqual([
         column,
-        (column >= fill.from && column <= fill.to) ||
-        (column >= configFill.from && column <= configFill.to)
+        [fill, configFill, loopFill].some((one) => column >= one.from && column <= one.to)
           ? SPEC.buttonFill
           : SPEC.pane,
       ]);
@@ -715,31 +715,16 @@ describe("Flow 1 composer presentation", () => {
     }
     expect(ink(fill.from - 1, ready.row).background).toBe(SPEC.pane);
 
-    // Keyboard focus on the toggle, one step left of Send: the focus colour
-    // fills its three cells, with the glyph unmoved. Space and Enter each toggle it in place.
+    // Keyboard focus on Loop, one step left of Send: the focus colour replaces its
+    // fill, with its label unmoved.
     yield* page.key("Alt+ArrowUp");
-    const onToggle = yield* page.until("keyboard focus on the loop toggle", (one) =>
-      one.focuses(LOOP),
-    );
-    expect(onToggle.locate(LOOP, TRAY_CONTROLS)).toEqual(loop);
-    expect(onToggle.locate(SEND, TRAY_CONTROLS)).toEqual(ready);
-    expect(onToggle.loop).toBe("pressed");
-    for (const column of [loop.column - 1, loop.column, loop.column + 1]) {
+    const onLoop = yield* page.until("keyboard focus on Loop", (one) => one.focuses(LOOP_LABEL));
+    expect(onLoop.locate(LOOP, TRAY_CONTROLS)).toEqual(loop);
+    expect(onLoop.locate(SEND, TRAY_CONTROLS)).toEqual(ready);
+    for (let column = loopFill.from; column <= loopFill.to; column += 1) {
       expect([column, ink(column, loop.row).background]).toEqual([column, REPL_PALETTE.focus]);
     }
-    yield* page.type(" ");
-    const released = yield* page.until(
-      "Space releasing the toggle",
-      (one) => one.loop === "released",
-    );
-    expect(released.focuses(LOOP)).toBe(true);
-    expect(ink(loop.column, loop.row).foreground).toBe(REPL_PALETTE.inactiveAction);
-    expect(released.locate(LOOP, TRAY_CONTROLS)).toEqual(loop);
-    yield* page.key("Enter");
-    yield* page.until("Enter pressing the toggle again", (one) => one.loop === "pressed");
-    expect(ink(loop.column, loop.row).foreground).toBe(REPL_PALETTE.filledInk);
-    expect(page.screen().focuses(LOOP)).toBe(true);
-    // Neither key sent the draft.
+    // Moving between them sends nothing.
     expect(composerHolds(page.screen(), "Hello World!")).toBe(true);
     yield* page.key("Alt+ArrowDown");
     yield* page.key("Alt+ArrowDown");
@@ -808,8 +793,7 @@ describe("Flow 1 composer beside waiting messages", () => {
       const enqueueFill = { from: enqueue.column - 1, to: enqueue.column + ENQUEUE.length };
       expect(stopFill.from - enqueueFill.to).toBe(2);
       expect(stopFill.to).toBe(reading.composer?.right);
-      expect(reading.loop).toBe("pressed");
-      expect(ink(loop.column, enqueue.row).foreground).toBe(SPEC.loopOn);
+      expect(reading.loop).toBe("default");
       expect(controlInks(ink, stop, STOP)).toEqual(inks(STOP, SPEC.stopCoral));
       expect(controlInks(ink, enqueue, ENQUEUE)).toEqual(inks(ENQUEUE, SPEC.sendMuted));
       for (let column = enqueueFill.from - 1; column <= stopFill.to; column += 1) {
@@ -827,13 +811,12 @@ describe("Flow 1 composer beside waiting messages", () => {
     const medium = yield* page.resize({ columns: 120, rows: 30 });
     busyRow(medium);
     // The keyboard walks up from the message as the controls are drawn: Stop
-    // Sidekick, Enqueue, ∞, the settings, then the waiting message's X.
+    // Sidekick, Enqueue, Loop, the settings, then the waiting message's X.
     yield* focusMessage(page);
-    for (const control of [STOP, ENQUEUE, LOOP, "scribe", "X"]) {
+    for (const control of [STOP, ENQUEUE, LOOP_LABEL, "scribe", "X"]) {
       yield* page.key("Alt+ArrowUp");
       yield* page.until(`keyboard focus on ${control}`, (one) => one.focuses(control));
     }
-    expect(page.screen().loop).toBe("pressed");
     page.repl.fake.releaseTurn();
   });
 });
@@ -1968,8 +1951,10 @@ describe("Transcript ownership and immutable older chat readings", () => {
     );
     expect((yield* settledReading(page.repl)).model.turns).toEqual([]);
     page.repl.fake.releaseTurn();
-    yield* page.until("the entry turn being recorded in Transcript", (one) =>
-      transcriptHas(one, "ENTRY-DONE"),
+    // The reply is shown before the turn is recorded, while its status takes the label's room.
+    yield* page.until(
+      "the entry turn being recorded in Transcript",
+      (one) => transcriptHas(one, "ENTRY-DONE") && settledTranscriptHas(one, "[A] ask-entry"),
     );
     expect(transcriptHas(page.screen(), "ask side")).toBe(false);
     const lines = transcriptLines(page.screen());
@@ -4487,70 +4472,6 @@ describe("Sidekick original independent body controls", () => {
   });
 });
 
-describe("Follow: the running command owns the mounted control", () => {
-  beforeEach(journalBeforeEach(OWNER));
-  for (const size of PROFILES) {
-    it(`Follow: keyboard and pointer at ${size.columns}x${size.rows} retain the live setting`, function* () {
-      const page = yield* useReplPage();
-      yield* intoComposer(page);
-      if (size.columns !== WIDE.columns) {
-        yield* page.resize(size);
-      }
-      yield* page.until("checked Follow", (one) => one.loop === "pressed");
-      yield* page.key("Alt+ArrowUp");
-      yield* page.key("Alt+ArrowUp");
-      yield* page.key("Enter");
-      yield* page.until("keyboard unchecked Follow", (one) => one.loop === "released");
-      yield* page.press(LOOP, TRAY_CONTROLS);
-      yield* page.until("pointer checked Follow", (one) => one.loop === "pressed");
-      yield* page.press(LOOP, TRAY_CONTROLS);
-      yield* page.until("Follow off before navigation", (one) => one.loop === "released");
-      yield* page.resize(size.columns === WIDE.columns ? { columns: 120, rows: 30 } : WIDE);
-      expect(page.screen().loop).toBe("released");
-      yield* atSize(page, WIDE);
-      yield* selectPane(page, "bindings");
-      expect(page.screen().loop).toBeUndefined();
-      yield* selectPane(page, "sidekick");
-      if (size.columns !== WIDE.columns) {
-        yield* page.resize(size);
-      }
-      expect(page.screen().loop).toBe("released");
-      yield* page.press(LOOP, TRAY_CONTROLS);
-      yield* page.until("deliberately enabled Follow", (one) => one.loop === "pressed");
-      expect(page.repl.fake.prompts).toHaveLength(0);
-      expect(page.screen().shows("Todo")).toBe(true);
-      if (size.columns === 72) {
-        yield* page.press("Rounds", { onRow: "Sessions" });
-        yield* page.until("inactive Sidekick outlet", (one) => !composerShown(one));
-        expect(page.screen().loop).toBeUndefined();
-      }
-    });
-  }
-
-  it("Follow: cold reopen defaults checked and starts no work", function* () {
-    const host = yield* useMountedHost();
-    const page = yield* useReplPage({ host });
-    host.fake.script({ reply: "<Output>Retained explicit reply.</Output>" });
-    yield* sendMessage(page, "retain this execution");
-    yield* page.until(
-      "reply joined",
-      (one) => one.shows("Retained explicit reply.") && sidekickIdle(one),
-    );
-    yield* page.press(LOOP, TRAY_CONTROLS);
-    yield* page.until("Follow unchecked", (one) => one.loop === "released");
-    page.repl.terminal.end();
-    yield* awaited("first command joined", () => page.repl.outcome() !== undefined);
-    const result = page.repl.outcome();
-    if (result === undefined || !result.ok) {
-      throw new Error("first command failed");
-    }
-    const before = host.fake.prompts.length;
-    const cold = yield* useReplPage({ host, location: result.value.location });
-    expect(cold.screen().loop).toBe("pressed");
-    expect(host.fake.prompts).toHaveLength(before);
-  });
-});
-
 describe("1137 — recovery stays among the fixed conversation controls", () => {
   beforeEach(journalBeforeEach(OWNER));
   const LONG = Array.from(
@@ -4880,7 +4801,11 @@ describe("1141: a failed Sidekick turn reads the agent's structured reason", () 
       failureFacts: facts({ message: reason, details: "" }),
     });
     yield* sendMessage(page, "Summarize the entry.");
-    const first = yield* page.until("the structured reason", (one) => notice(one)?.[0] === reason);
+    // A message sent before the failed exchange settles is held in the queue.
+    const first = yield* page.until(
+      "the structured reason",
+      (one) => notice(one)?.[0] === reason && sidekickIdle(one),
+    );
     // Its own Retry under the reason, after a blank row, and no box to dismiss.
     expect(notice(first)?.slice(1)).toEqual(["", "Retry"]);
     expect(first.shows("Internal error")).toBe(false);
@@ -4895,7 +4820,10 @@ describe("1141: a failed Sidekick turn reads the agent's structured reason", () 
     yield* sendMessage(page, "Inspect the bindings.");
     const feedback = yield* page.until(
       "the automatic feedback's reason",
-      (one) => one.shows("↳ × Sidekick reply failed") && notice(one)?.[0] === feedbackReason,
+      (one) =>
+        one.shows("↳ × Sidekick reply failed") &&
+        notice(one)?.[0] === feedbackReason &&
+        sidekickIdle(one),
     );
     expect(feedback.shows("Internal error")).toBe(false);
     // The same sentence streamed as reply text is not a failure fact: without a

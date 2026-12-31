@@ -35,9 +35,9 @@ interface WatchLocation {
   name: string;
 }
 
-function* locate(workspace: string): Operation<WatchLocation> {
-  let base = workspace;
-  let name = "todo.md";
+function* locate(directory: string, file: string): Operation<WatchLocation> {
+  let base = directory;
+  let name = file;
   while (true) {
     const identity = yield* todoDirectoryIdentity(base);
     if (identity !== undefined) {
@@ -45,7 +45,7 @@ function* locate(workspace: string): Operation<WatchLocation> {
     }
     const parent = dirname(base);
     if (parent === base) {
-      throw new TodoWatchError(`No ancestor of ${workspace} exists to watch.`);
+      throw new TodoWatchError(`No ancestor of ${directory} exists to watch.`);
     }
     name = basename(base);
     base = parent;
@@ -61,13 +61,21 @@ const registrations = createSignal<symbol, never>();
 
 /** The subscription is installed before the first source read. */
 export function useTodoWatch(workspace: string): Operation<Subscription<void, void>> {
+  return useFileWatch(workspace, "todo.md");
+}
+
+/** Every change to one named file, however it is replaced and whether or not it exists yet. */
+export function useFileWatch(
+  containing: string,
+  file: string,
+): Operation<Subscription<void, void>> {
   return resource(function* (provide) {
     const watchDirectory = yield* TodoDirectoryWatch.expect();
     const changes = createSignal<void, void>();
     const subscription = yield* changes;
     const failed = withResolvers<never>();
     const ready = withResolvers<void>();
-    const directory = resolve(workspace);
+    const directory = resolve(containing);
     let queued = false;
     let pending = withResolvers<void>();
     let dirty = false;
@@ -95,7 +103,7 @@ export function useTodoWatch(workspace: string): Operation<Subscription<void, vo
     });
 
     yield* spawn(function* () {
-      let location = yield* locate(directory);
+      let location = yield* locate(directory, file);
       let previous: Task<void> | undefined;
       while (true) {
         const opened = withResolvers<void>();
@@ -109,7 +117,7 @@ export function useTodoWatch(workspace: string): Operation<Subscription<void, vo
             }
           });
           function reportFailure(cause: unknown): void {
-            problem ??= new TodoWatchError("todo.md cannot be watched for changes.", { cause });
+            problem ??= new TodoWatchError(`${file} cannot be watched for changes.`, { cause });
             recheck();
           }
 
@@ -145,7 +153,7 @@ export function useTodoWatch(workspace: string): Operation<Subscription<void, vo
           yield* previous.halt();
           previous = undefined;
         }
-        const next = yield* locate(directory);
+        const next = yield* locate(directory, file);
         if (sameLocation(location, next) && problem === undefined) {
           ready.resolve();
         }
@@ -160,7 +168,7 @@ export function useTodoWatch(workspace: string): Operation<Subscription<void, vo
           pending = withResolvers<void>();
           const reread = dirty;
           dirty = false;
-          actual = yield* locate(directory);
+          actual = yield* locate(directory, file);
           if (problem === undefined && sameLocation(location, actual) && reread && !queued) {
             queued = true;
             changes.send();

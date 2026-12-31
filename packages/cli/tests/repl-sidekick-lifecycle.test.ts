@@ -60,6 +60,7 @@ import {
   awaited,
   MOUNTED_AGENT,
   mountedExecution,
+  operationGate,
   recordingTerminal,
   useMountedHost,
 } from "./support/mounted-repl.ts";
@@ -1112,7 +1113,7 @@ describe("Tier PV — generation that ended without a reply", () => {
 
       // Stopped, with the provider's own cancellation held: this is what says
       // Stop joined what it asked for rather than returning over the top of it.
-      expect(page.screen().loop).toBe("pressed");
+      expect(page.screen().loop).toBe("default");
       const cancelling = repl.fake.holdCancellation();
       try {
         // The Sidekick's own Stop. This person's entry is running, so the draft is
@@ -1132,7 +1133,7 @@ describe("Tier PV — generation that ended without a reply", () => {
       yield* page.until("the attempt Stop left", (one) =>
         one.shows(`${MOUNTED_AGENT} (unfinished): As far as I`),
       );
-      expect(page.screen().loop).toBe("pressed");
+      expect(page.screen().loop).toBe("default");
       const read = yield* settledReading(repl);
       expect(read.chat.filter((record) => record.kind === "response")).toEqual([]);
       expect(read.chat.filter((record) => record.kind === "control")).toEqual([]);
@@ -1264,7 +1265,7 @@ describe("Tier PV — generation that ended without a reply", () => {
     yield* inlineFailure(firstPage);
     yield* firstPage.until(
       "the unfinished attempt with its literal said text in the Sidekick pane",
-      (one) => failedWith(one, "As far as I"),
+      (one) => failedWith(one, "As far as I") && sidekickIdle(one),
     );
     const execution = yield* mountedExecution(first);
     // What this host's provider was asked for by the command that really ran.
@@ -1902,7 +1903,7 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     yield* page.until("Stop joining and the Sidekick coming to rest", (one) => sidekickIdle(one));
     expect(page.screen().shows("Shall I go on?")).toBe(false);
     expect(page.screen().shows("Answer Sidekick")).toBe(false);
-    expect(page.screen().loop).toBe("pressed");
+    expect(page.screen().loop).toBe("default");
 
     // Nothing was answered and nothing followed: the intent stands with no
     // outcome beside it, which is what an interrupted question is.
@@ -2221,6 +2222,51 @@ describe("Tier CFG — a preference being written when the command leaves", () =
     }
   });
 
+  it("CFG9: Exit cancels a preference the host has not begun to write", function* () {
+    const operations = operationGate();
+    const page = yield* useReplPage({ operations });
+    const repl = page.repl;
+    repl.fake.configuration(ADVERTISED);
+    repl.fake.script({ reply: "<Output>Hello back.</Output>\n" });
+    yield* sendMessage(page, "hello");
+    yield* page.until("the reply", (one) => one.shows("Hello back."));
+    yield* page.until("the Sidekick at rest", sidekickIdle);
+    yield* configure(page);
+    yield* page.until("the advertised models", (one) => one.shows("Fast"));
+    yield* chooseOffered(page, "Fast");
+
+    const saving = operations.holdNext((_path, record) => record.includes('"kind":"preferences"'));
+    yield* applyConfigure(page);
+    yield* saving.started();
+    repl.terminal.feed("\x03");
+    yield* awaited("the command returning", () => repl.outcome() !== undefined);
+    expect(repl.outcome()?.ok).toBe(true);
+    expect(saving.abandoned).toBe(true);
+    const written = yield* readSidekickRecords(savedAt(repl, yield* mountedExecution(repl)));
+    expect(written.filter((record) => record.kind === "preferences")).toEqual([]);
+  });
+
+  it("Exit queues a message the host has not begun to write", function* () {
+    const operations = operationGate();
+    const page = yield* useReplPage({ operations });
+    const repl = page.repl;
+    const saving = operations.holdNext((_path, record) => record.includes('"kind":"message"'));
+    yield* sendMessage(page, "Keep this one.");
+    yield* saving.started();
+    repl.terminal.feed("\x03");
+    yield* awaited("the command returning", () => repl.outcome() !== undefined);
+    expect(repl.outcome()?.ok).toBe(true);
+    expect(saving.abandoned).toBe(true);
+    const execution = yield* mountedExecution(repl);
+    const written = yield* readSidekickRecords(savedAt(repl, execution));
+    expect(written.filter((record) => record.kind === "message")).toEqual([]);
+    const queue = yield* until(
+      readFile(join(repl.root, `${execution}.jsonl.sidekick-queue`), "utf8"),
+    );
+    expect(JSON.parse(queue).messages).toEqual(["Keep this one."]);
+    expect(repl.fake.prompts).toEqual([]);
+  });
+
   it("CFG9: an inspection in flight is cancelled, and its result reaches nothing", function* () {
     const page = yield* useReplPage();
     const repl = page.repl;
@@ -2294,7 +2340,7 @@ describe("Follow: mounted Stop owns continuation", () => {
   const roundStops = (one: ScreenReading): number =>
     one.occurrences("+ New Round") === 1 ? one.found("Stop", ROUND_RUNNING) : -1;
 
-  it("Follow: Sidekick Stop preserves the setting and a late entry result cannot restart the Send", function* () {
+  it("Follow: Sidekick Stop leaves the loop as it is and a late entry result cannot restart the Send", function* () {
     const entered = withResolvers<void>();
     const release = withResolvers<void>();
     yield* ensure(() => release.resolve());
@@ -2325,15 +2371,15 @@ describe("Follow: mounted Stop owns continuation", () => {
     yield* sendMessage(page, "submit a held entry");
     yield* entered.operation;
     yield* page.until(
-      "both Stops with Follow enabled",
-      (one) => trayFound(one, STOP) === 1 && roundStops(one) === 1 && one.loop === "pressed",
+      "both Stops",
+      (one) => trayFound(one, STOP) === 1 && roundStops(one) === 1 && one.loop === "default",
     );
     yield* stopSidekick(page);
     yield* page.until(
       "Sidekick Stop joined with the entry still running",
       (one) => sidekickIdle(one) && roundStops(one) === 1,
     );
-    expect(page.screen().loop).toBe("pressed");
+    expect(page.screen().loop).toBe("default");
     expect(page.repl.fake.prompts).toHaveLength(1);
     expect((yield* settledReading(page.repl)).model.entries[0]?.terminal).toBeUndefined();
     release.resolve();
@@ -2348,15 +2394,15 @@ describe("Follow: mounted Stop owns continuation", () => {
     page.repl.fake.script({
       reply: "<REPL.EntryInput>Second independent entry.</REPL.EntryInput>\n<REPL.Submit />",
     });
-    page.repl.fake.script({ reply: "<Output>Explicit Send kept Follow enabled.</Output>" });
+    page.repl.fake.script({ reply: "<Output>Explicit Send answered.</Output>" });
     yield* sendMessage(page, "submit explicitly again");
     yield* page.until(
       "the fresh Send followed its own result",
-      (one) => one.shows("Explicit Send kept Follow enabled.") && sidekickIdle(one),
+      (one) => one.shows("Explicit Send answered.") && sidekickIdle(one),
     );
     expect(page.repl.fake.prompts).toHaveLength(3);
     expect(page.repl.fake.prompts[2]).toContain("Entry entry-2 completed.");
-    expect(page.screen().loop).toBe("pressed");
+    expect(page.screen().loop).toBe("default");
   });
 });
 
