@@ -48,9 +48,11 @@ import { collect, Elicitation } from "@executablemd/core";
 import { Execution } from "@executablemd/core/api";
 import { executeInstalled } from "@executablemd/core/host";
 import { useAdvisoryLock } from "@executablemd/git/deno";
-import { locking } from "../../git/src/deno/run-composition/advisory-lock.ts";
 import type { AdvisoryLockOpener } from "@executablemd/git/deno";
-import { testManagedGitLockOptions } from "../../git/tests/support/managed-lock.ts";
+import {
+  testManagedGitLockOpener,
+  testManagedGitLockOptions,
+} from "../../git/tests/support/managed-lock.ts";
 import { runtimeModuleBase } from "@executablemd/test-support/launch";
 import { spawn as spawnChild } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
@@ -1150,9 +1152,7 @@ interface ObservedDescriptors {
 /** Wrap the selected production opener while keeping its real descriptor. */
 function useObservedDescriptors(): Operation<ObservedDescriptors> {
   return resource<ObservedDescriptors>(function* (provide) {
-    const original =
-      testManagedGitLockOptions().lockOpener ??
-      ((path) => locking().openSync(path, { read: true, write: true, create: true }));
+    const original = testManagedGitLockOpener();
     let events: string[] = [];
     let paths: string[] = [];
     let throwing = false;
