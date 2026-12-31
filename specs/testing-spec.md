@@ -1266,7 +1266,7 @@ runtime shards on the first attempt. Repository variable `XMD_LOCAL_SHARDS`
 lists comma-separated names without spaces, for example `bun-1,deno-22,node-13`.
 Valid indices are 1–14 for Bun and Node and 1–22 for Deno, without leading
 zeros. A missing, duplicate, oversized or malformed selection keeps all 50
-hosted. A hosted planner computes the three complements and the sorted
+hosted. A hosted planner computes the three exclusion lists and the sorted
 selection together. The broker independently validates the selection and
 hosted job partition against the reviewed workflow before dispatch.
 Reruns override even a carried-forward plan with the full hosted matrices.
