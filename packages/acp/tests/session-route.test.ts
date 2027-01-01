@@ -19,13 +19,14 @@ import { all, ensure, scoped, sleep, spawn, until, useScope, withResolvers } fro
 import type { Operation } from "effection";
 import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { randomUUID } from "node:crypto";
+import * as files from "node:fs";
 import * as fs from "node:fs/promises";
 import { readdir, readFile, stat } from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { agentSessionKeyDigest, createBunAgentSessionHost } from "@executablemd/runtime";
+import { agentSessionKeyDigest } from "@executablemd/runtime";
 import type { AgentSessionKey } from "@executablemd/runtime";
-import { createBunSessionRouteStore } from "../src/bun-session-route.ts";
+import * as descriptorLock from "../../runtime/bun-descriptor-lock.ts";
 import {
   AgentSessionRouteError,
   createDenoSessionRouteStore,
@@ -451,49 +452,48 @@ describe("Tier SR — the construction route", () => {
     });
 
     it("SR14: a flush that failed on Bun closes the file it opened", function* () {
+      // @ts-ignore: Bun-only module, unreachable on Deno
+      const { mock } = yield* until(import("bun:test"));
       const root = yield* workspace();
-      const host = createBunAgentSessionHost(root);
-      if (host === undefined) {
-        throw new Error("this Bun host keeps no durable routes");
-      }
-      const device = yield* until(stat("/dev/null"));
-
-      function* openDevices(): Operation<number> {
-        let count = 0;
-        for (const descriptor of yield* until(readdir("/dev/fd"))) {
-          // The descriptor that listed the directory is gone by now.
-          const found = yield* until(stat(`/dev/fd/${descriptor}`).catch(() => undefined));
-          if (found?.isCharacterDevice() && found.rdev === device.rdev) {
-            count += 1;
-          }
-        }
-        return count;
-      }
-
-      const before = yield* openDevices();
-      const held = yield* until(fs.open("/dev/null"));
-      const whileHeld = yield* openDevices();
-      yield* until(held.close());
-      // The count sees a descriptor that is left open.
-      expect(whileHeld).toBe(before + 1);
-
-      // This device opens and refuses to be flushed, so the host's own flush
-      // fails with a real descriptor in hand.
-      const store = createBunSessionRouteStore(root, {
-        flush: (target) =>
-          fs
-            .rm(target)
-            .then(() => fs.symlink("/dev/null", target))
-            .then(() => host.flush(target)),
-      });
+      const lockModule = new URL("../../runtime/bun-descriptor-lock.ts", import.meta.url).href;
+      const originalLock = { ...descriptorLock };
+      const originalFiles = { ...files };
+      const flushed: number[] = [];
+      const closed: number[] = [];
       let raised = "";
+
       try {
-        yield* store.publish(clientNative());
+        mock.module(lockModule, () => ({
+          ...originalLock,
+          createBunDescriptorLock: () => ({
+            ...originalLock.createBunDescriptorLock(),
+            sync(descriptor: number) {
+              flushed.push(descriptor);
+              return Promise.reject(new Error("the record could not be flushed"));
+            },
+          }),
+        }));
+        mock.module("node:fs", () => ({
+          ...originalFiles,
+          closeSync(descriptor: number) {
+            // Recorded only after the real close, which raises on a descriptor
+            // that is not open.
+            originalFiles.closeSync(descriptor);
+            closed.push(descriptor);
+          },
+        }));
+        // Built while the fault is installed: the host takes its lock once.
+        yield* durableRouteStore(root).publish(clientNative());
       } catch (error) {
         raised = String(error);
+      } finally {
+        mock.module("node:fs", () => originalFiles);
+        mock.module(lockModule, () => originalLock);
       }
-      expect(raised).toMatch(/fsync|an advisory lock call answered -1/);
-      expect(yield* openDevices()).toBe(before);
+
+      expect(raised).toContain("could not be flushed");
+      expect(flushed).toHaveLength(1);
+      expect(closed).toEqual(flushed);
       expect(yield* until(readdir(path.join(root, "routes")))).toEqual([]);
     });
   }
