@@ -272,27 +272,18 @@ const COMPILED_BINARY: RuntimeExclusion[] = [
   },
 ];
 
-/**
- * Tests whose subject exercises the ordinary repository provider's Deno-only
- * behavior.
- *
- * It holds a managed checkout with a kernel-released exclusive advisory lock,
- * which this repository reaches through the Deno runtime and which Node and Bun
- * expose no equivalent of. The declarations it installs, and the fact that a
- * runtime without the provider refuses every operation, are covered portably by
- * `packages/cli/tests/run-composition.test.ts`, which runs everywhere.
- */
-const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
+/** Suites that need the repository plugin configured by the Bun and Deno hosts. */
+const NODE_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
   {
     path: "packages/cli/tests/testing-execution-host-native.test.ts",
     reason:
-      'its subject is the configured native Plugin an isolated run child initializes, which comes from @executablemd/git/deno and which only Deno and the compiled binary configure. What a child does with the *selected* value — that a test root hands its host="run" child what the host chose, reinstalled in the child\'s own scope after its working directory — is proven portably by packages/cli/tests/testing-execution-host.test.ts, which runs everywhere',
+      "the isolated run child initializes the native repository plugin and uses its advisory lock, which the Node host cannot supply",
     issue: DERIVED_SCOPE,
   },
   {
     path: "packages/cli/tests/repl-project-items-deno.test.ts",
     reason:
-      "exercises the production REPL entry installation and launches the Deno ordinary command against a loopback GitHub; only Deno and the compiled binary install that Git provider. The provider-free Project.Items refusal and registration are covered on all runtimes by packages/cli/tests/run-composition.test.ts.",
+      "the shipped command must install the native GitHub projects provider to exercise project reads, which the Node host does not install",
     issue: "https://github.com/taras/executable.md/issues/1552",
   },
 ];
@@ -350,7 +341,7 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
   deno: [...COMPILED_BINARY, ...BUN_STANDALONE],
   node: [
     ...DENO_ONLY_TOOLING,
-    ...DENO_ONLY_REPOSITORY_PROVIDER,
+    ...NODE_ONLY_REPOSITORY_PROVIDER,
     {
       path: "packages/cli/tests/repl-pull-request-checks-watch.test.ts",
       reason:
@@ -360,12 +351,7 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
     ...COMPILED_BINARY,
     ...BUN_STANDALONE,
   ],
-  bun: [
-    ...DENO_ONLY_TOOLING,
-    ...DENO_ONLY_REPOSITORY_PROVIDER,
-    ...COMPILED_BINARY,
-    ...BUN_TARGET_HOSTS,
-  ],
+  bun: [...DENO_ONLY_TOOLING, ...COMPILED_BINARY, ...BUN_TARGET_HOSTS],
 };
 
 /** Node alone cannot run this one, so it belongs to no list Node shares with Bun. */
