@@ -1087,7 +1087,9 @@ through their manifests.
 `scripts/tests/bun-standalone.test.ts` builds it and runs it from a temporary
 directory: eval blocks against the source entrypoint, packaged documents and
 documentation, a build with the documents left out, help, formatting, a Plugin,
-a worker relaunch, a reopened REPL session, and two Codex documents in one named
+a worker relaunch, a failing Markdown test with its progress and saved journals,
+reopened REPL sessions covering mounts, files, issues, pushes, pull requests,
+managed Repositories and local Git, and two Codex documents in one named
 session that the executable answers for itself against a compiled script of the
 host CLI, with nothing materialized under `~/.xmd/adapters`. Two further rows
 ask whether an invocation that owns subprocesses returns. An ordinary run comes
@@ -1135,7 +1137,7 @@ and refuses a machine or a Bun that is not the one the row names, including an x
 Bun its system translates. The rows cover glibc Linux and no other. Every row
 checks out line endings unchanged, because the executable embeds Markdown.
 
-The Windows row leaves out what needs a POSIX terminal: the reopened REPL session
+The Windows row leaves out what needs a POSIX terminal: the reopened REPL sessions
 and the Sidekick suite below. It therefore says nothing about the REPL or its
 terminal engine on Windows.
 
