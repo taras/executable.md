@@ -1370,7 +1370,12 @@ After the four suites, the three receiving targets (`x86_64-apple-darwin`,
 matching verified transfer packet (`bun-markdown` or `bun-markdown-tty`) into
 runner temp, and every row runs `scripts/test-bun-setup.ts` within 35 minutes in
 a fresh detached checkout of `GITHUB_SHA` without mutating the reference row's
-supplied Linux modules. The job needs the required `standalone-bun-inputs` job,
+supplied Linux modules. The Linux x64 row then [packs the npm packages and
+verifies them installed](release-process-spec.md#npm-tarballs-for-a-bun-rehearsal)
+within 20 minutes, in another fresh checkout of `GITHUB_SHA`. The tarballs do not
+depend on the target, so no other row packs them.
+
+The job needs the required `standalone-bun-inputs` job,
 which runs on `ubuntu-24.04`, verifies Deno 2.9.6, prepares the generated modules
 every row embeds, and packages both transfer packets through
 `scripts/bun-transfer.sh`. After downloading the reference modules, each row
@@ -1523,10 +1528,11 @@ still runs. The table maps what it asserts to the Bun evidence.
 | QD3 | The packed closure prints them under Node | None: Node is the subject |
 | QD3 | dnt restores ACPX's generated declarations byte for byte | None: dnt's rewriting is the subject |
 
-The two suite cases run on every `standalone-bun` row. The verifier runs in the
-[release rehearsal](release-process-spec.md#npm-tarballs-for-a-bun-rehearsal),
-which a tag and a manual dispatch start, and not on a pull request. It starts the
-installed entry directly, because `bun run` adds the consumer's
+The two suite cases run on every `standalone-bun` row. The verifier runs on
+that job's Linux x64 row, which `green` requires, against the tarballs the row
+packs from the revision under test. It also runs in the [release
+rehearsal](release-process-spec.md#npm-tarballs-for-a-bun-rehearsal), which a tag
+and a manual dispatch start. It starts the installed entry directly, because `bun run` adds the consumer's
 `node_modules/.bin` to `PATH` and `yq.rs` installs a `yq` there.
 
 ### Remeasurement and calibration
