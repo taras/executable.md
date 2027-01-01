@@ -10,25 +10,26 @@ import { main } from "effection";
 import type { Operation } from "effection";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
+import process from "node:process";
 
 import { Issues, mainHealth, Reads } from "./lib/main-health.ts";
 import { Gh, githubIssues, githubReads, quietPayloads, toRetry } from "./lib/github.ts";
 
 main(function* () {
-  const repo = Deno.env.get("GITHUB_REPOSITORY");
+  const repo = process.env.GITHUB_REPOSITORY;
   if (repo === undefined) {
     throw new Error("GITHUB_REPOSITORY is not set");
   }
 
   // Set only by the reconciliation that runs after the retry job ends.
-  const recovery = Deno.env.get("RECOVERY") ?? "enabled";
+  const recovery = process.env.RECOVERY ?? "enabled";
   if (recovery !== "enabled" && recovery !== "disabled") {
     throw new Error(`RECOVERY must be "enabled" or "disabled", not ${JSON.stringify(recovery)}`);
   }
 
   // Set by the same reconciliation when the retry job did not see its rerun
   // complete.
-  const pending = Deno.env.get("UNOBSERVED_RETRY") ?? "";
+  const pending = process.env.UNOBSERVED_RETRY ?? "";
   if (pending !== "" && recovery !== "disabled") {
     throw new Error("UNOBSERVED_RETRY is reconciled only with RECOVERY=disabled");
   }
@@ -48,7 +49,7 @@ main(function* () {
     ),
   );
 
-  const output = Deno.env.get("GITHUB_OUTPUT");
+  const output = process.env.GITHUB_OUTPUT;
   if (output !== undefined) {
     let lines = "";
     if (triage !== undefined) {

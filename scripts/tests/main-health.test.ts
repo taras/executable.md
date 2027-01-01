@@ -1,11 +1,12 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { cliRuntime, runtimeModuleBase, shellQuote } from "@executablemd/test-support/launch";
 import { scoped, sleep, spawn } from "effection";
 import type { Operation } from "effection";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { delimiter, join } from "node:path";
-import { env } from "node:process";
+import { env, execPath } from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { exec, Stdio } from "@effectionx/process";
@@ -1728,8 +1729,7 @@ describe("waiting for the rerun", () => {
   });
 });
 
-const FAKE_GH = `#!/usr/bin/env node
-const fs = require("node:fs");
+const FAKE_GH = `const fs = require("node:fs");
 const path = require("node:path");
 const directory = path.dirname(process.argv[1]);
 const args = process.argv.slice(2);
@@ -1758,8 +1758,15 @@ if (args[0] === "api") {
 }
 `;
 
+function* writeLauncher(directory: string, name: string, line: string): Operation<void> {
+  const program = join(directory, name);
+  yield* writeTextFile(program, `#!/bin/sh\n${line}\n`);
+  yield* exec("chmod", { arguments: ["+x", program] }).expect();
+}
+
 describe("the Main Health workflow retry path", () => {
   const root = fileURLToPath(new URL("../../", import.meta.url));
+  const bun = cliRuntime() === "bun";
 
   /**
    * A `gh` on PATH that answers from `routes.json` and appends each command to
@@ -1767,8 +1774,31 @@ describe("the Main Health workflow retry path", () => {
    */
   function* fakeGh(directory: string, answers: Record<string, unknown>): Operation<void> {
     yield* writeTextFile(join(directory, "routes.json"), JSON.stringify(answers));
-    yield* writeTextFile(join(directory, "gh"), FAKE_GH);
-    yield* exec("chmod", { arguments: ["+x", join(directory, "gh")] }).expect();
+    const script = join(directory, "gh.cjs");
+    yield* writeTextFile(script, FAKE_GH);
+    const interpreter = bun ? shellQuote(execPath) : "node";
+    yield* writeLauncher(directory, "gh", `exec ${interpreter} ${shellQuote(script)} "$@"`);
+    if (bun) {
+      // First on PATH, so a Bun run that reaches for either runtime fails.
+      for (const runtime of ["deno", "node"]) {
+        yield* writeLauncher(directory, runtime, "exit 97");
+      }
+    }
+  }
+
+  function launch(script: string, output: string): string[] {
+    return bun
+      ? runtimeModuleBase(script)
+      : [
+          "deno",
+          "run",
+          "--frozen",
+          "--allow-env",
+          "--allow-run=gh",
+          `--allow-read=${output}`,
+          `--allow-write=${output}`,
+          script,
+        ];
   }
 
   function* entry(
@@ -1780,7 +1810,8 @@ describe("the Main Health workflow retry path", () => {
     const output = join(directory, "github-output");
     yield* writeTextFile(output, "");
     yield* writeTextFile(join(directory, "commands.log"), "");
-    const result = yield* exec("deno", {
+    const [command, ...args] = launch(script, output);
+    const result = yield* exec(shellQuote(command), {
       cwd: root,
       env: {
         ...env,
@@ -1790,15 +1821,7 @@ describe("the Main Health workflow retry path", () => {
         GITHUB_OUTPUT: output,
         ...extra,
       },
-      arguments: [
-        "run",
-        "--frozen",
-        "--allow-env",
-        "--allow-run=gh",
-        `--allow-read=${output}`,
-        `--allow-write=${output}`,
-        script,
-      ],
+      arguments: args,
     }).join();
     const commands: string[][] = [];
     for (const line of (yield* readTextFile(join(directory, "commands.log"))).split("\n")) {

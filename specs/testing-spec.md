@@ -1167,6 +1167,12 @@ executable. Programs named `deno` and `node` that always fail come first on that
 run's `PATH`, so the Bun shard needs neither runtime. The Deno and Node shards
 run the documents through the Deno entrypoint.
 
+`scripts/tests/main-health.test.ts` runs `scripts/main-health.ts` and
+`scripts/retry-main-health.ts` the same way: under Bun, the entries and the fake
+`gh` use the test's own executable, behind the same failing `deno` and `node`.
+The Deno and Node shards run the entries through `deno run --frozen` with
+restricted permissions.
+
 A malformed runtime, index, or count is refused before any test process starts.
 
 A numeric failure does not prevent the files assigned after it: the shard
