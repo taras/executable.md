@@ -167,7 +167,7 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
  * The `smoke` job builds `dist/xmd` through the README's Build target and
  * runs these suites. No shard can rely on another test leaving a binary behind.
  */
-const COMPILED_BINARY: RuntimeExclusion[] = [
+export const COMPILED_BINARY: RuntimeExclusion[] = [
   {
     path: "scripts/tests/component-form-dispatch.test.ts",
     reason:
