@@ -41,8 +41,13 @@ const PLUGINS = path.join(ROOT, "packages/cli/tests/fixtures/plugins");
 
 /** The scripted journey both installations run, relative to the checkout. */
 const SMOKE = "smoke-test/plan-information";
-/** A journey spawns an agent worker of its own, so it is not a syntax lookup. */
-const JOURNEY_TIMEOUT = 300_000;
+/**
+ * A journey spawns an agent worker of its own, so it is not a syntax lookup.
+ *
+ * The smoke document gives its own test 180 seconds and Bun gives a case 300,
+ * so a journey that hangs is reported by the run rather than by the runner.
+ */
+const JOURNEY_TIMEOUT = 240_000;
 
 export function compiledPlanCases(useXmd: () => Operation<CompiledXmd>): void {
   const itInTerminal = process.platform === "win32" ? it.skip : it;
@@ -173,7 +178,8 @@ export function compiledPlanCases(useXmd: () => Operation<CompiledXmd>): void {
     });
 
     /**
-     * PI9 — one scripted request-to-approved-Plan journey, run twice.
+     * PI9 — one scripted request-to-approved-Plan journey, one case for each
+     * installation.
      *
      * The catalog case above asks what a build *says*. This asks it to do the
      * thing: a coding agent answers the drafting turn with a read-only XMD
@@ -191,19 +197,19 @@ export function compiledPlanCases(useXmd: () => Operation<CompiledXmd>): void {
      * Both installations run the same file, so a divergence is a build's and not
      * a fixture's.
      */
-    it("answers an information request and approves a Plan, compiled and from source", function* () {
-      const xmd = yield* useXmd();
-      yield* until(
-        cp(path.join(ROOT, SMOKE), path.join(xmd.directory, "plan-information"), {
-          recursive: true,
-        }),
-      );
+    for (const [label, installation] of [
+      ["compiled", "run"],
+      ["source", "source"],
+    ] as const) {
+      it(`answers an information request and approves a Plan, ${label}`, function* () {
+        const xmd = yield* useXmd();
+        yield* until(
+          cp(path.join(ROOT, SMOKE), path.join(xmd.directory, "plan-information"), {
+            recursive: true,
+          }),
+        );
 
-      for (const [label, launch] of [
-        ["compiled", xmd.run],
-        ["source", xmd.source],
-      ] as const) {
-        const run = yield* launch(["test", "plan-information/README.md", "--raw"], {
+        const run = yield* xmd[installation](["test", "plan-information/README.md", "--raw"], {
           timeout: JOURNEY_TIMEOUT,
         });
         expect(`${label}: ${run.code}`).toBe(`${label}: 0`);
@@ -215,8 +221,8 @@ export function compiledPlanCases(useXmd: () => Operation<CompiledXmd>): void {
         expect(`${label}: ${yield* exists(path.join(xmd.directory, "planned.txt"))}`).toBe(
           `${label}: false`,
         );
-      }
-    });
+      });
+    }
 
     /**
      * The command document itself is embedded, not only the Component it declares.

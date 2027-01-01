@@ -77,6 +77,7 @@ import { compiledFormDispatchCases } from "./component-form-dispatch-cases.ts";
 import { compiledPlanCases } from "./support/compiled-plan-cases.ts";
 import { compiledPluginCases } from "./support/compiled-plugin-cases.ts";
 import { failingTestDiagnostics } from "./support/compiled-test-diagnostics.ts";
+import { isolatedEnvironment as environment, isolatedHome } from "./support/compiled-xmd.ts";
 import type { CompiledXmd } from "./support/compiled-xmd.ts";
 import { bridgeProgram, compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
@@ -154,28 +155,6 @@ const ABANDONED = [
   "{outcome}",
   "",
 ].join("\n");
-
-/** The whole environment of a run in `directory`: its home and nothing installed. */
-function environment(directory: string): Record<string, string> {
-  if (!WINDOWS) {
-    return { PATH: directory, HOME: directory };
-  }
-  const system = process.env.SystemRoot ?? "C:\\Windows";
-  // Windows PowerShell finds commands through a module analysis cache, which a
-  // host may keep outside the profile replaced here. Without it, a launch
-  // analyses the installed modules again. It is data, and adds nothing to PATH.
-  const analysisCache = process.env.PSModuleAnalysisCachePath;
-  return {
-    PATH: join(system, "System32"),
-    SystemRoot: system,
-    USERPROFILE: directory,
-    LOCALAPPDATA: directory,
-    APPDATA: directory,
-    TEMP: directory,
-    TMP: directory,
-    ...(analysisCache === undefined ? {} : { PSModuleAnalysisCachePath: analysisCache }),
-  };
-}
 
 /** Prepare one real checkout under a disposable home. */
 function gitFixture(args: readonly string[], directory: string): string {
@@ -262,7 +241,7 @@ function* useCompiled(binary: string): Operation<CompiledXmd> {
     source: (args, { env, timeout } = {}) =>
       runCli([...args], {
         cwd: xmd.directory,
-        env: { HOME: xmd.directory, ...xmd.packages, ...env },
+        env: { ...isolatedHome(xmd.directory), ...xmd.packages, ...env },
         timeout,
       }).join(),
     line: (args) => [...settings, ...[binary, ...args].map(shellQuote)].join(" "),
