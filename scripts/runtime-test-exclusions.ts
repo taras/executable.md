@@ -122,7 +122,7 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
   {
     path: "scripts/tests/shard-execution.test.ts",
     reason:
-      "runs a shard against a temporary Deno workspace through real `deno test` children, and kills one mid-run to prove the process group goes with it; Bun's job installs no Deno at all, and the ordering and argument-vector half of the same contract is scripts/tests/runtime-tests.test.ts",
+      "runs a shard against a temporary Deno workspace through real `deno test` children, and kills one mid-run to prove the process group goes with it; Bun's job installs no Deno at all. scripts/tests/runtime-tests.test.ts covers ordering and argument vectors on every runtime, and under Bun it runs the failure and cancellation cases through real `bun test` children",
     issue: "https://github.com/taras/executable.md/issues/280",
   },
   {

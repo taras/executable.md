@@ -19,11 +19,14 @@ import { all, ensure, scoped, sleep, spawn, until, useScope, withResolvers } fro
 import type { Operation } from "effection";
 import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { randomUUID } from "node:crypto";
+import * as files from "node:fs";
+import * as fs from "node:fs/promises";
 import { readdir, readFile, stat } from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { agentSessionKeyDigest } from "@executablemd/runtime";
 import type { AgentSessionKey } from "@executablemd/runtime";
+import * as descriptorLock from "../../runtime/bun-descriptor-lock.ts";
 import {
   AgentSessionRouteError,
   createDenoSessionRouteStore,
@@ -402,6 +405,95 @@ describe("Tier SR — the construction route", () => {
         Object.defineProperty(Deno, "open", { configurable: true, value: original });
       }
       expect([opened, closed]).toEqual([1, 1]);
+      expect(yield* until(readdir(path.join(root, "routes")))).toEqual([]);
+    });
+  }
+
+  // The same faults, through the Bun adapter's filesystem calls.
+  if (cliRuntime() === "bun") {
+    it("SR13: a publication whose write failed on Bun leaves neither staging file nor winner", function* () {
+      // @ts-ignore: Bun-only module, unreachable on Deno
+      const { mock } = yield* until(import("bun:test"));
+      const root = yield* workspace();
+      const directory = path.join(root, "routes");
+      const store = durableRouteStore(root);
+      const original = { ...fs };
+      let partial: string | undefined;
+      let raised: Error | undefined;
+
+      try {
+        // Replaces the binding the already loaded adapter calls.
+        mock.module("node:fs/promises", () => ({
+          ...original,
+          writeFile: (target: string, data: string, options: { mode: number }) =>
+            original
+              .writeFile(target, data.slice(0, 12), options)
+              .then(() => original.readFile(target, "utf8"))
+              .then((text) => {
+                partial = text;
+                throw new Error("the record could not be written");
+              }),
+        }));
+        yield* store.publish(clientNative());
+      } catch (error) {
+        raised = error instanceof Error ? error : new Error(String(error));
+      } finally {
+        mock.module("node:fs/promises", () => original);
+      }
+
+      expect(raised?.message).toContain("could not be written");
+      expect(partial).toEqual(serializeAgentSessionRoute(clientNative()).slice(0, 12));
+      expect(yield* until(readdir(directory))).toEqual([]);
+      expect(yield* store.read(KEY)).toBe(undefined);
+
+      const winner = yield* store.publish(clientNative());
+      expect(yield* store.read(KEY)).toEqual(winner);
+      expect(yield* until(readdir(directory))).toEqual([`${agentSessionKeyDigest(KEY)}.json`]);
+    });
+
+    it("SR14: a flush that failed on Bun closes the file it opened", function* () {
+      // @ts-ignore: Bun-only module, unreachable on Deno
+      const { mock } = yield* until(import("bun:test"));
+      const root = yield* workspace();
+      const lockModule = new URL("../../runtime/bun-descriptor-lock.ts", import.meta.url).href;
+      const originalLock = { ...descriptorLock };
+      const originalFiles = { ...files };
+      const flushed: number[] = [];
+      const closed: number[] = [];
+      let raised = "";
+
+      try {
+        mock.module(lockModule, () => ({
+          ...originalLock,
+          createBunDescriptorLock: () => ({
+            ...originalLock.createBunDescriptorLock(),
+            sync(descriptor: number) {
+              flushed.push(descriptor);
+              return Promise.reject(new Error("the record could not be flushed"));
+            },
+          }),
+        }));
+        mock.module("node:fs", () => ({
+          ...originalFiles,
+          closeSync(descriptor: number) {
+            // Recorded only after the real close, which raises on a descriptor
+            // that is not open.
+            originalFiles.closeSync(descriptor);
+            closed.push(descriptor);
+          },
+        }));
+        // Built while the fault is installed: the host takes its lock once.
+        yield* durableRouteStore(root).publish(clientNative());
+      } catch (error) {
+        raised = String(error);
+      } finally {
+        mock.module("node:fs", () => originalFiles);
+        mock.module(lockModule, () => originalLock);
+      }
+
+      expect(raised).toContain("could not be flushed");
+      expect(flushed).toHaveLength(1);
+      expect(closed).toEqual(flushed);
       expect(yield* until(readdir(path.join(root, "routes")))).toEqual([]);
     });
   }

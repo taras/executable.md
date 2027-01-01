@@ -7,11 +7,12 @@
  * "the one-file runner commands" and "launcher exit status" groups in
  * `runtime-exclusions.test.ts`. That a real child's output survives, and
  * that halting a shard halts its child, are behaviors an injected runner cannot
- * establish — `shard-execution.test.ts` verifies those against real processes.
+ * establish — `shard-execution.test.ts` verifies those against real Deno
+ * processes, and "a shard running real Bun children" below against Bun's.
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { ensure, sleep, suspend, until } from "effection";
+import { ensure, sleep, spawn, suspend, until } from "effection";
 import type { Operation } from "effection";
 import { ensureDir, exists, rm, writeTextFile } from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
@@ -223,6 +224,96 @@ describe("running a shard", () => {
     expect(runs.peak).toEqual(0);
   });
 });
+
+if (cliRuntime() === "bun") {
+  describe("a shard running real Bun children", () => {
+    function* workspace(files: Record<string, string>): Operation<URL> {
+      const root = pathToFileURL(`${yield* useTempDirectory("bun-shard-")}/`);
+      yield* ensureDir(new URL("tests/", root));
+      for (const [name, source] of Object.entries(files)) {
+        yield* writeTextFile(new URL(`tests/${name}`, root), source);
+      }
+      return root;
+    }
+
+    function* watching(): Operation<{ text: string }> {
+      const seen = { text: "" };
+      const decoder = new TextDecoder();
+      yield* Stdio.around(
+        {
+          *stdout([bytes]) {
+            seen.text += decoder.decode(bytes);
+          },
+          *stderr([bytes]) {
+            seen.text += decoder.decode(bytes);
+          },
+        },
+        { at: "min" },
+      );
+      return seen;
+    }
+
+    function marks(marker: string): string {
+      return `import { test } from "bun:test";
+import { writeFileSync } from "node:fs";
+test("marks", () => writeFileSync("${marker}", ""));
+`;
+    }
+
+    it("runs later files after a failure and keeps its diagnostic", function* () {
+      const root = yield* workspace({
+        "a.test.ts": marks("a.marker"),
+        "b.test.ts": `import { test } from "bun:test";
+test("fails", () => {
+  throw new Error("B_FAILED_DELIBERATELY");
+});
+`,
+        "c.test.ts": marks("c.marker"),
+      });
+      const assigned = ["tests/a.test.ts", "tests/b.test.ts", "tests/c.test.ts"];
+      const seen = yield* watching();
+
+      const outcome = yield* runShardFiles("bun", assigned, root);
+
+      expect(outcome).toEqual({ ran: assigned, failure: { file: "tests/b.test.ts", status: 1 } });
+      expect(yield* exists(new URL("a.marker", root))).toBe(true);
+      expect(yield* exists(new URL("c.marker", root))).toBe(true);
+      expect(seen.text).toContain("B_FAILED_DELIBERATELY");
+    });
+
+    it("halts the running child's process group and starts no later file", function* () {
+      const root = yield* workspace({
+        // The grandchild marks its own start, and would mark again after the halt.
+        "a-slow.test.ts": `import { test } from "bun:test";
+import { spawn } from "node:child_process";
+test("slow", () => {
+  spawn("sh", ["-c", ": > started.marker; sleep 3; : > outlived.marker"], { stdio: "ignore" });
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
+});
+`,
+        "b-later.test.ts": marks("later.marker"),
+      });
+      const seen = yield* watching();
+      const shard = yield* spawn(() =>
+        runShardFiles("bun", ["tests/a-slow.test.ts", "tests/b-later.test.ts"], root),
+      );
+
+      const started = new URL("started.marker", root);
+      for (let attempt = 0; attempt < 200 && !(yield* exists(started)); attempt += 1) {
+        yield* sleep(100);
+      }
+      if (!(yield* exists(started))) {
+        throw new Error(`the slow child never started its grandchild\n${seen.text}`);
+      }
+      yield* shard.halt();
+
+      // Only a signal to the group reaches the grandchild.
+      yield* sleep(4_000);
+      expect(yield* exists(new URL("outlived.marker", root))).toBe(false);
+      expect(yield* exists(new URL("later.marker", root))).toBe(false);
+    });
+  });
+}
 
 describe("what a shard announces before it starts", () => {
   const CORPUS = [ONE, TWO, THREE];
