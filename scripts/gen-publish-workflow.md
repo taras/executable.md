@@ -34,7 +34,9 @@ The static top of the workflow, through the `version` job's tag resolution:
 
   permissions:
     contents: read
-    actions: read # the version job polls the release.yml run
+    # The version job observes the release.yml run; publish-one.yml reads that
+    # run's npm tarball artifact, which is a cross-run read of the same scope.
+    actions: read
     id-token: write # npm OIDC in publish-one.yml, JSR OIDC in the jsr job
 
   jobs:
@@ -42,6 +44,7 @@ The static top of the workflow, through the `version` job's tag resolution:
       runs-on: ubuntu-latest
       outputs:
         value: ${{ steps.resolve.outputs.value }}
+        release-run-id: ${{ steps.release.outputs.run-id }}
       steps:
         - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
 
@@ -56,8 +59,10 @@ The static top of the workflow, through the `version` job's tag resolution:
 ## Version guards
 
 Two more steps in the `version` job: refuse a tag the manifests do not
-declare, and hold packages until the binary release succeeds. `__MANIFESTS__`
-becomes the space-separated list of every publishable member's deno.json:
+declare, and hold packages until the binary release succeeds — naming the run
+that succeeded, because that run's artifact is what the packages publish.
+`__MANIFESTS__` becomes the space-separated list of every publishable member's
+deno.json:
 
 <Let as="guardsTemplate" select="code[lang=yaml]">
 
@@ -74,22 +79,37 @@ becomes the space-separated list of every publishable member's deno.json:
               fi
             done
 
-        # Packages publish only after the binaries exist (spec §1): poll the
-        # release.yml run for this commit and fail if it fails. 180 sleeps of
-        # 30 seconds budget 90 minutes, over the 55 minutes the rehearsal's
-        # prepare, candidate and assemble timeouts total before any of those
-        # jobs has even queued for a runner (spec §3).
+        # Packages publish only after the binaries exist (spec §1), and they
+        # publish the tarballs that same run built and verified (spec §3) — so
+        # this step both waits and names the run.
+        #
+        # One request per poll, and the run's identity, status and conclusion
+        # are read out of that one response. Two requests could answer about two
+        # different runs, and the id handed downstream would then be a claim
+        # nothing observed succeeding. The selection is `event`, `head_branch`
+        # and `head_sha` together: head_sha alone admits a release.yml run
+        # started by a *different* tag on this commit, whose artifact carries
+        # that tag's version.
+        #
+        # 180 sleeps of 30 seconds budget 90 minutes, over the 55 minutes the
+        # rehearsal's prepare, candidate and assemble timeouts total before any
+        # of those jobs has even queued for a runner (spec §3).
         - name: Wait for the binary release to succeed
+          id: release
           env:
             GH_TOKEN: ${{ github.token }}
+            RUNS: repos/${{ github.repository }}/actions/workflows/release.yml/runs?event=push&head_sha=${{ github.sha }}&per_page=100
+            TAG: ${{ github.ref_name }}
+            SHA: ${{ github.sha }}
           run: |
+            SELECT='[.workflow_runs[] | select(.event == "push" and .head_branch == env.TAG and .head_sha == env.SHA)] | .[0] | select(type == "object") | "\(.id) \(.status) \(.conclusion // "none")"'
             for i in $(seq 1 180); do
-              RUNS="repos/${{ github.repository }}/actions/workflows/release.yml/runs?head_sha=${{ github.sha }}&per_page=1"
-              STATUS="$(gh api "$RUNS" --jq '.workflow_runs[0].status // "queued"')"
-              CONCLUSION="$(gh api "$RUNS" --jq '.workflow_runs[0].conclusion // "none"')"
+              OBSERVED="$(gh api "$RUNS" --jq "$SELECT")"
+              read -r RUN_ID STATUS CONCLUSION <<< "${OBSERVED:-0 queued none}"
               if [ "$STATUS" = "completed" ]; then
                 if [ "$CONCLUSION" = "success" ]; then
-                  echo "release.yml succeeded — binaries are published"
+                  echo "release.yml run $RUN_ID succeeded — binaries are published"
+                  echo "run-id=$RUN_ID" >> "$GITHUB_OUTPUT"
                   exit 0
                 fi
                 echo "::error::release.yml concluded '$CONCLUSION' — refusing to publish packages without binaries"
@@ -106,7 +126,9 @@ becomes the space-separated list of every publishable member's deno.json:
 ## Package job
 
 One job per publishable package, dependencies before dependents. `__JOB__`,
-`__NEEDS__`, and `__PACKAGE__` come from the member's manifests:
+`__NEEDS__`, and `__PACKAGE__` come from the member's manifests. Every call
+carries the release run the gate above named, so each package publishes a
+tarball out of the one run whose success released the binaries:
 
 <Let as="jobTemplate" select="code[lang=yaml]">
 
@@ -117,6 +139,7 @@ One job per publishable package, dependencies before dependents. `__JOB__`,
       with:
         package: __PACKAGE__
         version: ${{ needs.version.outputs.value }}
+        release-run-id: ${{ needs.version.outputs.release-run-id }}
   ```
 
 </Let>

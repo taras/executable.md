@@ -13,13 +13,16 @@ PRs merged since the last published release. A release is triggered by a
 maintainer publishing that draft via the GitHub Releases UI, which creates a
 `vX.Y.Z` tag from `main`. No workflow creates tags.
 
-The tag starts two workflows: `release.yml` builds the `xmd` executables
-through the Bun release rehearsal (§15), attests them, and attaches them to the
-release; `publish-packages.yml` publishes
+The tag starts two workflows: `release.yml` builds the `xmd` executables and the
+npm tarballs through the Bun release rehearsal (§15), attests the executables,
+and attaches them to the release; `publish-packages.yml` publishes
 every `@executablemd/*` package to npm (primary) and JSR (secondary). npm publishes
 per package; JSR publishes all workspace packages together. Binaries come
 first: `publish-packages.yml` publishes nothing until `release.yml` succeeds,
-so npm versions never exist without matching binaries. Both workflows build
+so npm versions never exist without matching binaries. It also publishes nothing
+*else*: the tarball each npm job uploads is one that same successful release run
+already built, verified in a consumer and uploaded as `bun-npm-rehearsal`, so
+the bytes on npm are bytes that pipeline examined. Both workflows build
 from the tag's commit. [Prepared Claude adapter](#11-prepared-claude-adapter) and [prepared terminal runtime](#12-prepared-terminal-runtime-executablemdcli) describe the generated inputs both distributions carry.
 
 ```mermaid
@@ -41,12 +44,13 @@ sequenceDiagram
     GH->>PP: push: tags v*
     R->>R: validate tag matches every manifest
     R->>BR: call the rehearsal on the tagged revision<br/>(read-only, same run)
-    BR->>R: five verified executables + checksums.txt
+    BR->>R: five verified executables + checksums.txt,<br/>verified npm tarballs (bun-npm-rehearsal)
     R->>GH: attest the verified subjects,<br/>attach binaries + checksums to the release
-    PP->>PP: validate tag matches every manifest,<br/>wait for release.yml to succeed
-    PP->>PO: one call per package,<br/>needs-ordered (deps first)
+    PP->>PP: validate tag matches every manifest,<br/>observe the release.yml run for this<br/>tag and commit until it succeeds
+    PP->>PO: one call per package,<br/>needs-ordered (deps first),<br/>carrying that run's id
     M-->>PO: approve npm-publish environment
-    PO->>NPM: npm publish --access public (OIDC,<br/>skipped if version already published)
+    PO->>GH: download bun-npm-rehearsal from that run,<br/>select and check this package's tarball
+    PO->>NPM: npm publish that tarball --access public (OIDC,<br/>skipped if version already published)
     PP->>JSR: deno publish (whole workspace,<br/>already-published members skipped)
 ```
 
@@ -173,14 +177,30 @@ The bump touches nothing else.
   `deno task gen:publish-workflow` after adding/removing a
   workspace package or changing its `@executablemd` dependencies; CI fails if
   the committed file is stale. Its `version` job validates the tag against
-  every manifest and then waits on the `release.yml` run for the same commit:
-  180 polls, each followed by a 30-second sleep. The sleeps alone budget 90
-  minutes, and the two API calls per poll push the wall time a little past it.
+  every manifest and then waits on the `release.yml` run for this tag and this
+  commit: 180 polls, each followed by a 30-second sleep. The sleeps alone budget
+  90 minutes, and the one API call per poll pushes the wall time a little past
+  it.
   A run that has completed successfully releases the packages on the poll that
   sees it; one that has completed with any other conclusion fails the job there,
   without waiting out the remaining polls; and a wait that exhausts the polls
   fails too. Every exit but success withholds the packages, so npm never gains a
   version whose binaries are missing or still being built.
+
+  That wait also *names* the run, because the packages are published out of it.
+  Each poll reads the run's id, status and conclusion out of one response, so
+  the id the job outputs is the id of the run whose success it observed. Two
+  requests can answer about two different runs, and the id would then be a claim
+  nothing had seen succeed — which is the whole hazard this step exists to
+  avoid, since that id selects the bytes that reach npm. A run qualifies on
+  `event`, `head_branch` and `head_sha` together: the commit alone admits a
+  `release.yml` run started by a *different* tag at the same commit, whose
+  artifact carries that tag's version. A tag push records the tag in
+  `head_branch`, which is what makes the tag checkable at all. Where several
+  runs match, it is the newest — a re-run keeps its run id, so recovery (§7)
+  does not change the answer. The `version` job therefore carries two outputs,
+  the version and that run id, and the generator passes both to every
+  `publish-one.yml` call.
 
   The budget covers the pipeline it waits on. `release.yml` builds through the
   rehearsal (§15), whose prepare, candidate and assemble timeouts total 55
@@ -199,33 +219,68 @@ The bump touches nothing else.
   other, so a package that starts importing Agent gains its edge at the next
   regeneration.
 
-  That ordering is a publication guarantee, not a build one. Each job builds its
-  own closure from the tag's checkout, so no job waits for another's artifact to
-  reach npm. What the edges still buy is that a failed upstream publish
-  withholds every dependent: whatever npm ends up holding is dependency-closed,
-  and never a dependent whose dependency never published.
-- **`publish-one.yml`** (`workflow_call`, inputs `package`/`version`): builds
-  one package with dnt (`scripts/build-npm.ts`) and publishes it to npm. Runs in
-  the `npm-publish` environment. The build is one attempt: it constructs its own
-  closure from the checkout, so there is no registry propagation left for a
-  retry to wait out. npm publishing is idempotent: it skips an
+  That ordering is a publication guarantee, not a build one. No job here builds
+  anything: every tarball was built and verified together, in the release run
+  the gate named, before any of these jobs started. So no job waits for
+  another's artifact to reach npm. What the edges still buy is that a failed
+  upstream publish withholds every dependent: whatever npm ends up holding is
+  dependency-closed, and never a dependent whose dependency never published.
+- **`publish-one.yml`** (`workflow_call`, inputs `package`/`version`/`release-run-id`):
+  publishes one package to npm from the tarball that release run already built.
+  Runs in the `npm-publish` environment. It downloads `bun-npm-rehearsal` from
+  the named run — a cross-run artifact read, which is what the `actions: read`
+  scope on the calling workflow pays for and which needs the token passed to the
+  download explicitly — then selects this package's tarball out of it and checks
+  the tarball before npm sees it. npm publishing is idempotent: it skips an
   already-published version. Library entry points come from the member's
   `deno.json` `exports`; an executable comes from its `package.json` `bin`, so
   the npm CLI ships `packages/cli/src/node.ts` while JSR gets the Deno
   entrypoint.
 
-No published package may depend on a `jsr:` specifier. dnt rewrites one into a
-`@jsr/*` npm dependency, which the default registry does not serve, so every
-consumer would need a `@jsr:registry` mapping in their own npm configuration —
-something a package cannot ship, because npm strips `.npmrc` from published
-tarballs. Verify it on the emitted manifest: after a `scripts/build-npm.ts` run,
-`packages/<name>/npm/package.json` declares no `@jsr/*` dependency.
+  **Selection is by the packer's own naming, and identity is checked after it.**
+  The artifact carries every publishable member's tarball, named
+  `<scope>-<name>-<version>.tgz` — the published name with its leading `@`
+  dropped and its `/` flattened to `-` (§10). The job derives that file name from
+  the `@executablemd` name in this member's `deno.json` and the version it was
+  called with, and refuses a member whose `package.json` declares
+  `"private": true`: membership is read here the way every other selector reads
+  it (§2), so this boundary admits exactly the set the generator fans out. A file
+  name is a claim, though, so the job then reads `package/package.json` out of
+  the selected tarball and requires the `name` and `version` inside it to be the
+  ones it asked for. Every one of those is a closed refusal — a wrong run id, a
+  wrong package, a wrong version or an absent artifact publishes nothing — and
+  they all happen before npm is invoked, because a wrong publish cannot be taken
+  back.
 
-### Building a package
+  **npm receives the tarball itself.** `npm publish <tarball>` uploads those
+  exact bytes and reads the name and version it registers from that tarball's
+  own manifest, so what reaches the registry is what the release run verified in
+  a consumer, not a second build of the same source. Node and npm are installed
+  in this job for that upload and nothing else; it runs no Deno, builds no
+  package, and publishes from outside the checkout, so npm never reads this
+  repository.
+
+No published package may depend on a `jsr:` specifier. A consumer installing one
+would need a `@jsr:registry` mapping in their own npm configuration — something
+a package cannot ship, because npm strips `.npmrc` from published tarballs. The
+packer that builds what a release publishes refuses such a specifier outright,
+naming it a nonportable import rather than rewriting it (§10). dnt instead
+rewrites one into a `@jsr/*` npm dependency the default registry does not serve,
+so verify it on that builder's emitted manifest: after a `scripts/build-npm.ts`
+run, `packages/<name>/npm/package.json` declares no `@jsr/*` dependency.
+
+### Building a package with dnt
+
+`scripts/build-npm.ts` is the dnt build. No workflow runs it: a release
+publishes the tarballs the Bun packer produced on the tagged revision (§10), and
+this builder is what a developer and the npm package suites run to inspect an
+emitted package from a working tree. The two builders answer the same questions
+about a package's emitted shape, which is why the suites that check entry
+points, packaged assets and manifest ranges still drive this one.
 
 The checkout includes the verified [prepared Claude adapter](#11-prepared-claude-adapter) and [prepared terminal runtime](#12-prepared-terminal-runtime-executablemdcli) before this builder walks its graph. A third party's notice is no module, so the builder copies it beside the emitted modules it covers: the prepared runtimes' notices.
 
-One build serves both purposes, and it runs in two phases.
+It runs in two phases.
 
 **Phase 1 builds the local closure.** The requested package's internal
 dependencies are built first — depth-first over the `workspace:*` dependencies,
@@ -270,8 +325,8 @@ workspace member declares is refused by name before its dependent is built —
 there is no registry fallback, because falling back is how a misspelled member
 would quietly restore the wait this design removes.
 
-There is no separate verification mode: the artifact a developer builds is the
-artifact a release publishes.
+There is no separate verification mode: one invocation answers every question
+asked of this builder.
 
 `DNT_SKIP_INSTALL=1` skips the install and the type check, for exercising the
 tooling. It covers only packages that declare no `workspace:*` dependencies. dnt
@@ -329,6 +384,14 @@ generates it automatically for a public package published from a public
 repository over OIDC, which is exactly this path. `npm publish --provenance` is
 therefore intentionally absent — the flag would add nothing the identity npm
 already validated does not supply.
+
+Publishing a built tarball rather than a directory (§3) changes none of this.
+The spec on the command line selects which bytes are uploaded; everything the
+registry is told about the package — the name OIDC is exchanged for, the name
+and version registered, and the subject a provenance statement is made about —
+npm reads from the manifest inside those bytes. What the trusted publisher
+validates is the workflow, the environment and the repository, none of which the
+tarball form touches.
 
 The binaries carry provenance of their own (§3), attached to GitHub rather than
 to a registry. A consumer verifies a downloaded one against this repository:
@@ -520,6 +583,44 @@ digest carries valid provenance from this repository, not that it was attested
 exactly once — GitHub accepts more than one attestation for a subject, and
 verification is satisfied by any valid one.
 
+A rerun of a failed npm job publishes the bytes the first attempt would have,
+because it reaches the same `bun-npm-rehearsal` artifact. Which run it reads
+depends on how the rerun was started, and both answers are the same run:
+
+- **Rerunning failed jobs** leaves the succeeded `version` job alone. Its
+  outputs persist, so the retried calls receive the run id it already reported
+  — the gate does not observe anything a second time.
+- **Rerunning all jobs** runs `version` again, which observes the release run
+  afresh. It selects on tag, commit, event and success, and a rerun of
+  `release.yml` keeps its own run id, so a second observation of a released tag
+  names the run the first one did.
+
+Each of those windows closes, and they close for different reasons. GitHub
+allows a run to be re-run for 30 days after it completes, which bounds every
+rerun above — the npm jobs, the `release` job and the rehearsal's own build and
+consumer jobs alike. `bun-npm-rehearsal` is retained for 30 days on a production
+tag build to match that window, so inside it the bytes are there whenever a
+rerun is possible at all (§15). A dispatched rehearsal keeps its copy for seven
+days, because it publishes nothing.
+
+**When the verified bytes are gone or the rerun window has closed, stop.** The
+download fails and no package publishes, which is the refusal a missing artifact
+is owed. Do not rerun `release.yml` on a published tag to replace the artifact:
+that run also re-runs the jobs that build, verify, attest and upload the
+executables, and it would overwrite the binaries and `checksums.txt` already
+attached to a published release with bytes nobody asked for. A retry of a
+package job never had any power over those binaries and must not be given one
+by that route. What is left is **§2's procedure, unchanged**: bump the manifests
+to a new version, merge, and publish a new draft release. Partial publication is
+safe to leave behind — npm's per-package guard and `deno publish`'s per-member
+filter mean the version that did publish stays published and a fresh version
+publishes normally — and §2 is the only supported way to put the missing
+packages on the registry.
+
+Nothing here lets a package republish a version npm already carries, and nothing
+here replaces a released binary. Both of those are properties of the tag that
+produced them; a release that cannot be completed is superseded, not repaired.
+
 ## 8. Preparation, build isolation, and release verification
 
 A build installs nothing: `deno task build` and `scripts/compile.ts` run under
@@ -533,10 +634,11 @@ flags on the shared compile command, asserts that no workflow names the `xmd`
 entrypoint on a
 `deno compile` line of its own, asserts that the one workflow building the
 published executables names `scripts/build-bun.ts` and nothing else, asserts
-that preparation precedes building in
-`bun-release-rehearsal.yml` and `publish-one.yml`, asserts that the workflow
-which publishes compiles nothing, and keeps the per-invocation flag scan for
-every *other* entrypoint a workflow compiles.
+that preparation precedes building in `bun-release-rehearsal.yml` — the one
+workflow that builds anything — asserts that the workflow which publishes the
+binaries compiles nothing and that the workflow which publishes the packages
+builds nothing, and keeps the per-invocation flag scan for every *other*
+entrypoint a workflow compiles.
 
 Preparation comes in two kinds, and only one of them is anybody's routine.
 **Host preparation** — `deno task deps`, and `deno task setup` around it — caches
@@ -600,7 +702,6 @@ builds, packages or publishes the workspace through Deno runs it first:
   the release uploads.
 - **`ci.yml`'s `smoke` job**, through `deno task setup` before running the
   README's Build target.
-- **`publish-one.yml`**, before `scripts/build-npm.ts`.
 - **`publish-packages.yml`'s `jsr` job**, generated from
   `scripts/gen-publish-workflow.md` and held by
   `scripts/tests/publish-workflow-generator.test.ts` to run `deno task deps`
@@ -707,11 +808,11 @@ path:
 - **`deno compile`** — embedded by one `--include packages/<name>/src/documents`
   per package, named once in `scripts/lib/compile.ts` and therefore present at
   every compile site (§10);
-- **npm (dnt)** — copied by `scripts/build-npm.ts`, which copies each package's
-  `src/documents/` into `esm/src/documents/`, preserving relative location. dnt
-  emits the module graph and nothing else, so an asset no TypeScript imports is
-  absent from the published package unless the build copies it. That failure is
-  invisible under Deno and reaches only Node and Bun.
+- **npm** — copied into `esm/`, at the same package-relative path, by both
+  package builders: the Bun packer a release publishes from (§10) and the dnt
+  build (§3). Either emits the module graph and nothing else, so an asset no
+  TypeScript imports is absent from the published package unless the build
+  copies it. That failure is invisible under Deno and reaches only Node and Bun.
 
 A missing asset fails loudly, naming the path it looked at, rather than
 selecting different behavior.
@@ -842,9 +943,15 @@ The verifier requires the exact workspace package set and installs it with
 local overrides. It checks the installed names and versions, typechecks and
 runs a consumer of the public exports, then runs the installed CLI to check
 its version, document execution and packaged Plan help. Only installation
-uses the registry to resolve external dependencies. The rehearsal workflow
-uploads the verified tarballs as `bun-npm-rehearsal`. Tagged publication uses
-the production path in §3.
+uses the registry to resolve external dependencies.
+
+The rehearsal workflow uploads the verified tarballs as `bun-npm-rehearsal`, and
+those are the artifacts a tagged release publishes (§3). Each is named for the
+package it carries: the published name without its leading `@`, its `/`
+flattened to `-`, then the version — `@executablemd/core` at `0.16.0` is
+`executablemd-core-0.16.0.tgz`. That is the packer's own naming, which is why
+the publish job can select one package's tarball out of the set by name alone,
+and why it reads the manifest inside to confirm what the name claims.
 
 ### The standalone Bun build
 
@@ -1552,8 +1659,21 @@ This pipeline qualifies a revision and builds every production release. Run the
 **Bun release rehearsal** Actions workflow on the revision to qualify
 and supply its workspace version; a tag runs the same jobs by calling the
 workflow (§3). The first job checks both manifests of every
-publishable member against that version. It prepares the Markdown and terminal
-transfer packets on the native Linux x64 Bun producer.
+publishable member against that version. It then packs every publishable
+member's npm tarball, verifies the set in a separate Bun consumer and uploads it
+as `bun-npm-rehearsal` ([§10](#npm-tarballs-for-a-bun-rehearsal)) — a release
+publishes those exact tarballs, so this job builds the npm half of a release as
+well as proving it. It also prepares the Markdown and terminal transfer packets
+on the native Linux x64 Bun producer.
+
+That artifact is the one upload here whose retention depends on who called the
+workflow. A tag build keeps it for 30 days, GitHub's whole rerun window, so a
+failed npm job can be retried for as long as it can be retried at all (§7); a
+dispatched rehearsal keeps it for seven, like everything else these jobs upload,
+because a rehearsal publishes nothing. The condition reads `github.event_name`
+and `github.ref_type`, which under `workflow_call` describe the *caller's* run:
+a tag push through `release.yml` and a manual rehearsal are distinguishable
+nowhere else in this file.
 
 Each release target prepares in its own native runner and builds through
 `scripts/build-bun.ts`. Receiving targets admit their packet through
@@ -1589,5 +1709,6 @@ corrupts a scratch copy to check that verification refuses changed bytes. The
 
 Every job here is read-only. The workflow declares `contents: read` under both
 triggers, and the calling job in `release.yml` caps it there as well, so the
-pipeline that builds an executable holds no scope that could attest or publish
-one. Attestation and publication are the tag workflow's (§3).
+pipeline that builds an executable or a tarball holds no scope that could attest
+or publish one. Attestation and publication are the tag workflow's (§3), which
+reaches these artifacts by downloading them.
