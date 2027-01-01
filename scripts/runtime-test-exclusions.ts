@@ -150,12 +150,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: DERIVED_SCOPE,
   },
   {
-    path: "packages/acp/tests/session-route.test.ts",
-    reason:
-      "the subject is the durable construction-route store: create-once publication by hard link, mode 0700/0600, a flushed staging file, and one real two-process race through Deno child processes. The store is built only where `Deno.link`, `Deno.open().sync()` and those APIs exist, and the strict reader and memory-store parity it shares with every runtime are asserted in the same file's parser cases, which the Deno suite runs",
-    issue: "https://github.com/taras/executable.md/issues/519",
-  },
-  {
     path: "scripts/tests/acpx-vendor.test.ts",
     reason:
       "AV9 and AV10 ask `deno info` for the release compile's module graph through process.execPath, so under Node or Bun the probe is not the Deno one and reports nothing about the graph the binary is built from; the portable half — inventory, digests, exact delta, licence and the single relative import — is asserted by the same file's other cases, which the Deno suite runs",
@@ -447,5 +441,11 @@ exclusions.node.push(
     reason:
       "the suite runs the ACP provider against independent bundles of Agent and Core built by the invoking runtime, which Node does not provide",
     issue: DERIVED_SCOPE,
+  },
+  {
+    path: "packages/acp/tests/session-route.test.ts",
+    reason:
+      "the durable construction-route suite tests the production filesystem adapter and races independent processes; Node does not own durable sessions",
+    issue: "https://github.com/taras/executable.md/issues/519",
   },
 );
