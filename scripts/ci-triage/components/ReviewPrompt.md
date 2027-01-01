@@ -23,12 +23,15 @@ const reviewConfiguration = { model: props.model, effort: props.effort };
 ```
 
 ```js ephemeral eval
-import { all, createContext, ensure, run, until } from "effection";
+import { action, all, createContext, ensure, run, until } from "effection";
+import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { timebox } from "@effectionx/timebox";
+import { createServer } from "node:http";
+import process from "node:process";
 import { scanSecrets } from "@executablemd/core";
 
 const LiveEvidence = createContext("main-health.triage.evidence");
-const { candidates, scenarioSource, report, judgments } = yield* LiveEvidence.expect();
+const { candidates, scenarioSource, capture, report, judgments } = yield* LiveEvidence.expect();
 const { source, repo, model, effort } = props;
 
 const assertionSchema = {
@@ -61,15 +64,12 @@ function excerpt(text, length) {
 }
 
 function* readLimited(stream, limit) {
-  if (!stream) {
-    return "";
-  }
-  const reader = stream.getReader();
+  const chunks = stream[Symbol.asyncIterator]();
   const decoder = new TextDecoder();
   let size = 0;
   let result = "";
   while (true) {
-    const chunk = yield* until(reader.read());
+    const chunk = yield* until(chunks.next());
     if (chunk.done) {
       return result + decoder.decode();
     }
@@ -89,30 +89,37 @@ function matchesModel(actual) {
     actual.startsWith(model + "-") && /^\d{4}-\d{2}-\d{2}$/.test(actual.slice(model.length + 1));
 }
 
+function respondWith(answer) {
+  return async (incoming, outgoing) => {
+    const response = await answer(incoming);
+    outgoing.writeHead(response.status, Object.fromEntries(response.headers));
+    outgoing.end(await response.text());
+  };
+}
+
 function* askCodex(evidence, key, schema, index) {
-  const instructions = (yield* until(Deno.readTextFile("scripts/ci-triage/Prompt.md"))).trim();
+  const instructions = (yield* readTextFile("scripts/ci-triage/Prompt.md")).trim();
   const work = reviewDirectory + "/work-" + index;
   const codexHome = reviewDirectory + "/codex-" + index;
   const instructionsPath = reviewDirectory + "/instructions-" + index + ".md";
-  yield* until(Deno.mkdir(work));
-  yield* until(Deno.mkdir(codexHome));
-  yield* until(Deno.writeTextFile(instructionsPath, instructions));
+  yield* ensureDir(work);
+  yield* ensureDir(codexHome);
+  yield* writeTextFile(instructionsPath, instructions);
   const gatewayToken = crypto.randomUUID();
   let tried = false;
   let returned;
   let failure = "transport error";
-  const server = Deno.serve(
-    { hostname: "127.0.0.1", port: 0, onListen() {} },
-    async (request) => {
+  const server = createServer(
+    respondWith(async (request) => {
       if (
-        tried || request.method !== "POST" || new URL(request.url).pathname !== "/responses" ||
-        request.headers.get("authorization") !== "Bearer " + gatewayToken
+        tried || request.method !== "POST" || request.url !== "/responses" ||
+        request.headers.authorization !== "Bearer " + gatewayToken
       ) {
         return new Response(null, { status: 403 });
       }
       tried = true;
       try {
-        const call = JSON.parse(await run(() => readLimited(request.body, 512 * 1024)));
+        const call = JSON.parse(await run(() => readLimited(request, 512 * 1024)));
         const messagesWith = (role, text) =>
           Array.isArray(call.input)
             ? call.input.filter((item) =>
@@ -228,22 +235,24 @@ function* askCodex(evidence, key, schema, index) {
       } catch {
         return new Response(null, { status: 502 });
       }
-    },
+    }),
   );
-  yield* ensure(() => until(server.shutdown()));
+  yield* ensure(() =>
+    action((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+      return () => {};
+    })
+  );
+  yield* action((resolve, reject) => {
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve());
+    return () => server.off("error", reject);
+  });
 
-  const child = new Deno.Command(Deno.env.get("TRIAGE_CODEX_BIN") || "codex", {
-    cwd: work,
-    clearEnv: true,
-    stdin: "piped",
-    stdout: "piped",
-    stderr: "null",
-    env: {
-      CODEX_HOME: codexHome,
-      TRIAGE_GATEWAY_TOKEN: gatewayToken,
-      PATH: Deno.env.get("PATH") ?? "/usr/bin:/bin",
-    },
-    args: [
+  const output = yield* capture(
+    process.env.TRIAGE_CODEX_BIN || "codex",
+    [
       "exec",
       "--ephemeral",
       "--ignore-user-config",
@@ -272,7 +281,7 @@ function* askCodex(evidence, key, schema, index) {
       "-c",
       'model_providers.triage.env_key="TRIAGE_GATEWAY_TOKEN"',
       "-c",
-      `model_providers.triage.base_url="http://127.0.0.1:${server.addr.port}"`,
+      `model_providers.triage.base_url="http://127.0.0.1:${server.address().port}"`,
       "-c",
       "model_providers.triage.request_max_retries=0",
       "-c",
@@ -283,26 +292,21 @@ function* askCodex(evidence, key, schema, index) {
       `model_reasoning_effort="${effort}"`,
       "-",
     ],
-  }).spawn();
-  let exited = false;
-  yield* ensure(function* () {
-    if (!exited) {
-      try {
-        child.kill("SIGKILL");
-      } catch { /* The child may already have exited. */ }
-      yield* until(child.status);
-    }
-  });
-  const writer = child.stdin.getWriter();
-  yield* until(writer.write(new TextEncoder().encode(evidence)));
-  yield* until(writer.close());
-  const output = yield* readLimited(child.stdout, 256 * 1024);
-  const status = yield* until(child.status);
-  exited = true;
-  if (!status.success || !returned) {
+    256 * 1024,
+    {
+      cwd: work,
+      env: {
+        CODEX_HOME: codexHome,
+        TRIAGE_GATEWAY_TOKEN: gatewayToken,
+        PATH: process.env.PATH ?? "/usr/bin:/bin",
+      },
+      input: evidence,
+    },
+  );
+  if (!output || !returned) {
     return { failure: returned ? "transport error" : failure };
   }
-  const replies = output.trim().split("\n").map((line) => JSON.parse(line))
+  const replies = new TextDecoder().decode(output).trim().split("\n").map((line) => JSON.parse(line))
     .filter((event) => event.type === "item.completed" && event.item?.type === "agent_message");
   if (replies.length === 1 && replies[0].item.text === returned.text) {
     return returned;
@@ -588,7 +592,7 @@ function* review(candidate, index, key) {
   }
 }
 
-const key = candidates.length ? Deno.env.get("OPENAI_API_KEY") : undefined;
+const key = candidates.length ? process.env.OPENAI_API_KEY : undefined;
 const dispositions = [];
 if (candidates.length) {
   // Preserve completed judgments and the deterministic report when review stalls.

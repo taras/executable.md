@@ -23,71 +23,83 @@ const reading = "CI job and artifact listings";
 The transport streams each command's bytes into memory up to the requested
 limit. It reaps the process when the limit or its 30-second deadline is reached.
 GitHub CLI receives the caller's authentication environment. Archive commands
-receive an empty environment and produce no extracted files.
+receive only the executable search path and produce no extracted files.
 
 ```js ephemeral eval
-import { createContext, ensure, until } from "effection";
+import { createContext, ensure, until, withResolvers } from "effection";
 import { timebox } from "@effectionx/timebox";
+import { Buffer } from "node:buffer";
+import { spawn as spawnChild } from "node:child_process";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import process from "node:process";
 
 const LiveEvidence = createContext("main-health.triage.evidence");
 const decode = (data) => new TextDecoder().decode(data);
 
-function* bounded(
-  program,
-  args,
-  limit,
-) {
+const searchPath = { PATH: process.env.PATH ?? "/usr/bin:/bin" };
+
+function* capture(program, args, limit, { cwd, env = searchPath, input } = {}) {
+  const closed = withResolvers();
+  let child;
+  const onClose = (code) => closed.resolve(code);
+  const onError = () => {
+    // A program that never started may not report a close.
+    if (child.pid === undefined) {
+      closed.resolve(null);
+    }
+  };
+  // A program can exit without reading its input; its status is the verdict.
+  const onInputError = () => {};
+  yield* ensure(function* () {
+    if (!child) {
+      return;
+    }
+    try {
+      child.stdout.destroy();
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill("SIGKILL");
+      }
+      yield* closed.operation;
+    } finally {
+      child.off("close", onClose);
+      child.off("error", onError);
+      child.stdin?.off("error", onInputError);
+    }
+  });
+  child = spawnChild(program, args, {
+    cwd,
+    env,
+    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
+  });
+  child.on("close", onClose);
+  child.on("error", onError);
+  child.stdin?.on("error", onInputError);
+  child.stdin?.end(input);
+
+  const output = child.stdout[Symbol.asyncIterator]();
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const next = yield* until(output.next());
+    if (next.done) {
+      break;
+    }
+    size += next.value.length;
+    if (size > limit) {
+      return undefined;
+    }
+    chunks.push(next.value);
+  }
+  return (yield* closed.operation) === 0 ? Buffer.concat(chunks) : undefined;
+}
+
+function* bounded(program, args, limit) {
   if (limit <= 0) {
     return undefined;
   }
-  const result = yield* timebox(30_000, function* () {
-    const child = new Deno.Command(program, {
-      args,
-      stdout: "piped",
-      stderr: "null",
-      stdin: "null",
-      clearEnv: program === "unzip",
-      env: program === "gh" ? { OPENAI_API_KEY: "" } : {},
-    }).spawn();
-    let exited = false;
-    yield* ensure(function* () {
-      if (!exited) {
-        try {
-          child.kill("SIGKILL");
-        } catch {
-          // The process can exit after a read exceeds its limit.
-        }
-        yield* until(child.status);
-      }
-    });
-    const reader = child.stdout.getReader();
-    const chunks = [];
-    let size = 0;
-    while (true) {
-      const result = yield* until(reader.read());
-      if (result.done) {
-        break;
-      }
-      size += result.value.length;
-      if (size > limit) {
-        return undefined;
-      }
-      chunks.push(result.value);
-    }
-    const status = yield* until(child.status);
-    exited = true;
-    if (!status.success) {
-      return undefined;
-    }
-    const buffer = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-      buffer.set(chunk, offset);
-      offset += chunk.length;
-    }
-    return buffer;
-  });
+  const env = program === "gh" ? { ...process.env, OPENAI_API_KEY: "" } : undefined;
+  const result = yield* timebox(30_000, () => capture(program, args, limit, { env }));
   return result.timeout ? undefined : result.value;
 }
 
@@ -109,7 +121,7 @@ function* startGitHub() {
 
 function* withZip(bytes, read) {
   const path = join(archiveDirectory, "bench.zip");
-  yield* until(Deno.writeFile(path, bytes));
+  yield* until(writeFile(path, bytes));
   const listing = yield* bounded("unzip", ["-Z1", path], 512 * 1024);
   if (listing) {
     const names = decode(listing).split("\n").filter(Boolean);
@@ -350,7 +362,7 @@ function* scenarioSource(path) {
   }
 }
 
-yield* LiveEvidence.set({ jobs: relevant, gaps, scenarioSource });
+yield* LiveEvidence.set({ jobs: relevant, gaps, scenarioSource, capture });
 ```
 
 <Analyze source={props.source} repo={props.repo} model={props.model} effort={props.effort} />

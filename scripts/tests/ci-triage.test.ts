@@ -1,10 +1,11 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { cliRuntime, runtimeModuleBase, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { exists, ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import { delimiter, join } from "node:path";
-import { env } from "node:process";
+import { env, execPath } from "node:process";
 import { pathToFileURL, fileURLToPath } from "node:url";
 
 const root = new URL("../../", import.meta.url);
@@ -15,6 +16,37 @@ const rawLog = "TRIAGE_RAW_LOG_SENTINEL";
 const rawMetadata = "TRIAGE_RAW_METADATA_SENTINEL";
 const rawArchive = "TRIAGE_RAW_ARCHIVE_SENTINEL";
 const prefix = "repos/owner/project/actions";
+const bun = cliRuntime() === "bun";
+const cli = path(`packages/cli/src/${bun ? "bun" : "deno"}.ts`);
+
+function triageHost(module: string): string[] {
+  return bun
+    ? runtimeModuleBase(module)
+    : [
+        "deno",
+        "run",
+        "--allow-all",
+        "--cached-only",
+        "--frozen",
+        "--node-modules-dir=none",
+        "--config",
+        "deno.json",
+        module,
+      ];
+}
+
+function* writeLauncher(fixture: string, name: string, line: string) {
+  const program = join(fixture, name);
+  yield* writeTextFile(program, `#!/bin/sh\n${line}\n`);
+  yield* exec("chmod", { arguments: ["+x", program] }).expect();
+}
+
+function* writeProgram(fixture: string, name: string, source: string) {
+  const script = join(fixture, `${name}.cjs`);
+  yield* writeTextFile(script, source);
+  const interpreter = bun ? shellQuote(execPath) : "node";
+  yield* writeLauncher(fixture, name, `exec ${interpreter} ${shellQuote(script)} "$@"`);
+}
 
 function runTriage(
   fixture: string,
@@ -23,7 +55,8 @@ function runTriage(
   control?: { mode: string; credential: boolean; attempt?: number },
   attempt = control?.attempt ?? (control ? 1 : 3),
 ) {
-  return exec("deno", {
+  const [command, ...launch] = triageHost(control ? join(fixture, "control.ts") : cli);
+  return exec(shellQuote(command), {
     cwd: path("."),
     env: {
       PATH: [fixture, env.PATH].join(delimiter),
@@ -35,14 +68,7 @@ function runTriage(
       OPENAI_API_KEY: control?.credential ? "TRIAGE_CONTROL_CREDENTIAL" : "",
     },
     arguments: [
-      "run",
-      "--allow-all",
-      "--cached-only",
-      "--frozen",
-      "--node-modules-dir=none",
-      "--config",
-      "deno.json",
-      control ? join(fixture, "control.ts") : "packages/cli/src/deno.ts",
+      ...launch,
       "run",
       "--include",
       "scripts/ci-triage/components",
@@ -67,11 +93,16 @@ function runTriage(
 }
 
 function* configureGh(fixture: string) {
-  const gh = join(fixture, "gh");
-  yield* writeTextFile(
-    gh,
-    `#!/usr/bin/env node
-const fs = require("node:fs");
+  if (bun) {
+    // First on PATH, so a Bun run that reaches for either runtime fails.
+    for (const runtime of ["deno", "node"]) {
+      yield* writeLauncher(fixture, runtime, "exit 97");
+    }
+  }
+  yield* writeProgram(
+    fixture,
+    "gh",
+    `const fs = require("node:fs");
 const path = require("node:path");
 const args = process.argv.slice(2);
 const directory = process.env.TRIAGE_TEST_FIXTURE;
@@ -99,14 +130,13 @@ if (args.join(" ") === "api --help") {
 } else process.exitCode = 2;
 `,
   );
-  yield* exec("chmod", { arguments: ["+x", gh] }).expect();
 }
 
 function* configureReviewControl(fixture: string) {
-  const cli = pathToFileURL(path("packages/cli/src/deno.ts")).href;
   yield* writeTextFile(
     join(fixture, "control.ts"),
-    `
+    `import { writeFile } from "node:fs/promises";
+import process from "node:process";
 globalThis.fetch = async (url, options) => {
   const body = JSON.parse(options.body);
   const evidence = JSON.parse(body.input[1].content[0].text);
@@ -117,8 +147,8 @@ globalThis.fetch = async (url, options) => {
       body.tools.length || body.tool_choice !== "none" || body.store) {
     throw new Error("Control did not receive a scoped request.");
   }
-  const mode = Deno.env.get("TRIAGE_TEST_MODE");
-  const receipt = Deno.env.get("TRIAGE_TEST_FIXTURE") + "/provider-called-" + mode;
+  const mode = process.env.TRIAGE_TEST_MODE;
+  const receipt = process.env.TRIAGE_TEST_FIXTURE + "/provider-called-" + mode;
   if (evidence.references) {
     if (mode === "historical") {
       const previous = evidence.job === 101 && evidence.attempt === 1 &&
@@ -129,7 +159,7 @@ globalThis.fetch = async (url, options) => {
       const noStep = evidence.job === 103 && evidence.attempt === 2 &&
         evidence.step === "No failed step recorded" && evidence.references.length === 0;
       if (!previous && !setup && !noStep) throw new Error("Mixing original evidence across jobs or attempts.");
-      await Deno.writeTextFile(receipt + "-" + evidence.job, "yes");
+      await writeFile(receipt + "-" + evidence.job, "yes");
       const text = JSON.stringify(previous
         ? {diagnosis:"observed-symptom", reference:"diagnostic-1984", hypothesis:null}
         : {diagnosis:"insufficient-evidence", reference:null, hypothesis:null});
@@ -141,7 +171,7 @@ globalThis.fetch = async (url, options) => {
         !evidence.references.some(row => row.id === "diagnostic-1964")) {
       throw new Error("Fallback did not receive the bounded original evidence.");
     }
-    await Deno.writeTextFile(receipt, "yes");
+    await writeFile(receipt, "yes");
     const text = JSON.stringify({diagnosis:"insufficient-evidence",
       reference:mode === "invalid-fallback" ? "diagnostic-999" : "diagnostic-1964",hypothesis:null});
     return Response.json({status:"completed",model:"gpt-6-luna",output:[
@@ -156,7 +186,7 @@ globalThis.fetch = async (url, options) => {
       evidence.source.some(row => row.line === 54)) {
     throw new Error("Control did not receive the bounded exact assertion.");
   }
-  await Deno.writeTextFile(receipt, "yes");
+  await writeFile(receipt, "yes");
   if (mode === "refusal") return Response.json({status:"completed",model:"gpt-6-luna",output:[
     {type:"message",role:"assistant",content:[{type:"refusal",refusal:"private refusal"}]}
   ]});
@@ -170,15 +200,14 @@ globalThis.fetch = async (url, options) => {
     {type:"message",role:"assistant",content:[{type:"output_text",text:answer}]}
   ]});
 };
-await import(${JSON.stringify(cli)});
+await import(${JSON.stringify(pathToFileURL(cli).href)});
 `,
   );
 
-  const codex = join(fixture, "codex");
-  yield* writeTextFile(
-    codex,
-    `#!/usr/bin/env node
-const args = process.argv.slice(2);
+  yield* writeProgram(
+    fixture,
+    "codex",
+    `const args = process.argv.slice(2);
 async function main() {
   if (process.env.OPENAI_API_KEY || process.env.GH_TOKEN || !process.env.CODEX_HOME ||
       !args.includes("--ephemeral") || !args.includes("read-only") ||
@@ -205,9 +234,8 @@ main().catch(() => process.exit(4));
 `,
   );
   if (env.CI_TRIAGE_CONTROL_CODEX) {
-    yield* writeTextFile(codex, `#!/bin/sh\nexec "${env.CI_TRIAGE_CONTROL_CODEX}" "$@"\n`);
+    yield* writeLauncher(fixture, "codex", `exec "${env.CI_TRIAGE_CONTROL_CODEX}" "$@"`);
   }
-  yield* exec("chmod", { arguments: ["+x", codex] }).expect();
 }
 
 function assertPrivateJournal(journal: string) {

@@ -1161,6 +1161,12 @@ own executable, behind the same failing `deno` and `node`. The Deno and Node
 shards run the entries through `deno run --frozen` with
 restricted permissions.
 
+`scripts/tests/ci-triage.test.ts` runs the production triage documents through
+the Bun source entrypoint under Bun, with its fake `gh` and `codex` on the same
+executable. Programs named `deno` and `node` that always fail come first on that
+run's `PATH`, so the Bun shard needs neither runtime. The Deno and Node shards
+run the documents through the Deno entrypoint.
+
 A malformed runtime, index, or count is refused before any test process starts.
 
 A numeric failure does not prevent the files assigned after it: the shard
