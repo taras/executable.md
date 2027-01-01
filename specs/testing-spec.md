@@ -1252,64 +1252,88 @@ dependencies` step before its focused `deno install --entrypoint --frozen
 packages/runtime/tests/host-files.test.ts`. The focused install and the later
 probe graph cache each run once.
 
-`test-deno`, `test-node`, and `test-bun` are `fail-fast: false` matrices under
-those same job IDs. Each shows its selection in its name, passes that selection
-only to its `Test` step, and keeps that runtime's own preparation unchanged and
-repeated per shard. `green` requires all three job IDs; GitHub collapses a
-matrix into one result behind its ID, so a shard that fails, is cancelled, times
-out, or unexpectedly skips makes that dependency non-success.
+GitHub can schedule all 50 Linux runtime shards at workflow admission by
+default. The static jobs `test-deno`, `test-node` and `test-bun` have no
+dependencies. Their planned counterparts append `-planned` to each ID and
+wait only for `runtime-plan`. Both families use the same check names, such
+as `test-deno (1/22)`, and the same `fail-fast: false` matrices of 22 Deno,
+14 Node and 14 Bun shards. Each hosted shard repeats its runtime's preparation,
+passes its index and count only to `Test` and uploads failure journals on
+failure or cancellation.
 
-By default GitHub hosts all 50 runtime shards. With repository variable
-`XMD_LOCAL_CI=true`, owner-triggered main pushes and owner-authored,
-owner-triggered same-repository PRs targeting `main` may delegate one to four
-distinct Linux runtime shards on the first attempt. PRs targeting a stack
-branch keep all shards hosted. Repository variable `XMD_LOCAL_SHARDS` lists
-comma-separated names without spaces, for example `bun-1,deno-22,node-13`.
-The planner reads the direct PR base. An unavailable base or the value
-`all` keeps every shard hosted.
-Valid indices are 1–14 for Bun and Node and 1–22 for Deno, without leading
-zeros. A missing, duplicate, oversized or malformed selection keeps all 50
-hosted. A hosted planner computes the three exclusion lists and the sorted
-selection together. The broker independently validates the selection and
-hosted job partition against the reviewed workflow before dispatch.
-Reruns override even a carried-forward plan with the full hosted matrices.
-A rerun of the verifier checks for all 50 hosted jobs. Both the planner and
-the parallel `runtime-results` job are required by `green`. Every runtime
-matrix must succeed. At least 46 shards run on GitHub. The broker must
-attest each delegated result on a distinct disposable runner.
-The verifier waits up to five hours after acknowledgment. It fails after
-ten unanswered polls (about three minutes) unless
-the broker reports a pending or final status. A pending status never proves
-success. The owner must report success for every selected job on the exact tested commit,
-run and attempt. Failure, cancellation or missing evidence fails verification.
-Private failures retain their journals in the private run. Forks use the full
-hosted matrices. Disable the variable and start a fresh event to recover a
-stalled run.
+Only the first attempt can run the hosted planner. It requires repository
+1175970750, actor 74687, `XMD_LOCAL_CI=true`, a nonempty `XMD_LOCAL_SHARDS`
+and either a push to `refs/heads/main` or a PR targeting `main` from that
+repository and authored by that owner. Otherwise the static jobs run and
+the planner, planned jobs and verifier skip without taking runners.
 
-The first Bun shard also runs the source CLI worker-relaunch smoke on pull
-requests and pushes to `main`. If the smoke fails, the shard fails and
-`green` rejects its matrix result.
+For a candidate PR the planner reads its direct base. A stack branch, empty
+base or failed lookup keeps all work hosted. A selection names one to four
+distinct shards separated by commas, such as `bun-1,deno-22,node-13`.
+Indices start at 1 and end at the runtime's shard count. Whitespace, leading
+zeros, duplicates, `all` or any invalid key invalidate the whole list.
+One plan supplies the sorted comma-separated `local_jobs` and the matching
+numeric shard exclusions for each runtime. An empty selection gives three
+empty exclusion lists. A failed planner fails the attempt.
+
+After a successful plan the three planned jobs and `runtime-results` start
+independently. With an empty selection the verifier reports `Hosted runtime
+shards` and all 50 shards run on GitHub. Otherwise GitHub runs the complement
+(at least 46 shards). The broker independently validates the selection and
+partition against the reviewed workflow and uses a distinct disposable
+runner for each selected shard. Bun shard 1 runs the source CLI worker-relaunch
+smoke once, including when delegated. A failed smoke fails that shard.
+
+`Verify private runtime shards for <sha> <local_jobs>` requires owner 74687
+to attest success for every selected shard on the tested SHA under
+`xmd-runtime/<run ID>/<attempt>`. Ten unanswered polls fail verification.
+Pending acknowledges the request and allows waiting up to the five-hour
+bound. Failure, error, cancellation or missing proof fails verification.
+Private failures retain their journals in the private run.
+
+The required `green` check always logs and checks all 18 dependency results
+from `needs`. Exactly one complete runtime pattern passes.
+
+| Static jobs | Planner | Planned jobs | Verifier |
+| --- | --- | --- | --- |
+| All succeed | Skips | All skip | Skips |
+| All skip | Succeeds | All succeed | Succeeds |
+
+`main-green` must succeed on PRs and may skip on pushes. `composability`
+must succeed on pushes and `ci-main-red-fix` PRs and may skip on other PRs.
+All eight remaining jobs must succeed. Missing results, unexpected skips,
+mixed families, failures, timeouts and cancellations fail the check.
+
+A full rerun takes the static route. A failed-job retry can retain successes
+and planner outputs even when `needs` reports a skipped planner. Either
+complete pattern can pass. Static jobs ignore the plan. Re-evaluated planned
+matrices and the verifier select `private_ci: [false]` before reading any
+old output, and the matrices exclude nothing. No retry requests private
+work or waits for private status. When the verifier reruns, it checks all
+pages of that attempt's jobs for exactly one live or successful row per
+expected hosted shard name. It ignores skipped placeholders and unrelated
+jobs. The matrix results still prove completion. If coverage is uncertain,
+rerun all jobs or disable delegation and start a fresh event.
 
 Every CI job that sets up Bun pins 1.5.0, the first version that lets the
-entrypoint answer an eval block's imports: `test-deno`, `test-bun`,
-`repl-bench`, `filesystem-contract`, `composability` and `standalone-bun`. Each
-also confirms the version it runs, and any other fails the job. `test-deno`,
-`test-bun`, `filesystem-contract` and `composability` confirm it after their
-last preparation command and before the first test or proof that uses it.
+entrypoint answer an eval block's imports. Both families of Deno and Bun
+jobs, `filesystem-contract` and `composability` confirm that version after
+their last preparation command and before the first test or proof that uses
+it. A different version fails the job.
 `repl-bench` confirms it inside its preparation step, because its acceptance and
 journey steps run whenever that step succeeded. `standalone-bun` confirms it
 together with the row's machine, as the [release process
 spec](release-process-spec.md#the-standalone-bun-build) states. The pin selects
 what CI runs and does not limit the versions a feature supports.
 
-The `smoke` job builds `dist/xmd` and runs seven suites outside all three
-shard matrices. Four cover component form dispatch, Plan, plugins and test
+The `smoke` job builds `dist/xmd` and runs seven suites outside the runtime
+matrices. Four cover component form dispatch, Plan, plugins and test
 diagnostics. Three cover REPL issues, push and repositories.
 
 The required `standalone-bun` job is a `fail-fast: false` matrix of the release
 targets, each on its own native runner. It runs `bun-standalone.test.ts`,
 `bun-session-ownership.test.ts` and `bun-sidekick-sessions.test.ts` from
-`scripts/tests/` outside all three shard matrices. Sidekick drives POSIX
+`scripts/tests/` outside the runtime matrices. Sidekick drives POSIX
 terminals and signals and runs only on macOS and Linux. Two rows of
 `bun-standalone.test.ts` read process groups and process state to establish
 that an invocation settles the subprocesses it owns, so they run on every row
