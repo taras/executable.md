@@ -96,12 +96,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: DERIVED_SCOPE,
   },
   {
-    path: "scripts/tests/release-targets.test.ts",
-    reason:
-      "reads the release workflow beside the mapping module and asserts Deno task/compile argv; the subject is Deno's own release tooling",
-    issue: DERIVED_SCOPE,
-  },
-  {
     path: "scripts/tests/verify-clean.test.ts",
     reason:
       "imports scripts/verify-clean.ts for the interference proof's ordering, and that module reaches for Deno.env and Deno.execPath at import time; the ordering it asserts is host-neutral but the module carrying it is not",
@@ -295,6 +289,12 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
       reason:
         "AV9 and AV10 ask the running executable for the module graph its own release compile builds from, through `deno info` or `bun build`; Node compiles no release binary, so there is no graph to ask it for",
       issue: "https://github.com/taras/executable.md/issues/561",
+    },
+    {
+      path: "scripts/tests/release-targets.test.ts",
+      reason:
+        "its admission cases run the release workflow's own asset check, which reads the shipped target table through `bun`; the Node shards install no Bun",
+      issue: DERIVED_SCOPE,
     },
     {
       path: "packages/cli/tests/repl-pull-request-checks-watch.test.ts",
