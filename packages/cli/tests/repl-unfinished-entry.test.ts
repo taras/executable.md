@@ -15,11 +15,11 @@ import {
   withResolvers,
 } from "effection";
 import type { Operation, Result } from "effection";
-import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
+import { ensureDir, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
 import { realpath } from "node:fs/promises";
 import { stripVTControlCharacters } from "node:util";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import process from "node:process";
 import { z } from "zod";
 import { Execution } from "@executablemd/core/api";
@@ -35,7 +35,8 @@ import {
 } from "../src/repl/sidekick/profile.ts";
 import type { ControlJournal } from "../src/repl/sidekick/controls.ts";
 import { gitPlugin } from "@executablemd/git";
-import { NoAmbientRepositoryError } from "@executablemd/git/deno";
+import { NoAmbientRepositoryError, useAdvisoryLock } from "@executablemd/git/deno";
+import { testManagedGitLockOptions } from "../../git/tests/support/managed-lock.ts";
 import { usePullRequestServer } from "./support/pull-request-server.ts";
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { useMountedHost, MOUNTED_AGENT } from "./support/mounted-repl.ts";
@@ -137,6 +138,7 @@ function* fixture() {
     hostFiles: true,
     entryInstallation: (owner, placement) =>
       replRepositoryInstallation(owner, {
+        ...testManagedGitLockOptions(),
         ...placement,
         projectCwd: A,
         root: `${directory}/managed`,
@@ -399,6 +401,40 @@ function* repositorySubdirectoryControl() {
   yield* f.task.halt();
 }
 
+function* managedLockControl() {
+  const f = yield* fixture();
+  const url = JSON.stringify(pathToFileURL(f.A).href);
+  const call = yield* submit(f, `<Repository name="managed" url=${url} as="managed" />${QUESTION}`);
+  const changes = yield* f.root.session.elicitation.changes;
+  yield* deadline(
+    (function* (): Operation<void> {
+      while (f.root.session.elicitation.pending === undefined) {
+        yield* changes.next();
+      }
+    })(),
+  );
+  const locks = `${f.directory}/managed/locks/repository`;
+  const sidecars = yield* readdir(locks);
+  expect(sidecars).toHaveLength(1);
+  const acquires = () =>
+    scoped(function* () {
+      const { lockOpener } = testManagedGitLockOptions();
+      return (yield* useAdvisoryLock(`${locks}/${sidecars[0]}`, lockOpener)) !== undefined;
+    });
+  expect(yield* acquires()).toBe(false);
+  value(yield* deadline(f.root.session.stopEntry(call.submission.entry)));
+  expect(yield* deadline(call.task)).toBe(1);
+  expect(yield* deadline(settled(f, 1))).toEqual({
+    joined: true,
+    outcome: "interrupted",
+    error: null,
+  });
+  expect(yield* acquires()).toBe(true);
+  expect(f.host.fake.prompts).toHaveLength(0);
+  expect(yield* repositories(f.A, f.B)).toEqual(f.baseline);
+  yield* f.task.halt();
+}
+
 function* repositoryOwnerWitness() {
   const f = yield* fixture();
   let writes = 0;
@@ -550,8 +586,9 @@ function* delegatedRepositoryWitness() {
 describe(REPOSITORY_SUITE, () => {
   beforeEach(journalBeforeEach(OWNER));
   it(REPOSITORY_TEST, function* () {
-    if (cliRuntime() === "deno") {
-      // E3's real subdirectory control and the fatal witness own separate roots.
+    if (cliRuntime() !== "node") {
+      // Each control and the fatal witness own separate roots.
+      yield* scoped(managedLockControl);
       yield* scoped(repositorySubdirectoryControl);
       console.log("E3 repository fixture teardown joined.");
       yield* scoped(repositoryOwnerWitness);
