@@ -84,12 +84,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: DERIVED_SCOPE,
   },
   {
-    path: "scripts/tests/tty-preparation.test.ts",
-    reason:
-      "its subject is scripts/lib/prepare-tty.ts, the setup producer that `deno task deps` runs: it selects the pinned compiler by Deno.build and runs the upstream generator through Deno.execPath(), so by default the module cannot select a compiler under Node or Bun. The same suite hands it the tools of scripts/prepare-tty-bun.ts, whose real Bun run is the standalone-bun job's terminal check. The runtime it produces is exercised under all three by packages/cli/tests/repl-tty-cache.test.ts",
-    issue: DERIVED_SCOPE,
-  },
-  {
     path: "scripts/tests/tty-distribution.test.ts",
     reason:
       "both distributions it inspects are Deno's own build outputs: it runs `deno publish --dry-run` for the JSR selection and `deno compile` for the canonical binary, through Deno.execPath(); the npm artifact is asserted in scripts/tests/cli-npm-bin.test.ts and the runtime itself under all three by packages/cli/tests/repl-tty-cache.test.ts",
@@ -144,12 +138,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/414",
   },
   {
-    path: "scripts/tests/acpx-vendor.test.ts",
-    reason:
-      "AV9 and AV10 ask `deno info` for the release compile's module graph through process.execPath, so under Node or Bun the probe is not the Deno one and reports nothing about the graph the binary is built from; the portable half — inventory, digests, exact delta, licence and the single relative import — is asserted by the same file's other cases, which the Deno suite runs",
-    issue: "https://github.com/taras/executable.md/issues/561",
-  },
-  {
     path: "packages/runtime/tests/executable-observer.test.ts",
     reason:
       "the subject is the Deno executable observer, which reads the real process environment through Deno.env, resolves and canonicalizes against the host filesystem, and asks the exact observed path for its version through Deno.Command; the provider-neutral half — what a binding contains, how two bindings compare and what a mismatch refuses — runs on every runtime through packages/acp/tests/native-launch.test.ts",
@@ -183,25 +171,25 @@ export const COMPILED_BINARY: RuntimeExclusion[] = [
   {
     path: "scripts/tests/repl-issues-compiled.test.ts",
     reason:
-      "drives the compiled `dist/xmd` through a real terminal: it files an issue at a loopback tracker, leaves at a question and reopens the printed location to prove the binary carries the same entry issue host the source does. Only `deno compile` produces it and no test shard builds it, so it belongs beside the other compiled-binary evidence the `smoke` job builds for through README.md#Build",
+      "drives the compiled `dist/xmd` through a real terminal: it files an issue at a loopback tracker, leaves at a question and reopens the printed location to prove the binary carries the same entry issue host the source does. The smoke job builds that binary; the standalone-bun job runs the same journeys against the Bun executable it builds",
     issue: "https://github.com/taras/executable.md/issues/567",
   },
   {
     path: "scripts/tests/repl-push-compiled.test.ts",
     reason:
-      "drives the compiled `dist/xmd` through a real terminal: it publishes a branch to a bare remote, leaves at a question, advances the checkout from a shell and reopens the printed location to prove the binary publishes the commit its saved request named. Only `deno compile` produces it and no test shard builds it, so it belongs beside the other compiled-binary evidence the `smoke` job builds for through README.md#Build",
+      "drives the compiled `dist/xmd` through a real terminal: it publishes a branch to a bare remote, leaves at a question, advances the checkout from a shell and reopens the printed location to prove the binary publishes the commit its saved request named. The smoke job builds that binary; the standalone-bun job runs the same journeys against the Bun executable it builds",
     issue: "https://github.com/taras/executable.md/issues/567",
   },
   {
     path: "scripts/tests/repl-repositories-compiled.test.ts",
     reason:
-      "drives the compiled `dist/xmd` through a real terminal: it starts a REPL inside a seeded checkout, leaves at a question and reopens the printed location to prove the binary carries the same entry host the source does. Only `deno compile` produces it and no test shard builds it, so it belongs beside the other compiled-binary evidence the `smoke` job builds for through README.md#Build",
+      "drives the compiled `dist/xmd` through a real terminal: it starts a REPL inside a seeded checkout, leaves at a question and reopens the printed location to prove the binary carries the same entry host the source does. The smoke job builds that binary; the standalone-bun job runs the same journeys against the Bun executable it builds",
     issue: "https://github.com/taras/executable.md/issues/567",
   },
   {
     path: "scripts/tests/test-diagnostics-compiled.test.ts",
     reason:
-      "runs a failing Markdown test with the compiled `dist/xmd` to prove its stderr progress and failure journals survive `deno compile` through the actual entrypoint. Only `deno compile` produces the binary and no test shard builds it, so it belongs beside the other compiled-binary evidence the `smoke` job builds for through README.md#Build",
+      "runs a failing Markdown test with the compiled `dist/xmd` to prove its stderr progress and failure journals survive `deno compile` through the actual entrypoint. The smoke job builds that binary; the standalone-bun job makes the same assertions of the Bun executable it builds",
     issue: "https://github.com/taras/executable.md/issues/1169",
   },
 ];
@@ -296,6 +284,18 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
   node: [
     ...DENO_ONLY_TOOLING,
     ...NODE_ONLY_REPOSITORY_PROVIDER,
+    {
+      path: "scripts/tests/tty-preparation.test.ts",
+      reason:
+        "the subject is the two producers of the terminal runtime, scripts/lib/prepare-tty.ts run by `deno task deps` and scripts/prepare-tty-bun.ts run by Bun; Node prepares nothing, so neither has tools to run there. The runtime they produce is exercised under all three by packages/cli/tests/repl-tty-cache.test.ts",
+      issue: DERIVED_SCOPE,
+    },
+    {
+      path: "scripts/tests/acpx-vendor.test.ts",
+      reason:
+        "AV9 and AV10 ask the running executable for the module graph its own release compile builds from, through `deno info` or `bun build`; Node compiles no release binary, so there is no graph to ask it for",
+      issue: "https://github.com/taras/executable.md/issues/561",
+    },
     {
       path: "packages/cli/tests/repl-pull-request-checks-watch.test.ts",
       reason:
