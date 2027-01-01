@@ -7,7 +7,18 @@ on:
         description: Workspace version to rehearse, without the v prefix
         required: true
         type: string
+  # The tag-only release calls this same pipeline, so the executables it
+  # publishes are the ones these jobs built, verified and smoked on the tagged
+  # revision — not a second build of the same source.
+  workflow_call:
+    inputs:
+      version:
+        description: Workspace version to rehearse, without the v prefix
+        required: true
+        type: string
 
+# Read-only under either trigger. Attestation and publication need write scopes
+# a rehearsal must never hold, so the calling tag workflow keeps them.
 permissions:
   contents: read
 

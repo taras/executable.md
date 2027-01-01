@@ -24,7 +24,10 @@ import type { Runtime } from "../runtime-test-exclusions.ts";
 
 const ROOT = new URL("../../", import.meta.url);
 const CI_WORKFLOW = new URL("../../.github/workflows/ci.yml", import.meta.url);
-const RELEASE_WORKFLOW = new URL("../../.github/workflows/release.yml", import.meta.url);
+const RELEASE_BUILD_WORKFLOW = new URL(
+  "../../.github/workflows/bun-release-rehearsal.yml",
+  import.meta.url,
+);
 
 /** The probe as the smoke job invokes it: no argument, so `dist/xmd` is the subject. */
 const SMOKE_DOCUMENTATION = "deno run --allow-all --frozen scripts/smoke-documentation.ts";
@@ -457,9 +460,10 @@ describe("the CI smoke job", () => {
 
   /**
    * The documentation probe is the one smoke script a release runs too, against
-   * its own binary and before it attests. Here it runs on every pull request,
-   * so a dropped `--include` fails a branch rather than a tag — and the two
-   * cannot become different probes, because there is one script.
+   * each candidate it builds and before that candidate is kept. Here it runs on
+   * every pull request, so a dropped `--include` fails a branch rather than a
+   * tag — and the two cannot become different probes, because there is one
+   * script.
    */
   it("runs the same documentation probe the release gate runs", function* () {
     const smoke = (yield* workflow()).smoke;
@@ -467,7 +471,7 @@ describe("the CI smoke job", () => {
       throw new Error("workflow.jobs.smoke is missing");
     }
 
-    const release = (yield* readTextFile(RELEASE_WORKFLOW))
+    const release = (yield* readTextFile(RELEASE_BUILD_WORKFLOW))
       .split("\n")
       .filter((line) => !line.trim().startsWith("#"))
       .join("\n");

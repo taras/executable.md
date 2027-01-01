@@ -19,6 +19,8 @@ jobs:
   # itself, not just in this log.
   preflight:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.manifests.outputs.version }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
 
@@ -53,6 +55,19 @@ jobs:
           done
           [ "$mismatched" -eq 0 ]
 
+      # The number the gate above just proved every publishable manifest
+      # declares, handed to the build as the version its executables must
+      # report. A second strip of the ref downstream would let a release
+      # rehearse a version no gate ever checked. Its own step, because the gate
+      # is lifted out of this file and run over fixture workspaces by
+      # scripts/tests/publishable-membership-agreement.test.ts, where no
+      # step output exists to write to.
+      - name: Record the validated version
+        id: manifests
+        env:
+          TAG: ${{ github.ref_name }}
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
       - name: Flag the release when the tag cannot build
         if: failure()
         env:
@@ -73,100 +88,95 @@ jobs:
             --title "$TAG — failed: manifests not bumped" \
             --notes-file /tmp/new.md || true
 
+  # The release's executables are the rehearsal's candidates. Calling the
+  # rehearsal rather than compiling again means the bytes that ship are the ones
+  # that were built natively per target, smoked, run without a JavaScript
+  # runtime on PATH, upgraded into on Windows, and checked against the shipped
+  # release-target table — all on this tag's revision, in this run. A second
+  # compile here would publish bytes nothing in that pipeline ever examined.
+  #
+  # Read-only: the called workflow holds no scope that could attest or publish,
+  # and this job caps it at contents:read regardless of what the called file
+  # asks for.
   build:
-    name: Compile ${{ matrix.target }}
+    name: Build the release executables
     needs: preflight
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-            artifact: xmd-aarch64-apple-darwin
-          - target: x86_64-apple-darwin
-            artifact: xmd-x86_64-apple-darwin
-          - target: x86_64-unknown-linux-gnu
-            artifact: xmd-x86_64-unknown-linux-gnu
-          - target: aarch64-unknown-linux-gnu
-            artifact: xmd-aarch64-unknown-linux-gnu
-          - target: x86_64-pc-windows-msvc
-            artifact: xmd-x86_64-pc-windows-msvc.exe
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-
-      - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
-        with:
-          deno-version: v2.9.6
-
-      - name: Install dependencies
-        run: |
-          bash scripts/ci-prefetch.sh
-          deno task deps
-
-      # The compile below is `--cached-only`, and `deno compile --target`
-      # resolves the npm packages of the platform it compiles *for* — which host
-      # preparation never cached. Each job therefore caches its own target's
-      # graph first; the mapping lives in `scripts/lib/release-targets.ts` and is
-      # held to this matrix by test.
-      - name: Prepare the ${{ matrix.target }} dependency graph
-        run: deno task deps:target ${{ matrix.target }}
-
-      # Through `scripts/compile.ts` rather than `deno compile` directly, so the
-      # entrypoint, the isolation flags and every embedded asset come from
-      # `scripts/lib/compile.ts` — the same list `deno task build` and
-      # `verify:clean` compile from. While each site kept its own copy, this one
-      # named no `components.md` and shipped binaries that could document no
-      # component at all.
-      - name: Compile ${{ matrix.target }}
-        run: |
-          deno run \
-            --allow-all \
-            --node-modules-dir=none \
-            --cached-only \
-            --frozen \
-            scripts/compile.ts \
-            --target ${{ matrix.target }} \
-            --output dist/${{ matrix.artifact }}
-
-      # A cross-compiled binary cannot be run by the job that produced it, so
-      # the Linux x64 member is the one place a release can ask a binary it just
-      # built whether its packaged assets are there. Before the attestation:
-      # a build that cannot document its own components should never become an
-      # attested subject, and the whole matrix is `needs:` of `release`.
-      - name: Smoke test the packaged documentation
-        if: matrix.target == 'x86_64-unknown-linux-gnu'
-        run: deno run --allow-all --frozen scripts/smoke-documentation.ts dist/${{ matrix.artifact }}
-
-      # Between the compile and the upload, so the provenance covers the bytes
-      # this job produced and an unattested binary never enters the artifact set
-      # `release` downloads. The whole matrix is `needs:` of `release`, so a
-      # failed attestation withholds the release rather than warning about it.
-      - name: Attest ${{ matrix.artifact }}
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: dist/${{ matrix.artifact }}
-
-      - name: Upload build artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: ${{ matrix.artifact }}
-          path: dist/${{ matrix.artifact }}
-          if-no-files-found: error
+    permissions:
+      contents: read
+    uses: ./.github/workflows/bun-release-rehearsal.yml
+    with:
+      version: ${{ needs.preflight.outputs.version }}
 
   release:
     name: Publish release
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - name: Download all binaries
+      # For packages/cli/src/release-targets.ts alone — the one table that names
+      # what a release publishes and what `xmd upgrade` asks for. Checked out at
+      # the tag, so the set this job admits is the set this tag ships.
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+
+      # By name, so only the assembled set is promoted: the same run also holds
+      # the per-target candidates and the transfer packets, and a nameless
+      # download would merge all of them into the published files.
+      - name: Download the assembled release assets
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          name: bun-release-rehearsal
           path: dist
-          merge-multiple: true
 
-      - name: Generate checksums
-        working-directory: dist
-        run: sha256sum xmd-* > checksums.txt
+      # The artifact arrives with checksums the build job already verified, and
+      # this job verifies them again before it signs or publishes anything: the
+      # set is exactly the shipped table, every name appears exactly once, and
+      # every digest matches the bytes that are about to be uploaded. Failing
+      # here publishes nothing.
+      - name: Verify the received release assets against the shipped table
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          bun --no-install --no-env-file -e 'import { RELEASE_TARGETS } from "./packages/cli/src/release-targets.ts"; for (const row of RELEASE_TARGETS) console.log(row.artifact);' \
+            | sort > "$RUNNER_TEMP/expected-release-assets"
+          cd dist
+          { cat "$RUNNER_TEMP/expected-release-assets"; printf 'checksums.txt\n'; } \
+            | sort > "$RUNNER_TEMP/expected-release-files"
+          printf '%s\n' * | sort > "$RUNNER_TEMP/actual-release-files"
+          diff -u "$RUNNER_TEMP/expected-release-files" "$RUNNER_TEMP/actual-release-files"
+          # `|| [[ -n "$line" ]]` admits a final record with no newline after
+          # it. Without it `read` returns non-zero at that EOF and the body
+          # never runs, so a sixth unterminated duplicate line stays out of the
+          # name set this diffs — while sha256sum --check and the attestation
+          # both still read it, and the release publishes a checksums.txt that
+          # names an artifact twice.
+          while IFS= read -r line || [[ -n "$line" ]]; do
+            read -r digest name extra <<< "$line"
+            name=${name#\*}
+            [[ "$digest" =~ ^[0-9a-f]{64}$ && -z "$extra" ]]
+            printf '%s\n' "$name"
+          done < checksums.txt | sort > "$RUNNER_TEMP/checksummed-release-assets"
+          diff -u "$RUNNER_TEMP/expected-release-assets" "$RUNNER_TEMP/checksummed-release-assets"
+          sha256sum --check --strict checksums.txt
+
+      # One attestation over every executable the verified checksum set names,
+      # and checksums.txt is not one of its subjects — the file is the subject
+      # list, not a released artifact whose provenance anybody verifies. Taking
+      # the subjects from the file the step above proved byte-exact is what ties
+      # the provenance to these bytes; a glob would attest whatever happened to
+      # be in the directory instead.
+      #
+      # Before the publish, and the publish is the only step after it, so a
+      # failed attestation withholds the release rather than warning about it.
+      - name: Attest the release executables
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
 
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2

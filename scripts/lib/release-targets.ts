@@ -1,19 +1,22 @@
 /**
  * The release matrix, as flags rather than as prose.
  *
- * A release compiles five targets, and `deno compile --target` resolves the npm
+ * `deno compile --target` resolves the npm
  * packages of the platform it compiles *for*, not the one it runs on. Host
  * preparation caches the host's — measured: a `x86_64-unknown-linux-gnu`
  * compile on a prepared macOS tree fails on
- * `@msgpackr-extract/msgpackr-extract-linux-x64` under `--cached-only`. So each
- * matrix job prepares its own target's graph first, and every release compile
- * keeps `--cached-only --frozen` (#279).
+ * `@msgpackr-extract/msgpackr-extract-linux-x64` under `--cached-only`. So a
+ * cross-target compile prepares that target's graph first and keeps
+ * `--cached-only --frozen` (#279). `verify:clean` is the site that still does
+ * it, for one representative target; a release builds each executable on that
+ * target's own native runner instead.
  *
  * Which targets exist, what each one runs on and what its artifact is called
  * belong to `packages/cli/src/release-targets.ts`, because the shipped binary
  * needs the same answers to upgrade itself. This module owns what only the
  * release tooling needs on top of that table: the representative target, the
- * compile entrypoint, and the exact argv preparation runs. `release.yml` keeps
+ * compile entrypoint, and the exact argv preparation runs.
+ * `bun-release-rehearsal.yml` keeps
  * the matrix list GitHub fans out over. The "the release matrix and its mapping"
  * group in `scripts/tests/release-targets.test.ts` holds the two to exact set
  * equality, so a target can never be added in one place alone.
@@ -41,7 +44,7 @@ export const RELEASE_TARGETS: Record<string, Platform> = Object.fromEntries(
  */
 export const RELEASE_TARGET = "x86_64-unknown-linux-gnu";
 
-/** What a release compiles, and therefore what preparation caches the graph of. */
+/** What the canonical compile builds, and therefore what preparation caches the graph of. */
 export const RELEASE_ENTRYPOINT = "packages/cli/src/compiled.ts";
 
 /**
