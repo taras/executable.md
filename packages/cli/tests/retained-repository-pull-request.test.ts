@@ -26,6 +26,7 @@
  * journey is B9's and is not demonstrated here.
  */
 
+import { testManagedGitLockOptions } from "../../git/tests/support/managed-lock.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -872,6 +873,7 @@ function run(
     // Built the way the session builds it: one per-entry factory, called in the
     // entry's own task, for the owner the CLI derived.
     const installation = yield* replRepositoryInstallation(options.owner ?? OWNER, {
+      ...testManagedGitLockOptions(),
       operations: countingOperations(fixture, counted, options),
       identity: statedIdentity,
       ...(managed === undefined ? {} : { root: managed }),
@@ -2544,6 +2546,7 @@ describe("what an entry's assembly reaches", () => {
     const counted = counters();
     yield* scoped(function* (): Operation<void> {
       const installation = yield* replRepositoryInstallation(OWNER, {
+        ...testManagedGitLockOptions(),
         operations: countingOperations(fixture, counted, { refuseNative: true }),
         identity: statedIdentity,
         root: fixture.managed,
