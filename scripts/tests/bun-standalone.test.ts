@@ -74,7 +74,10 @@ import { FormResponder, submitForm } from "../../packages/web/src/responder.ts";
 import { portRefuses } from "../../packages/web/tests/server-support.ts";
 import { expectPackagedPlan } from "./packaged-plan-catalog.ts";
 import { compiledFormDispatchCases } from "./component-form-dispatch-cases.ts";
+import { compiledPlanCases } from "./support/compiled-plan-cases.ts";
+import { compiledPluginCases } from "./support/compiled-plugin-cases.ts";
 import { failingTestDiagnostics } from "./support/compiled-test-diagnostics.ts";
+import type { CompiledXmd } from "./support/compiled-xmd.ts";
 import { bridgeProgram, compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
 import { readWorkspaceManifests } from "../setup-bun-deps.ts";
@@ -209,6 +212,7 @@ interface Elsewhere {
     args: readonly string[],
     extra?: Record<string, string>,
     cwd?: string,
+    timeout?: number,
   ): Operation<ProcessResult>;
 }
 
@@ -229,8 +233,8 @@ function* useElsewhere(binary: string): Operation<Elsewhere> {
     directory,
     cache,
     packages,
-    *run(args, extra = {}, cwd = directory) {
-      const attempt = yield* timebox(TIMEOUT, () =>
+    *run(args, extra = {}, cwd = directory, timeout = TIMEOUT) {
+      const attempt = yield* timebox(timeout, () =>
         exec(shellQuote(binary), {
           arguments: [...args],
           cwd,
@@ -242,6 +246,26 @@ function* useElsewhere(binary: string): Operation<Elsewhere> {
       }
       return attempt.value;
     },
+  };
+}
+
+/** The executable as the cases shared with the Deno `dist/xmd` suites run it. */
+function* useCompiled(binary: string): Operation<CompiledXmd> {
+  const xmd = yield* useElsewhere(binary);
+  const settings = Object.entries({ PATH: xmd.directory, ...xmd.packages }).map(
+    ([name, value]) => `${name}=${shellQuote(value)}`,
+  );
+  return {
+    directory: xmd.directory,
+    binary,
+    run: (args, { env, timeout } = {}) => xmd.run(args, env, undefined, timeout),
+    source: (args, { env, timeout } = {}) =>
+      runCli([...args], {
+        cwd: xmd.directory,
+        env: { HOME: xmd.directory, ...xmd.packages, ...env },
+        timeout,
+      }).join(),
+    line: (args) => [...settings, ...[binary, ...args].map(shellQuote)].join(" "),
   };
 }
 
@@ -646,6 +670,9 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       },
     };
   });
+
+  compiledPlanCases(() => useCompiled(binary));
+  compiledPluginCases(() => useCompiled(binary));
 
   it("renders eval blocks as the source entrypoint does, installing nothing", function* () {
     const xmd = yield* useElsewhere(binary);
