@@ -1497,6 +1497,12 @@ by `xmd upgrade`, checks packaged documentation, and runs a document and the
 version command with an empty executable search directory. Each runner records
 a SHA-256 checksum of its binary.
 
+On macOS and Linux, each candidate reopens a managed REPL entry created by
+the published Deno-built v0.16.0 executable. The job checks the previous
+binary against that release's checksum and uses a fresh checkout and retained
+session root for the journey. The candidate answers with the recorded file
+value and leaves the offline edit in place. This journey uses a POSIX terminal.
+
 The final job checks the exact asset set against the shipped release-target
 table and verifies every downloaded binary against its runner checksum. It
 corrupts a scratch copy to check that verification refuses changed bytes. The

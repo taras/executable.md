@@ -283,8 +283,15 @@ const BUN_STANDALONE: RuntimeExclusion[] = [
   },
 ];
 
+const RELEASE_REHEARSAL: RuntimeExclusion = {
+  path: "scripts/tests/bun-retained-release.test.ts",
+  reason:
+    "the release rehearsal supplies two verified native executables and exercises retained REPL state across them on macOS and Linux",
+  issue: "https://github.com/taras/executable.md/issues/1834",
+};
+
 export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
-  deno: [...COMPILED_BINARY, ...BUN_STANDALONE],
+  deno: [...COMPILED_BINARY, ...BUN_STANDALONE, RELEASE_REHEARSAL],
   node: [
     ...DENO_ONLY_TOOLING,
     ...NODE_ONLY_REPOSITORY_PROVIDER,
@@ -296,8 +303,9 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
     },
     ...COMPILED_BINARY,
     ...BUN_STANDALONE,
+    RELEASE_REHEARSAL,
   ],
-  bun: [...DENO_ONLY_TOOLING, ...COMPILED_BINARY, ...BUN_TARGET_HOSTS],
+  bun: [...DENO_ONLY_TOOLING, ...COMPILED_BINARY, ...BUN_TARGET_HOSTS, RELEASE_REHEARSAL],
 };
 
 /** Node alone cannot run this one, so it belongs to no list Node shares with Bun. */
