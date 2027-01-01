@@ -29,6 +29,7 @@ import type { Operation, Result } from "effection";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { exec } from "@effectionx/process";
+import { bundleTestModule, cliRuntime } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { API, fileWriteSuccess } from "@executablemd/runtime";
 
@@ -409,19 +410,24 @@ describe("Tier FE — an Elicit loaded from another copy of core", () => {
   it("FE27c: asks a generated question with the fields this copy read", function* () {
     const directory = yield* useTempDirectory("loaded-elicit-");
     const bundle = join(directory, "Elicit.mjs");
-    const built = yield* exec("deno", {
-      arguments: [
-        "bundle",
-        "--external=*.node",
-        "--frozen",
-        "--node-modules-dir=none",
-        fileURLToPath(new URL("../src/components/Elicit.ts", import.meta.url)),
-        "--output",
-        bundle,
-      ],
-      cwd: fileURLToPath(new URL("../../../", import.meta.url)),
-    }).join();
-    expect(built.code).toBe(0);
+    const module = fileURLToPath(new URL("../src/components/Elicit.ts", import.meta.url));
+    if (cliRuntime() === "node") {
+      const built = yield* exec("deno", {
+        arguments: [
+          "bundle",
+          "--external=*.node",
+          "--frozen",
+          "--node-modules-dir=none",
+          module,
+          "--output",
+          bundle,
+        ],
+        cwd: fileURLToPath(new URL("../../../", import.meta.url)),
+      }).join();
+      expect(built.code).toBe(0);
+    } else {
+      yield* bundleTestModule(module, bundle);
+    }
     const loaded: unknown = yield* until(import(`file://${bundle}`));
     const fn: unknown = Reflect.get(Object(loaded), "default");
     const core = coreComponentDefinition("Elicit");
