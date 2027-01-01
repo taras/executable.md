@@ -5126,9 +5126,12 @@ function* drive(
       if (
         !focusMessage &&
         state.message === "" &&
-        // A narrow start reveals Sidekick on the same Entries landing route.
-        encodeLocation({ ...state.route, view: undefined }) ===
-          encodeLocation(initialRoute(execution.id)) &&
+        // An explicit Sidekick reading has the same composer on either landing.
+        encodeLocation({
+          ...state.route,
+          surface: state.route.view === "sidekick" ? "entries" : state.route.surface,
+          view: undefined,
+        }) === encodeLocation(initialRoute(execution.id)) &&
         reading.model.entries.at(-1)?.settled !== false &&
         unresolved.length === 0 &&
         !sidekick.recoveryPending

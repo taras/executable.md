@@ -357,8 +357,9 @@
     <File path="agent.cjs">{peer}</File>
     <XMD.Build checkout={checkout}>
       <Each in={[
-        {columns: 160, rows: 36, copies: 1, landing: "entries"},
-        {columns: 72, rows: 20, copies: 1, landing: "entries?view=sidekick"}
+        {columns: 160, rows: 36, copies: 1, landing: "entries", sessions: false},
+        {columns: 72, rows: 20, copies: 1, landing: "entries?view=sidekick", sessions: false},
+        {columns: 95, rows: 70, copies: 1, landing: "sessions?view=sidekick", sessions: true}
       ]} let="viewport">
         <XMD.Repl columns={viewport.columns} rows={viewport.rows} sidekick-agent="node ./agent.cjs" expectExit={true} as="closed">
           <Terminal.Type text="Check saved exchange." />
@@ -367,6 +368,11 @@
           <Terminal.Region name="sidekick-composer">
             <Terminal.WaitForText text="Send sidekick a message" />
           </Terminal.Region>
+          <If condition={viewport.sessions}>
+            <Terminal.WaitForText text="Sessions" row={0} as="sessions" />
+            <Terminal.Click at={sessions} />
+            <Repl.Focus.Message />
+          </If>
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
         <AssertEquals actual={closed.exitCode} expected={0} />
