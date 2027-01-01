@@ -1537,6 +1537,36 @@ archive, compares the same files with the recipe, requires the SDK's absence and
 completes an exchange. It does not run the Deno binary, whose carried files
 `smoke-claude-adapter.ts` checks for as long as that binary ships.
 
+#### The query document on Bun
+
+`<Query>` and `<Yaml>` load their engine, the `yq.rs` package, through a dynamic
+import. A distribution can lose the package or the import while everything else
+in it works. `scripts/lib/query-probe.ts` holds one document, its input and the
+exact lines it must print. The document reads a JSON file as text, decodes it
+with `from_json`, queries a globbed list, renders JSON and YAML, and prints an
+object, `false`, `null` and an empty list. The input carries a next-page marker,
+which must not be printed or followed. Each run starts in a directory holding
+only the document and its input, with no `yq` on `PATH`.
+
+`scripts/tests/query-distribution.test.ts` runs the same document from Deno and
+still runs. The table maps what it asserts to the Bun evidence.
+
+| Deno harness | Assertion | Bun evidence |
+| --- | --- | --- |
+| QD1 | Source Bun prints the exact lines | "selects and renders with the query engine from the source entrypoint" in `bun-standalone.test.ts` |
+| QD1 | Source Deno and source Node print them | None: those hosts are the subject |
+| QD2 | A compiled binary prints them with no checkout and nothing on `PATH` | "selects and renders with the query engine it carries" in `bun-standalone.test.ts` |
+| QD3 | The emitted core declares the pinned `yq.rs` and keeps its dynamic import | `scripts/verify-npm-bun.ts`, which reads the installed core and also requires that version to resolve from it |
+| QD3 | The packed closure, installed elsewhere, prints them under Bun | `scripts/verify-npm-bun.ts` |
+| QD3 | The packed closure prints them under Node | None: Node is the subject |
+| QD3 | dnt restores ACPX's generated declarations byte for byte | None: dnt's rewriting is the subject |
+
+The two suite cases run on every `standalone-bun` row. The verifier runs in the
+[release rehearsal](release-process-spec.md#npm-tarballs-for-a-bun-rehearsal),
+which a tag and a manual dispatch start, and not on a pull request. It starts the
+installed entry directly, because `bun run` adds the consumer's
+`node_modules/.bin` to `PATH` and `yq.rs` installs a `yq` there.
+
 ### Remeasurement and calibration
 
 Remeasure after any change to a corpus, the exclusions, or a runner command.

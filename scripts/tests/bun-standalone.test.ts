@@ -100,6 +100,7 @@ import type { CompiledXmd } from "../lib/compiled-xmd.ts";
 import { bridgeProgram, compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
 import { documentationProbe } from "../lib/documentation-probe.ts";
+import { queryProbe } from "../lib/query-probe.ts";
 import { readWorkspaceManifests } from "../setup-bun-deps.ts";
 import { embeddedAdapterIdentities } from "../../packages/acp/embedded-adapters.ts";
 import { verifyBunCredentialLauncher } from "../../packages/cli/tests/support/bun-credential-launcher.ts";
@@ -757,6 +758,19 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   it("answers the documentation probe a release runs", function* () {
     const xmd = yield* useCompiled(binary);
     yield* documentationProbe((args, cwd) => xmd.run(args, { cwd }));
+  });
+
+  it("selects and renders with the query engine it carries", function* () {
+    const xmd = yield* useElsewhere(binary);
+    yield* queryProbe((args, cwd) => xmd.run(args, {}, cwd));
+    expect(yield* until(readdir(xmd.cache))).toEqual([]);
+  });
+
+  it("selects and renders with the query engine from the source entrypoint", function* () {
+    const xmd = yield* useElsewhere(binary);
+    yield* queryProbe((args, cwd) =>
+      runCli(args, { cwd, env: { ...environment(xmd.directory), ...xmd.packages } }).join(),
+    );
   });
 
   it("renders eval blocks as the source entrypoint does, installing nothing", function* () {
