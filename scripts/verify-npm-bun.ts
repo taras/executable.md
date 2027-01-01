@@ -1,13 +1,16 @@
 /** Verify rehearsal tarballs in a consumer directory outside the checkout. */
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
+import type { ProcessResult } from "@effectionx/process";
 import { main, until } from "effection";
 import type { Operation } from "effection";
-import { readdir } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { publishableMembers } from "./lib/publishable-members.ts";
+import { queryProbe } from "./lib/query-probe.ts";
 import { useTempDirectory } from "./lib/temp-directory.ts";
 
 const ROOT = new URL("../", import.meta.url);
@@ -21,19 +24,43 @@ throw new Error("Installed packages did not expose the consumer API");
 }
 `;
 
-function* runBun(cwd: string, args: string[], env?: Record<string, string>): Operation<string> {
+function bun(cwd: string, args: string[], env?: Record<string, string>): Operation<ProcessResult> {
   const executable = "'" + process.execPath.replaceAll("'", "'\\''") + "'";
-  const result = yield* exec(executable, {
+  return exec(executable, {
     cwd,
     arguments: ["--no-env-file", ...args],
     ...(env === undefined ? {} : { env }),
   }).join();
+}
+
+function* runBun(cwd: string, args: string[], env?: Record<string, string>): Operation<string> {
+  const result = yield* bun(cwd, args, env);
   if (result.code !== 0) {
     throw new Error(
       result.stdout + result.stderr || `Bun exited with ${result.code ?? result.signal}`,
     );
   }
   return result.stdout.trim();
+}
+
+/** The installed core declares, resolves and imports the query engine the workspace pins. */
+function* verifyQueryEngine(consumer: string): Operation<void> {
+  const core = yield* until(realpath(join(consumer, "node_modules/@executablemd/core")));
+  const manifest = join(core, "package.json");
+  const declared = JSON.parse(yield* readTextFile(manifest)).dependencies["yq.rs"];
+  const { imports } = JSON.parse(yield* readTextFile(new URL("deno.json", ROOT)));
+  if (`npm:yq.rs@${declared}` !== imports["yq.rs"]) {
+    throw new Error(`Installed core must declare ${imports["yq.rs"]}, not ${declared}`);
+  }
+  const engine = createRequire(manifest).resolve("yq.rs/package.json");
+  const { version } = JSON.parse(yield* readTextFile(engine));
+  if (version !== declared) {
+    throw new Error(`Installed core must resolve yq.rs ${declared}, not ${version}`);
+  }
+  const emitted = yield* readTextFile(join(core, "esm/src/components/query-engine.js"));
+  if (!emitted.includes('import("yq.rs")')) {
+    throw new Error("Installed core does not import yq.rs on demand");
+  }
 }
 
 function* verify(version: string, tarballs: string): Operation<void> {
@@ -114,6 +141,15 @@ function* verify(version: string, tarballs: string): Operation<void> {
   ) {
     throw new Error("Installed xmd did not execute the consumer document");
   }
+  yield* verifyQueryEngine(consumer);
+  // The entry itself, from elsewhere: `bun run` puts the consumer's
+  // `node_modules/.bin` on PATH, and the engine's package installs a `yq` there.
+  const installedCli = join(consumer, "node_modules/@executablemd/cli");
+  const { bin } = JSON.parse(yield* readTextFile(join(installedCli, "package.json")));
+  const entry = join(installedCli, bin.xmd);
+  yield* queryProbe((args, cwd) =>
+    bun(cwd, ["--no-install", entry, ...args], { ...env, PATH: cwd }),
+  );
   const help = yield* runBun(consumer, [...cli, "syntax", "Plan"], env);
   if (!help.includes("### `<Plan>`") || !help.includes("Generate program text from a prompt.")) {
     throw new Error("Installed xmd did not describe its packaged Plan component");

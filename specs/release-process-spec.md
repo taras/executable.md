@@ -949,8 +949,13 @@ bun --no-install --no-env-file scripts/verify-npm-bun.ts 0.16.0 /path/to/new-dir
 The verifier requires the exact workspace package set and installs it with
 local overrides. It checks the installed names and versions, typechecks and
 runs a consumer of the public exports, then runs the installed CLI to check
-its version, document execution and packaged Plan help. Only installation
-uses the registry to resolve external dependencies.
+its version, document execution and packaged Plan help. It also proves the query
+engine arrives: the installed core declares the exact version the workspace
+pins, resolves that version and keeps the dynamic import that loads it. The
+installed CLI then runs [the query
+document](testing-spec.md#the-query-document-on-bun) from a directory holding
+nothing else, with no `yq` on `PATH`. Only installation uses the registry to
+resolve external dependencies.
 
 The rehearsal workflow uploads the verified tarballs as `bun-npm-rehearsal`, and
 those are the artifacts a tagged release publishes (§3). Each is named for the
@@ -1092,8 +1097,8 @@ directory: eval blocks against the source entrypoint, packaged documents and
 documentation, the compiled Plan and Plugin cases (§9), a build with the
 documents left out, help, formatting, a Plugin, a worker relaunch, a failing Markdown test with its progress and saved journals, a
 declaration made by a separately loaded core, one `<Fetch>` against a loopback
-server, [the documentation smoke's checks](#the-documentation-smoke), the
-[documents the `smoke` job runs
+server, [the documentation smoke's checks](#the-documentation-smoke), [the query
+document](testing-spec.md#the-query-document-on-bun), the [documents the `smoke` job runs
 directly](testing-spec.md#direct-smoke-steps-on-standalone-bun), and on POSIX a
 command's output arriving while it runs, a failed command
 ending the run, and repository composition with its contended and released
