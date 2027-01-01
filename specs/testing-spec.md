@@ -1362,7 +1362,9 @@ own shutdown is reported at the row's deadline rather than waited on. The POSIX
 rows also drive the REPL journeys the `smoke` job runs against `dist/xmd`: both
 issue journeys, push, pull request, files, both Repository placements and both
 Git placements. Every row runs the failing Markdown test whose progress and
-journals `test-diagnostics-compiled.test.ts` checks. One row of
+journals `test-diagnostics-compiled.test.ts` checks, and the cases
+`plan-component-compiled.test.ts` and `plugin-compiled.test.ts` register for
+`dist/xmd`; the one that runs `xmd plan` in a terminal is skipped on Windows. One row of
 `bun-standalone.test.ts` runs only on the Windows x64 row, because only that
 host can get it wrong: it installs Codex the way npm does, as a `.cmd` shim and
 the extensionless file beside it, in a directory on `PATH` holding a space and
