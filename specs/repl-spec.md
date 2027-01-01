@@ -4356,8 +4356,11 @@ provider or execution capability: a stored location is no right to continue an
 old conversation. It is encoded after every member that was canonical before it,
 so a location written before it existed still comes back out spelled exactly as
 it went in. A fresh ordinary REPL opens with focus in Message when the
-composer is available. On the Rounds landing location, use the latest request in
-the active conversation to decide reopen focus. See
+composer is available. On the Rounds landing location, and on the Sessions
+landing with an explicit `view=sidekick`, a completed successful exchange in the
+active conversation gives the empty Message composer initial focus. This applies
+only at startup; later redraws preserve the focused control. Use the latest
+request in the active conversation to decide reopen focus. See
 [completed exchange on reopen](./sidekick.test.md#completed-exchange-on-reopen) and
 [reopen focus exceptions](./sidekick.test.md#reopen-focus-exceptions).
 Pending recovery, an entry continuation, a saved draft and a selected entry
