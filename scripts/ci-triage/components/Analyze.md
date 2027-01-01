@@ -22,7 +22,7 @@ import { createContext } from "effection";
 
 const LiveEvidence = createContext("main-health.triage.evidence");
 const { source, repo } = props;
-const { jobs, gaps, scenarioSource } = yield* LiveEvidence.expect();
+const { jobs, gaps, scenarioSource, capture } = yield* LiveEvidence.expect();
 const runUrl = `https://github.com/${repo}/actions/runs/${source.run}`;
 const failed = ["failure", "timed_out", "startup_failure", "action_required"];
 const benchSteps = {
@@ -348,33 +348,45 @@ current listing does not hide the earlier failures already in the report.
 
 ```js persist ephemeral eval
 const judgments = [];
-yield* LiveEvidence.set({ candidates, scenarioSource, report, judgments });
+yield* LiveEvidence.set({ candidates, scenarioSource, capture, report, judgments });
 ```
 
 <ReviewPrompt source={props.source} repo={props.repo} model={props.model} effort={props.effort} />
 
 ```js ephemeral eval
-import { until } from "effection";
+import { withResolvers } from "effection";
+import { writeTextFile } from "@effectionx/fs";
+import process from "node:process";
 
 try {
-  const receipt = Deno.env.get("CI_TRIAGE_RECEIPT");
+  const receipt = process.env.CI_TRIAGE_RECEIPT;
   if (receipt) {
     const attempt = props.source.first;
     const reviewed = judgments.filter((row) => row.attempt === attempt);
     const pending = candidates.filter((row) => row.attempt === attempt).length - reviewed.length;
     if (reviewed.length || (pending && attempt === props.source.attempt)) {
-      yield* until(Deno.writeTextFile(receipt, JSON.stringify({
+      yield* writeTextFile(receipt, JSON.stringify({
         source: props.source,
         judgments: reviewed.slice(0, 4),
         omitted: Math.max(0, reviewed.length - 4),
         pending,
-      })));
+      }));
     }
   }
-  const bytes = new TextEncoder().encode(report.join("\n") + "\n");
-  let offset = 0;
-  while (offset < bytes.length) {
-    offset += yield* until(Deno.stdout.write(bytes.subarray(offset)));
+  const written = withResolvers();
+  const onError = (error) => written.reject(error);
+  process.stdout.on("error", onError);
+  try {
+    process.stdout.write(report.join("\n") + "\n", (error) => {
+      if (error) {
+        written.reject(error);
+      } else {
+        written.resolve();
+      }
+    });
+    yield* written.operation;
+  } finally {
+    process.stdout.off("error", onError);
   }
 } catch {
   throw new Error("Could not write the CI triage report.");

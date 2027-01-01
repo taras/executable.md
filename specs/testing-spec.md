@@ -1161,6 +1161,12 @@ that entry's Stop has joined, the slot can be taken again. Node supplies no
 repository provider, so its shard runs the same witness in one joined
 `deno test` child.
 
+`scripts/tests/ci-triage.test.ts` runs the production triage documents through
+the Bun source entrypoint under Bun, with its fake `gh` and `codex` on the same
+executable. Programs named `deno` and `node` that always fail come first on that
+run's `PATH`, so the Bun shard needs neither runtime. The Deno and Node shards
+run the documents through the Deno entrypoint.
+
 A malformed runtime, index, or count is refused before any test process starts.
 
 A numeric failure does not prevent the files assigned after it: the shard
