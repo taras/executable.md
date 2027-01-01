@@ -443,9 +443,15 @@ describe("the CI smoke job", () => {
     expect(smoke.if).toBeUndefined();
     const build = smoke.steps.findIndex((step) => step.run === "deno task xmd run README.md#Build");
     expect(build).toBeGreaterThanOrEqual(0);
-    // The standalone Bun build's suite has a job of its own.
+    // The standalone Bun build's suites have a job of their own, and the release
+    // rehearsal runs the one that needs published executables.
+    const rehearsed = "scripts/tests/bun-retained-release.test.ts";
+    expect(yield* readTextFile(RELEASE_BUILD_WORKFLOW)).toContain(
+      `bun test --timeout=300000 ${rehearsed}\n`,
+    );
     const compiledOnly = exclusions.deno.filter(
       ({ path }) =>
+        path !== rehearsed &&
         !STANDALONE_BUN_SUITES.includes(path) &&
         exclusions.bun.some((entry) => entry.path === path),
     );
