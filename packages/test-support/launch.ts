@@ -31,6 +31,28 @@ export function cliRuntime(): "deno" | "bun" | "node" {
   return Reflect.has(globalThis, "Bun") ? "bun" : "node";
 }
 
+/** Build an independently evaluated copy of a module for identity tests. */
+export function* bundleTestModule(input: string, output: string): Operation<void> {
+  const runtime = cliRuntime();
+  if (runtime === "node") {
+    throw new Error("The loaded-copy test requires a Bun or Deno bundler");
+  }
+  const args =
+    runtime === "bun"
+      ? [
+          "--no-install",
+          "--no-env-file",
+          "build",
+          "--target=bun",
+          "--format=esm",
+          "--outfile",
+          output,
+          input,
+        ]
+      : ["bundle", "--frozen", "--node-modules-dir=none", input, "--output", output];
+  yield* exec(shellQuote(process.execPath), { arguments: args, cwd: ROOT }).expect();
+}
+
 /**
  * What launches one of this repository's own TypeScript modules as a process of
  * its own under the host runtime.

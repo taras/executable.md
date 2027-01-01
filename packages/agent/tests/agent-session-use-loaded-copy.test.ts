@@ -22,17 +22,15 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { ensure, resource, until } from "effection";
 import type { Operation } from "effection";
-import { exec } from "@effectionx/process";
+import { bundleTestModule } from "@executablemd/test-support/launch";
 import { rm } from "@effectionx/fs";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import process from "node:process";
 import { fileURLToPath } from "node:url";
 import type { Session, SessionConfiguration } from "../src/agent-api.ts";
 import { claimsConfiguration, configurationOf, isSessionUse } from "../src/session-use.ts";
 
-const REPOSITORY = fileURLToPath(new URL("../../..", import.meta.url));
 const SESSION_USE_MODULE = fileURLToPath(new URL("../src/session-use.ts", import.meta.url));
 
 const SESSION: Session = { sessionKey: "xmd:v1:review", cwd: "/repo" };
@@ -94,22 +92,7 @@ function useSeparateCopy(): Operation<LoadedCopy> {
     yield* ensure(() => rm(directory, { recursive: true, force: true }));
     const bundle = join(directory, "session-use.js");
 
-    // `process.execPath` under Deno is the deno binary, so the driver stays
-    // typed against node:process rather than a runtime global.
-    const built = yield* exec(process.execPath, {
-      arguments: [
-        "bundle",
-        "--frozen",
-        "--node-modules-dir=none",
-        SESSION_USE_MODULE,
-        "--output",
-        bundle,
-      ],
-      cwd: REPOSITORY,
-    }).join();
-    if (built.code !== 0) {
-      throw new Error(`could not bundle the session-use module:\n${built.stdout}${built.stderr}`);
-    }
+    yield* bundleTestModule(SESSION_USE_MODULE, bundle);
 
     const copy = loadedCopy(yield* until(import(`file://${bundle}`)));
     if (copy === undefined) {
