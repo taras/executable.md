@@ -1327,7 +1327,9 @@ suite also runs the journeys the `smoke` job's `scripts/smoke-foreground.ts`,
 loaded core and `<Fetch>`. Progressive output, fail-fast and repository
 composition run `bash` blocks with the system's commands, so they run on the
 POSIX rows. The suite also runs the documents the `smoke` job's own steps run, as
-[the table below](#direct-smoke-steps-on-standalone-bun) maps them. One row of
+[the table below](#direct-smoke-steps-on-standalone-bun) maps them, and a Claude
+turn's retained usage, as [the table after
+it](#claude-smoke-scripts-on-standalone-bun) maps it. One row of
 `bun-standalone.test.ts` runs only on the Windows x64 row, because only that
 host can get it wrong: it installs Codex the way npm does, as a `.cmd` shim and
 the extensionless file beside it, in a directory on `PATH` holding a space and
@@ -1455,11 +1457,40 @@ a temporary directory. The inline journey compares that directory's listing
 before and after its runs. The secret journey also requires that a refused
 credential reach neither output channel.
 
-Two steps have no equivalent among these. `smoke-claude-adapter.ts` checks the
-adapter archive the Deno binary materializes and runs with Node, which the Bun
-executable replaces with a worker of its own. `smoke-prompt-usage.ts` checks the
-usage a Claude turn retains through that adapter, and that a run without
-`--journal` leaves nothing behind.
+#### Claude smoke scripts on standalone Bun
+
+`scripts/smoke-claude-adapter.ts` and `scripts/smoke-prompt-usage.ts` run a Claude
+turn that the Deno binary answers through the adapter archive it carries. The Bun
+executable [answers that turn with its own
+worker](acp-client-spec.md#adapter-snapshots), so the same product behavior has a
+different witness. These cases run on every `standalone-bun` row. The Deno steps
+still run.
+
+In this table, *Claude case* is "answers for Claude itself, with no Node to run the
+carried archive" in `bun-standalone.test.ts`. *Usage case* is
+`bridgedUsageJourney` in `scripts/tests/support/bridged-usage-journey.ts`.
+
+| Deno assertion | Standalone Bun evidence |
+| --- | --- |
+| The run exits zero and prints the answer | Usage case |
+| The selected Claude executable received the prompt | Usage case, which reads the prompt's text from the executable's own log |
+| `~/.xmd/adapters` holds the recipe's payload digest | Claude case: the session names the worker and its dialect, and `~/.xmd/adapters` does not exist |
+| Every installed adapter file matches the recipe, and the original SDK is absent | None: the executable installs no adapter files |
+| A run without `--journal` leaves only its document | Usage case, which also finds no retained Prompt anywhere in the run's home |
+| A run with `--journal` retains one Prompt | Usage case |
+| The retained host is `compiled` and the adapter is `0.70.0` | Usage case: the complete provenance, whose adapter is `xmd-bridge`. The Codex case compares the same value |
+| The usage names a provider message | Usage case: the message is in the saved conversation that the usage also names, and the provider session is the one the executable was started for |
+| The response reading is exact | Usage case: every reading and the complete coverage |
+
+The scripted executable reports a different number for every counter, and a
+per-model tally that differs from the turn's own, so a reading taken from the
+wrong counter or view fails.
+
+The installed-file check belongs to hosts that run the archive with Node. "AM
+Claude" in `packages/acp/tests/adapter-materialization.test.ts` installs the
+archive, compares the same files with the recipe, requires the SDK's absence and
+completes an exchange. It does not run the Deno binary, whose carried files
+`smoke-claude-adapter.ts` checks for as long as that binary ships.
 
 ### Remeasurement and calibration
 

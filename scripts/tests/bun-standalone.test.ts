@@ -76,6 +76,7 @@ import { expectPackagedPlan } from "./packaged-plan-catalog.ts";
 import { compiledFormDispatchCases } from "./component-form-dispatch-cases.ts";
 import { compiledPlanCases } from "./support/compiled-plan-cases.ts";
 import { compiledPluginCases } from "./support/compiled-plugin-cases.ts";
+import { bridgedProvenance, bridgedUsageJourney } from "./support/bridged-usage-journey.ts";
 import {
   agentJourney,
   attachedServicesJourney,
@@ -217,6 +218,32 @@ function* build(assets?: readonly string[]): Operation<string> {
   const binary = join(yield* useTempDirectory("xmd-bun-standalone-"), WINDOWS ? "xmd.exe" : "xmd");
   yield* compileBun({ output: binary, ...(assets === undefined ? {} : { assets }) });
   return binary;
+}
+
+/**
+ * Compile a scripted provider CLI, so that no row needs the interpreter its
+ * shebang names.
+ */
+function* compileDouble(fixture: string, output: string, cache: string): Operation<void> {
+  const built = yield* exec(shellQuote(process.execPath), {
+    arguments: [
+      "--no-install",
+      "build",
+      "--compile",
+      join(ROOT, "packages/acp/tests/fixtures", fixture),
+      "--outfile",
+      output,
+    ],
+    cwd: ROOT,
+    env: { ...process.env, BUN_INSTALL_CACHE_DIR: cache },
+  }).join();
+  expect([built.code, built.stderr]).toEqual([0, ""]);
+}
+
+/** The release this checkout builds, as the executable names itself. */
+function* releaseVersion(): Operation<string> {
+  const manifest: unknown = JSON.parse(yield* readTextFile(join(ROOT, "packages/cli/deno.json")));
+  return String(Reflect.get(Object(manifest), "version"));
 }
 
 function* useElsewhere(binary: string): Operation<Elsewhere> {
@@ -1171,19 +1198,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const xmd = yield* useElsewhere(binary);
     const doubles = yield* useTempDirectory("xmd-bun-codex-double-");
     const codex = join(doubles, WINDOWS ? "codex.exe" : "codex");
-    const built = yield* exec(shellQuote(process.execPath), {
-      arguments: [
-        "--no-install",
-        "build",
-        "--compile",
-        join(ROOT, "packages/acp/tests/fixtures/fake-codex-app-server.cjs"),
-        "--outfile",
-        codex,
-      ],
-      cwd: ROOT,
-      env: { ...process.env, BUN_INSTALL_CACHE_DIR: doubles },
-    }).join();
-    expect([built.code, built.stderr]).toEqual([0, ""]);
+    yield* compileDouble("fake-codex-app-server.cjs", codex, doubles);
 
     const state = join(xmd.directory, "codex-state");
     yield* ensureDir(join(state, "holders"));
@@ -1311,6 +1326,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
         kind: "reject_once",
       },
     ];
+    const release = yield* releaseVersion();
     const retained = function (record: Record<string, unknown>, optionId: string): void {
       expect(record["permissions"]).toEqual([
         {
@@ -1324,9 +1340,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       // Two reports of one compaction and one of another: two confirmations.
       expect(record["contextCompactions"]).toBe(2);
       const usage = Object(record["usage"]);
-      expect(Reflect.get(Object(usage["provenance"]), "adapter")).toEqual({
-        version: "xmd-bridge",
-      });
+      expect(usage["provenance"]).toEqual(bridgedProvenance(release));
       const readings = Array.isArray(usage["readings"]) ? usage["readings"] : [];
       // The last internal request, net of cached input, with reasoning apart —
       // and what the turn said it meant, rather than that it is unknown.
@@ -1378,10 +1392,6 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     expect((yield* until(readFile(binary, "utf8"))).includes(program)).toBe(true);
     // A launch naming this release and the snapshot without that program is
     // what another build of this release would write, and is refused.
-    const release = Reflect.get(
-      Object(JSON.parse(yield* readTextFile(join(ROOT, "packages/cli/deno.json")))),
-      "version",
-    );
     const replaced = yield* xmd.run([
       "__xmd-acp-bridge",
       "codex",
@@ -1414,19 +1424,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const xmd = yield* useElsewhere(binary);
     const doubles = yield* useTempDirectory("xmd-bun-claude-double-");
     const claude = join(doubles, WINDOWS ? "claude.exe" : "claude");
-    const built = yield* exec(shellQuote(process.execPath), {
-      arguments: [
-        "--no-install",
-        "build",
-        "--compile",
-        join(ROOT, "packages/acp/tests/fixtures/fake-claude-stream-cli.cjs"),
-        "--outfile",
-        claude,
-      ],
-      cwd: ROOT,
-      env: { ...process.env, BUN_INSTALL_CACHE_DIR: doubles },
-    }).join();
-    expect([built.code, built.stderr]).toEqual([0, ""]);
+    yield* compileDouble("fake-claude-stream-cli.cjs", claude, doubles);
 
     const log = join(xmd.directory, "claude.jsonl");
     const provider = {
@@ -1560,6 +1558,14 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     }
   });
 
+  it("retains a Claude turn's exact usage only in the journal a run asked for", function* () {
+    const xmd = yield* useCompiled(binary);
+    const doubles = yield* useTempDirectory("xmd-bun-usage-double-");
+    const claude = join(doubles, WINDOWS ? "claude.exe" : "claude");
+    yield* compileDouble("fake-claude-stream-cli.cjs", claude, doubles);
+    yield* bridgedUsageJourney(xmd, claude, yield* releaseVersion());
+  });
+
   /**
    * The one launch only Windows can get wrong, on the only host that runs it.
    *
@@ -1586,19 +1592,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       const xmd = yield* useElsewhere(binary);
       const doubles = yield* useTempDirectory("xmd-bun-codex-shim-");
       const codex = join(doubles, "codex.exe");
-      const built = yield* exec(shellQuote(process.execPath), {
-        arguments: [
-          "--no-install",
-          "build",
-          "--compile",
-          join(ROOT, "packages/acp/tests/fixtures/fake-codex-app-server.cjs"),
-          "--outfile",
-          codex,
-        ],
-        cwd: ROOT,
-        env: { ...process.env, BUN_INSTALL_CACHE_DIR: doubles },
-      }).join();
-      expect([built.code, built.stderr]).toEqual([0, ""]);
+      yield* compileDouble("fake-codex-app-server.cjs", codex, doubles);
 
       const shimmed = join(doubles, "npm global (x86)");
       yield* ensureDir(shimmed);
