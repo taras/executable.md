@@ -284,12 +284,6 @@ const COMPILED_BINARY: RuntimeExclusion[] = [
  */
 const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
   {
-    path: "packages/cli/tests/retained-repository-lifecycle.test.ts",
-    reason:
-      "holds managed slots and the retired common-directory sidecar under kernel-released exclusive advisory locks taken through the Deno runtime, and spawns a second Deno process to hold one across processes; Node and Bun expose no equivalent",
-    issue: DERIVED_SCOPE,
-  },
-  {
     path: "packages/cli/tests/testing-execution-host-native.test.ts",
     reason:
       'its subject is the configured native Plugin an isolated run child initializes, which comes from @executablemd/git/deno and which only Deno and the compiled binary configure. What a child does with the *selected* value — that a test root hands its host="run" child what the host chose, reinstalled in the child\'s own scope after its working directory — is proven portably by packages/cli/tests/testing-execution-host.test.ts, which runs everywhere',
@@ -392,6 +386,13 @@ exclusions.node.push({
   reason:
     "every case takes a kernel advisory lock and races it against real processes. Deno takes one through `Deno.FsFile` and Bun through `bun:ffi`; Node exposes neither, so there is no lock to exercise",
   issue: "https://github.com/taras/executable.md/issues/1831",
+});
+
+exclusions.node.push({
+  path: "packages/cli/tests/retained-repository-lifecycle.test.ts",
+  reason:
+    "holds managed slots and the retired common-directory sidecar under kernel-released exclusive advisory locks, and launches a second process of the invoking runtime to hold one across processes; Deno and Bun provide real lock openers, while Node exposes no equivalent",
+  issue: DERIVED_SCOPE,
 });
 
 exclusions.node.push(

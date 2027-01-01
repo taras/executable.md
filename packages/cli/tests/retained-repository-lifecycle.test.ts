@@ -48,6 +48,15 @@ import { collect, Elicitation } from "@executablemd/core";
 import { Execution } from "@executablemd/core/api";
 import { executeInstalled } from "@executablemd/core/host";
 import { useAdvisoryLock } from "@executablemd/git/deno";
+import type { AdvisoryLockOpener } from "@executablemd/git/deno";
+import {
+  testManagedGitLockOpener,
+  testManagedGitLockOptions,
+} from "../../git/tests/support/managed-lock.ts";
+import { runtimeModuleBase } from "@executablemd/test-support/launch";
+import { spawn as spawnChild } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { useReplRepositoryRecording } from "../src/repl/repositories/deno/provider.ts";
 import { admitReplRepositoryHistory } from "../src/repl/repositories/admission.ts";
 import { repositorySlot, worktreeSlot } from "@executablemd/git/deno";
@@ -238,6 +247,7 @@ function entry(
    * those rows are already about.
    */
   root?: string,
+  lockOpener?: AdvisoryLockOpener,
 ): Operation<Run> {
   return scoped(function* (): Operation<Run> {
     const path = join(checkout, "entry.md");
@@ -270,6 +280,8 @@ function entry(
       *init(_args, next): Operation<void> {
         yield* useReplRepositoryRecording({
           operations: countingOperations(counted),
+          ...testManagedGitLockOptions(),
+          ...(lockOpener === undefined ? {} : { lockOpener }),
           ...(root === undefined ? {} : { root }),
         });
         yield* next();
@@ -381,6 +393,9 @@ describe("the holds an entry takes on the checkout it is working in", () => {
         ].join("\n"),
         yield* useJournalStream(join(fixture.checkout, "entry.md")),
         second,
+        undefined,
+        undefined,
+        observed.opener(),
       );
 
       // The `<Dir>` and everything after it ran and was retained, exactly as it
@@ -416,6 +431,9 @@ describe("the holds an entry takes on the checkout it is working in", () => {
       ['<Dir path="made">', '<File path="inside.md">inside</File>', "</Dir>"].join("\n"),
       yield* useJournalStream(join(fixture.checkout, "entry.md")),
       counted,
+      undefined,
+      undefined,
+      observed.opener(),
     );
 
     expect(performed.refusal).toBe(undefined);
@@ -456,9 +474,8 @@ describe("the holds an entry takes on the checkout it is working in", () => {
     let probe: HoldingChild | undefined;
 
     yield* scoped(function* (): Operation<void> {
-      // A child that holds the sidecar and does not exit when its standard
-      // input closes, so `finish()` gets past the close and suspends on the
-      // status wait — which is where a cancellation lands.
+      // This holder stays alive after stdin closes, so cancellation lands
+      // while finish waits for the child to exit.
       const child = yield* holdingChild(lock, { ignoreStdin: true });
       probe = child;
       expect(yield* child.locked()).toBe("locked");
@@ -473,7 +490,9 @@ describe("the holds an entry takes on the checkout it is working in", () => {
     // the independent evidence that the child was killed and joined.
     expect(probe?.alive()).toBe(false);
     yield* scoped(function* (): Operation<void> {
-      expect(yield* useAdvisoryLock(lock)).not.toBe(undefined);
+      expect(yield* useAdvisoryLock(lock, testManagedGitLockOptions().lockOpener)).not.toBe(
+        undefined,
+      );
     });
   });
 
@@ -484,7 +503,7 @@ describe("the holds an entry takes on the checkout it is working in", () => {
 
     yield* scoped(function* (): Operation<void> {
       const task = yield* spawn(function* (): Operation<void> {
-        const file = yield* useAdvisoryLock(lock);
+        const file = yield* useAdvisoryLock(lock, testManagedGitLockOptions().lockOpener);
         // Acquired before the halt, so this cancels a holder rather than a
         // caller that had not reached the descriptor yet.
         expect(file).not.toBe(undefined);
@@ -498,7 +517,9 @@ describe("the holds an entry takes on the checkout it is working in", () => {
     // Available immediately afterwards, in this same process, where a
     // still-open descriptor would still hold it.
     yield* scoped(function* (): Operation<void> {
-      expect(yield* useAdvisoryLock(lock)).not.toBe(undefined);
+      expect(yield* useAdvisoryLock(lock, testManagedGitLockOptions().lockOpener)).not.toBe(
+        undefined,
+      );
     });
   });
 
@@ -615,7 +636,9 @@ describe("the holds an entry takes on the checkout it is working in", () => {
         );
       });
       yield* acquired.operation;
-      expect(yield* useAdvisoryLock(retired)).not.toBe(undefined);
+      expect(yield* useAdvisoryLock(retired, testManagedGitLockOptions().lockOpener)).not.toBe(
+        undefined,
+      );
 
       // Watched from here, after the holder has its descriptors: what these two
       // continuations do is the subject.
@@ -629,6 +652,7 @@ describe("the holds an entry takes on the checkout it is working in", () => {
         readAgain,
         answeringOnce(),
         managed,
+        observed.opener(),
       );
       expect(read.refusal).toBe(undefined);
       expect(readAgain.reads).toEqual(["probe.md"]);
@@ -646,6 +670,7 @@ describe("the holds an entry takes on the checkout it is working in", () => {
         writeAgain,
         answeringOnce(),
         managed,
+        observed.opener(),
       );
       expect(wrote.refusal).toBe(undefined);
       expect(writeAgain.writes).toEqual(["later.md"]);
@@ -685,7 +710,7 @@ describe("the holds an entry takes on the checkout it is working in", () => {
       // An ordinary owner of that placement, holding its slot under the root
       // the placement was selected under.
       const slot = repositorySlot(managedA, origin, "project");
-      const held = yield* useLeases(managedA);
+      const held = yield* useLeases(managedA, testManagedGitLockOptions().lockOpener);
       yield* held.hold("repository", slot, 'repository "project"');
 
       // The positive control: a second independent acquisition of the same
@@ -694,7 +719,7 @@ describe("the holds an entry takes on the checkout it is working in", () => {
       let control: string | undefined;
       try {
         yield* scoped(function* (): Operation<void> {
-          const competing = yield* useLeases(managedA);
+          const competing = yield* useLeases(managedA, testManagedGitLockOptions().lockOpener);
           yield* competing.hold("repository", slot, 'repository "project"');
         });
       } catch (error) {
@@ -774,7 +799,7 @@ describe("the holds an entry takes on the checkout it is working in", () => {
 
     yield* scoped(function* (): Operation<void> {
       // An ordinary owner of that worktree's slot.
-      const held = yield* useLeases(managed);
+      const held = yield* useLeases(managed, testManagedGitLockOptions().lockOpener);
       yield* held.hold("worktree", slot, 'worktree "observed"');
 
       // The positive control: a second independent acquisition of the same
@@ -783,7 +808,7 @@ describe("the holds an entry takes on the checkout it is working in", () => {
       let control: string | undefined;
       try {
         yield* scoped(function* (): Operation<void> {
-          const competing = yield* useLeases(managed);
+          const competing = yield* useLeases(managed, testManagedGitLockOptions().lockOpener);
           yield* competing.hold("worktree", slot, 'worktree "observed"');
         });
       } catch (error) {
@@ -834,7 +859,7 @@ describe("the holds an entry takes on the checkout it is working in", () => {
       // A held descriptor: nothing is released while the scope that took it is
       // still running, and leaving it unlocks and closes once each.
       yield* scoped(function* (): Operation<void> {
-        expect(yield* useAdvisoryLock(lock)).not.toBe(undefined);
+        expect(yield* useAdvisoryLock(lock, observed.opener())).not.toBe(undefined);
         expect(observed.events()).toEqual(["open", "lock"]);
       });
       expect(observed.events()).toEqual(["open", "lock", "unlock", "close"]);
@@ -842,7 +867,7 @@ describe("the holds an entry takes on the checkout it is working in", () => {
       // A refused descriptor, against a real holder.
       const acquired = withResolvers<void>();
       yield* spawn(function* (): Operation<void> {
-        expect(yield* useAdvisoryLock(lock)).not.toBe(undefined);
+        expect(yield* useAdvisoryLock(lock, observed.opener())).not.toBe(undefined);
         acquired.resolve();
         yield* suspend();
       });
@@ -850,7 +875,7 @@ describe("the holds an entry takes on the checkout it is working in", () => {
       observed.forget();
 
       yield* scoped(function* (): Operation<void> {
-        expect(yield* useAdvisoryLock(lock)).toBe(undefined);
+        expect(yield* useAdvisoryLock(lock, observed.opener())).toBe(undefined);
         // Closed already, inside the scope that asked: a descriptor holding
         // nothing has nothing to release, and keeping it open until teardown
         // would cost a refusal a handle it never acquired. Observing the close
@@ -869,7 +894,7 @@ describe("the holds an entry takes on the checkout it is working in", () => {
       yield* scoped(function* (): Operation<void> {
         let raised: Error | undefined;
         try {
-          yield* useAdvisoryLock(lock);
+          yield* useAdvisoryLock(lock, observed.opener());
         } catch (error) {
           raised = error instanceof Error ? error : new Error(String(error));
         }
@@ -1017,7 +1042,9 @@ describe("the holds an entry takes on the checkout it is working in", () => {
         );
       });
       yield* acquired.operation;
-      expect(yield* useAdvisoryLock(retired)).not.toBe(undefined);
+      expect(yield* useAdvisoryLock(retired, testManagedGitLockOptions().lockOpener)).not.toBe(
+        undefined,
+      );
 
       const observed = yield* useObservedDescriptors();
       const after = counters();
@@ -1028,6 +1055,7 @@ describe("the holds an entry takes on the checkout it is working in", () => {
         after,
         answeringOnce(),
         managed,
+        observed.opener(),
       );
 
       // The completed Add replayed with no native work and the new one ran
@@ -1118,37 +1146,18 @@ interface ObservedDescriptors {
   forget(): void;
   /** Make the next lock attempt throw, which is a partial acquisition. */
   failLock(): void;
+  opener(): AdvisoryLockOpener;
 }
 
-/**
- * Watch the native boundary the advisory helper reaches through.
- *
- * `advisory-lock.ts` reads its runtime off the global and depends on three
- * methods of what `openSync` hands back, so wrapping that one function is
- * enough to see every open, lock attempt, unlock and close without the
- * production module gaining a seam of its own. The real descriptor still does
- * the work; this only records what was asked of it.
- *
- * The restore is registered before the substitution, so a cancelled or failed
- * row puts the host's own function back.
- */
+/** Wrap the selected production opener while keeping its real descriptor. */
 function useObservedDescriptors(): Operation<ObservedDescriptors> {
   return resource<ObservedDescriptors>(function* (provide) {
-    const runtime: unknown = Reflect.get(globalThis, "Deno");
-    const original: unknown = Reflect.get(Object(runtime), "openSync");
-    if (typeof original !== "function") {
-      throw new Error("this host opens no files, so there is no descriptor to observe");
-    }
+    const original = testManagedGitLockOpener();
     let events: string[] = [];
     let paths: string[] = [];
     let throwing = false;
-
-    yield* ensure(() => {
-      Reflect.set(Object(runtime), "openSync", original);
-    });
-
-    Reflect.set(Object(runtime), "openSync", (path: string, options: unknown) => {
-      const file = Reflect.apply(original, runtime, [path, options]);
+    const opener: AdvisoryLockOpener = (path) => {
+      const file = original(path);
       events.push("open");
       paths.push(path);
       return {
@@ -1157,20 +1166,20 @@ function useObservedDescriptors(): Operation<ObservedDescriptors> {
             events.push("lock-threw");
             throw new Error("this host refused to lock");
           }
-          const locked = Reflect.apply(Reflect.get(Object(file), "tryLockSync"), file, [exclusive]);
+          const locked = file.tryLockSync(exclusive);
           events.push(locked === true ? "lock" : "refused");
           return locked === true;
         },
         unlockSync(): void {
           events.push("unlock");
-          Reflect.apply(Reflect.get(Object(file), "unlockSync"), file, []);
+          file.unlockSync();
         },
         close(): void {
           events.push("close");
-          Reflect.apply(Reflect.get(Object(file), "close"), file, []);
+          file.close();
         },
       };
-    });
+    };
 
     yield* provide({
       events: () => [...events],
@@ -1182,6 +1191,7 @@ function useObservedDescriptors(): Operation<ObservedDescriptors> {
       failLock(): void {
         throwing = true;
       },
+      opener: () => opener,
     });
   });
 }
@@ -1196,92 +1206,84 @@ interface HoldingChild {
   alive(): boolean;
 }
 
-/**
- * Start a process that locks this path and waits.
- *
- * The reaping cleanup is registered *before* the child exists, which is rule
- * 16's ownership order: a scope halted between the spawn and the registration
- * would otherwise leave a process nothing owns. It waits for the child's own
- * status rather than for the signal to be accepted, because a kill that was
- * sent is not a process that has gone.
- */
+/** Start the production lock holder through the runtime that owns this test. */
 function holdingChild(
   lock: string,
   options: { readonly ignoreStdin?: boolean } = {},
 ): Operation<HoldingChild> {
   return resource<HoldingChild>(function* (provide) {
-    let child: Deno.ChildProcess | undefined;
-    /**
-     * Set once the child's own status has resolved, and never before.
-     *
-     * `finish()` suspends twice — closing stdin, then waiting for the status —
-     * and a cancellation landing on either of those is exactly when this
-     * cleanup is needed. Declaring completion on the way *into* those waits
-     * would switch the cleanup off while the process was still running, which
-     * is registering cleanup before the spawn and then disowning the result.
-     */
+    const module = fileURLToPath(
+      new URL("./fixtures/retained-repository-lock-holder.ts", import.meta.url),
+    );
+    const [command, ...base] = runtimeModuleBase(module, true);
+    if (command === undefined) {
+      throw new Error("the current runtime has no process launcher");
+    }
+    let child: ChildProcessWithoutNullStreams | undefined;
     let gone = false;
+    let output = "";
+    const report = withResolvers<string>();
+    const closed = withResolvers<void>();
+
+    function onOutput(chunk: string): void {
+      output += chunk;
+      const newline = output.indexOf("\n");
+      if (newline >= 0) {
+        report.resolve(output.slice(0, newline));
+      }
+    }
+
+    function onInputError(error: Error): void {
+      report.reject(error);
+    }
+
+    function onExit(code: number | null, signal: NodeJS.Signals | null): void {
+      gone = true;
+      report.reject(new Error("the holder exited before reporting its lock"));
+      if (code === 0 || signal === "SIGKILL") {
+        closed.resolve();
+      } else {
+        closed.reject(new Error(`lock holder exited with ${code ?? signal}`));
+      }
+    }
+
     yield* ensure(function* (): Operation<void> {
-      if (child === undefined || gone) {
+      if (child === undefined) {
         return;
       }
       try {
-        child.kill();
-      } catch {
-        // Already gone, which is the ordinary case once stdin closed.
+        if (!gone) {
+          child.kill("SIGKILL");
+          yield* closed.operation;
+        }
+      } finally {
+        child.off("close", onExit);
+        child.off("error", onInputError);
+        child.stdout.off("data", onOutput);
+        child.stdin.off("error", onInputError);
       }
-      yield* until(child.status);
-      gone = true;
     });
 
-    child = new Deno.Command(Deno.execPath(), {
-      args: [
-        "eval",
-        [
-          "const path = Deno.args[0];",
-          "await Deno.mkdir(path.slice(0, path.lastIndexOf('/')), { recursive: true });",
-          "const file = Deno.openSync(path, { read: true, write: true, create: true });",
-          "if (!file.tryLockSync(true)) { console.log('refused'); Deno.exit(1); }",
-          "console.log('locked');",
-          options.ignoreStdin === true
-            ? // Holds on past its standard input closing, so a `finish()` that
-              // has already closed stdin suspends on the status wait rather than
-              // completing. That is the cancellation boundary this fixture's own
-              // ownership has to survive.
-              //
-              // A pending timer rather than a bare never-resolving promise: with
-              // nothing on the event loop Deno reports an unresolvable top-level
-              // await and *exits*, which would release the lock on its own and
-              // make this fixture prove nothing.
-              "await new Promise((resolve) => setTimeout(resolve, 600000));"
-            : "await new Response(Deno.stdin.readable).text();",
-        ].join("\n"),
-        lock,
-      ],
-      stdin: "piped",
-      stdout: "piped",
-      // Piped so a killed child's own complaint stays out of the report.
-      stderr: "piped",
-    }).spawn();
-    const started = child;
+    child = spawnChild(
+      command,
+      [...base, lock, options.ignoreStdin === true ? "ignore-stdin" : "stdin"],
+      { stdio: ["pipe", "pipe", "pipe"] },
+    );
+    const running = child;
+    child.stderr.resume();
+    child.stdout.setEncoding("utf8");
+    child.on("close", onExit);
+    child.on("error", onInputError);
+    child.stdin.on("error", onInputError);
+    child.stdout.on("data", onOutput);
 
-    const reader = started.stdout.getReader();
     yield* provide({
-      *locked(): Operation<string> {
-        const first = yield* until(reader.read());
-        return new TextDecoder().decode(first.value).trim();
-      },
+      locked: () => report.operation,
       *finish(): Operation<void> {
-        reader.releaseLock();
-        yield* until(started.stdin.close());
-        yield* until(started.status);
-        // Only now: the process has reported its own termination, so there is
-        // nothing left for the cleanup above to own.
-        gone = true;
+        running.stdin.end();
+        yield* closed.operation;
       },
-      alive(): boolean {
-        return !gone;
-      },
+      alive: () => !gone,
     });
   });
 }
