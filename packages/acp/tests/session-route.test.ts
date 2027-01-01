@@ -19,11 +19,13 @@ import { all, ensure, scoped, sleep, spawn, until, useScope, withResolvers } fro
 import type { Operation } from "effection";
 import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { randomUUID } from "node:crypto";
+import * as fs from "node:fs/promises";
 import { readdir, readFile, stat } from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { agentSessionKeyDigest } from "@executablemd/runtime";
+import { agentSessionKeyDigest, createBunAgentSessionHost } from "@executablemd/runtime";
 import type { AgentSessionKey } from "@executablemd/runtime";
+import { createBunSessionRouteStore } from "../src/bun-session-route.ts";
 import {
   AgentSessionRouteError,
   createDenoSessionRouteStore,
@@ -402,6 +404,96 @@ describe("Tier SR — the construction route", () => {
         Object.defineProperty(Deno, "open", { configurable: true, value: original });
       }
       expect([opened, closed]).toEqual([1, 1]);
+      expect(yield* until(readdir(path.join(root, "routes")))).toEqual([]);
+    });
+  }
+
+  // The same faults, through the Bun adapter's filesystem calls.
+  if (cliRuntime() === "bun") {
+    it("SR13: a publication whose write failed on Bun leaves neither staging file nor winner", function* () {
+      // @ts-ignore: Bun-only module, unreachable on Deno
+      const { mock } = yield* until(import("bun:test"));
+      const root = yield* workspace();
+      const directory = path.join(root, "routes");
+      const store = durableRouteStore(root);
+      const original = { ...fs };
+      let partial: string | undefined;
+      let raised: Error | undefined;
+
+      try {
+        // Replaces the binding the already loaded adapter calls.
+        mock.module("node:fs/promises", () => ({
+          ...original,
+          writeFile: (target: string, data: string, options: { mode: number }) =>
+            original
+              .writeFile(target, data.slice(0, 12), options)
+              .then(() => original.readFile(target, "utf8"))
+              .then((text) => {
+                partial = text;
+                throw new Error("the record could not be written");
+              }),
+        }));
+        yield* store.publish(clientNative());
+      } catch (error) {
+        raised = error instanceof Error ? error : new Error(String(error));
+      } finally {
+        mock.module("node:fs/promises", () => original);
+      }
+
+      expect(raised?.message).toContain("could not be written");
+      expect(partial).toEqual(serializeAgentSessionRoute(clientNative()).slice(0, 12));
+      expect(yield* until(readdir(directory))).toEqual([]);
+      expect(yield* store.read(KEY)).toBe(undefined);
+
+      const winner = yield* store.publish(clientNative());
+      expect(yield* store.read(KEY)).toEqual(winner);
+      expect(yield* until(readdir(directory))).toEqual([`${agentSessionKeyDigest(KEY)}.json`]);
+    });
+
+    it("SR14: a flush that failed on Bun closes the file it opened", function* () {
+      const root = yield* workspace();
+      const host = createBunAgentSessionHost(root);
+      if (host === undefined) {
+        throw new Error("this Bun host keeps no durable routes");
+      }
+      const device = yield* until(stat("/dev/null"));
+
+      function* openDevices(): Operation<number> {
+        let count = 0;
+        for (const descriptor of yield* until(readdir("/dev/fd"))) {
+          // The descriptor that listed the directory is gone by now.
+          const found = yield* until(stat(`/dev/fd/${descriptor}`).catch(() => undefined));
+          if (found?.isCharacterDevice() && found.rdev === device.rdev) {
+            count += 1;
+          }
+        }
+        return count;
+      }
+
+      const before = yield* openDevices();
+      const held = yield* until(fs.open("/dev/null"));
+      const whileHeld = yield* openDevices();
+      yield* until(held.close());
+      // The count sees a descriptor that is left open.
+      expect(whileHeld).toBe(before + 1);
+
+      // This device opens and refuses to be flushed, so the host's own flush
+      // fails with a real descriptor in hand.
+      const store = createBunSessionRouteStore(root, {
+        flush: (target) =>
+          fs
+            .rm(target)
+            .then(() => fs.symlink("/dev/null", target))
+            .then(() => host.flush(target)),
+      });
+      let raised = "";
+      try {
+        yield* store.publish(clientNative());
+      } catch (error) {
+        raised = String(error);
+      }
+      expect(raised).toMatch(/fsync|an advisory lock call answered -1/);
+      expect(yield* openDevices()).toBe(before);
       expect(yield* until(readdir(path.join(root, "routes")))).toEqual([]);
     });
   }
