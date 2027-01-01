@@ -17,6 +17,7 @@ import { ensureDir, rm } from "@effectionx/fs";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, resolve } from "node:path";
 import * as os from "node:os";
+import process from "node:process";
 
 export const props = {
   type: "object",
@@ -41,8 +42,8 @@ function* useTemporaryDirectory(prefix: string): Operation<string> {
 }
 
 export default function* (props: Record<string, Json>): Operation<string> {
-  const binary = Deno.execPath();
-  if (basename(binary).startsWith("deno")) {
+  const binary = resolve(process.execPath);
+  if (/^(?:deno|bun|node)(?:\.exe)?$/.test(basename(binary))) {
     throw new Error(
       "AgentHarness runs the compiled binary as both harness and worker — " +
         "build it with `deno task build` and run this document with ./dist/xmd",
