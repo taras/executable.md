@@ -39,12 +39,15 @@ jobs:
           done
 
       # Packages publish only after the binaries exist (spec §1): poll the
-      # release.yml run for this commit and fail if it fails.
+      # release.yml run for this commit and fail if it fails. 180 sleeps of
+      # 30 seconds budget 90 minutes, over the 55 minutes the rehearsal's
+      # prepare, candidate and assemble timeouts total before any of those
+      # jobs has even queued for a runner (spec §3).
       - name: Wait for the binary release to succeed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for i in $(seq 1 60); do
+          for i in $(seq 1 180); do
             RUNS="repos/${{ github.repository }}/actions/workflows/release.yml/runs?head_sha=${{ github.sha }}&per_page=1"
             STATUS="$(gh api "$RUNS" --jq '.workflow_runs[0].status // "queued"')"
             CONCLUSION="$(gh api "$RUNS" --jq '.workflow_runs[0].conclusion // "none"')"

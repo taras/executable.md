@@ -1,7 +1,10 @@
+import matter from "gray-matter";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { scoped } from "effection";
 import type { Operation } from "effection";
 import { readdir, readTextFile } from "@effectionx/fs";
+import { exec, Stdio } from "@effectionx/process";
 
 import { compileArguments, COMPILE_ENTRYPOINT } from "../lib/compile.ts";
 import { publishableMembers } from "../lib/publishable-members.ts";
@@ -311,5 +314,116 @@ describe("tag-time version gates", () => {
 
     expect(commands).toContain("for manifest in packages/*/deno.json");
     expect(named).toEqual([]);
+  });
+});
+
+interface WaitOutcome {
+  code: number | undefined;
+  /** Everything the step printed, on either stream. */
+  output: string;
+  /** How many times it asked GitHub for the run's state. */
+  polls: number;
+  /** How many 30-second sleeps it waited through. */
+  sleeps: number;
+}
+
+function object(value: unknown, label: string): Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`${label} is not an object`);
+  }
+  return Object.fromEntries(Object.entries(value));
+}
+
+/**
+ * Run the wait step with `gh` reporting `status` and `conclusion` on every poll
+ * and `sleep` returning at once. Both are shell functions prepended to the
+ * step's own script, so the step runs unaltered, nothing reaches GitHub, and
+ * the whole budget costs milliseconds. The `${{ }}` expressions a runner would
+ * fill in reach only the API path, which these doubles never read.
+ */
+function runWait(status: string, conclusion: string): Operation<WaitOutcome> {
+  return scoped(function* () {
+    const source = yield* workflow();
+    const document = object(matter(`---\n${source}\n---`).data, "publish-packages.yml");
+    const steps = object(object(document.jobs, "jobs").version, "jobs.version").steps;
+    const step = (Array.isArray(steps) ? steps : [])
+      .map((entry, index) => object(entry, `jobs.version.steps[${index}]`))
+      .find((entry) => entry.name === "Wait for the binary release to succeed");
+    if (typeof step?.run !== "string") {
+      throw new Error("the version job has no wait step carrying a run script");
+    }
+    const doubles = [
+      `gh() { echo poll >&2; case "$*" in *conclusion*) echo ${conclusion};; *) echo ${status};; esac; }`,
+      `sleep() { echo "slept $1" >&2; }`,
+    ].join("\n");
+
+    // A refused release prints `::error::`, which a CI runner reading this
+    // test's own output would raise as an annotation of its own.
+    yield* Stdio.around({ *stdout() {}, *stderr() {} });
+    const result = yield* exec("/bin/bash", {
+      // `-e` is the shell a runner gives a `run:` step.
+      arguments: ["-e", "-c", `${doubles}\n${step.run.replaceAll(/\$\{\{[^}]*\}\}/g, "filled")}`],
+      env: { PATH: "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin" },
+    }).join();
+
+    const marked = (marker: string) =>
+      result.stderr.split("\n").filter((line) => line === marker).length;
+    return {
+      code: result.code,
+      output: `${result.stdout}${result.stderr}`,
+      // Each poll asks twice: the run's status, then its conclusion.
+      polls: marked("poll") / 2,
+      sleeps: marked("slept 30"),
+    };
+  });
+}
+
+/**
+ * The gate that holds packages until the binaries exist, run as a runner runs
+ * it. Membership above reads the generated workflow as text; the wait is read
+ * out of it and executed, because what matters is not the numbers it spells but
+ * what it does with each answer `release.yml` can give.
+ */
+describe("the binary-release gate", () => {
+  it("publishes on the poll that sees the release run succeed", function* () {
+    const outcome = yield* runWait("completed", "success");
+
+    expect({ code: outcome.code, polls: outcome.polls, sleeps: outcome.sleeps }).toEqual({
+      code: 0,
+      polls: 1,
+      sleeps: 0,
+    });
+    expect(outcome.output).toContain("release.yml succeeded");
+  });
+
+  /**
+   * Waiting out the budget on a run that has already lost would delay the
+   * refusal by an hour and a half and publish nothing either way.
+   */
+  it("refuses a completed run that did not succeed, without sleeping once", function* () {
+    const outcome = yield* runWait("completed", "failure");
+
+    expect({ code: outcome.code, polls: outcome.polls, sleeps: outcome.sleeps }).toEqual({
+      code: 1,
+      polls: 1,
+      sleeps: 0,
+    });
+    expect(outcome.output).toContain("refusing to publish packages without binaries");
+  });
+
+  /**
+   * 180 polls of a run still in progress, each followed by a 30-second sleep:
+   * a 90-minute sleep budget, where 60 polls bounded the wait at 30 minutes and
+   * refused releases that were still building correctly (#1835).
+   */
+  it("sleeps 90 minutes away before failing closed", function* () {
+    const outcome = yield* runWait("in_progress", "none");
+
+    expect({
+      code: outcome.code,
+      polls: outcome.polls,
+      minutes: (outcome.sleeps * 30) / 60,
+    }).toEqual({ code: 1, polls: 180, minutes: 90 });
+    expect(outcome.output).toContain("timed out waiting for release.yml");
   });
 });
