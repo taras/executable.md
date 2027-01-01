@@ -1503,9 +1503,15 @@ binary against that release's checksum and uses a fresh checkout and retained
 session root for the journey. The candidate answers with the recorded file
 value and leaves the offline edit in place. This journey uses a POSIX terminal.
 
+On the same targets, the upgrade rehearsal starts with a checksum-verified
+copy of the published v0.15.0 executable. It provides the candidate and its
+checksums through the compiled upgrade host's transport seam. The host uses
+the Bun native installation lock, checks the candidate, and replaces the
+scratch installation. The test compares the installed bytes with the
+candidate and starts the installed executable to check its version.
+
 The final job checks the exact asset set against the shipped release-target
 table and verifies every downloaded binary against its runner checksum. It
 corrupts a scratch copy to check that verification refuses changed bytes. The
 `bun-release-rehearsal` Actions artifact carries the five executables and
 `checksums.txt`. The job logs record the revision, target, host and Bun version.
-Use those executables for the installation and upgrade rehearsal.
