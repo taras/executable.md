@@ -193,9 +193,9 @@ describe("every compile site", () => {
   it("builds the released binaries through the shared command", function* () {
     // Executable lines only: the comments beside these steps name commands, and
     // a comment builds nothing.
-    const commands = (
-      yield* readTextFile(path.join(ROOT, ".github/workflows/bun-release-rehearsal.yml"))
-    )
+    const commands = (yield* readTextFile(
+      path.join(ROOT, ".github/workflows/bun-release-rehearsal.yml"),
+    ))
       .split("\n")
       .filter((line) => !line.trim().startsWith("#"))
       .join("\n");

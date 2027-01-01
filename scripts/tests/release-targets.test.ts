@@ -54,9 +54,7 @@ function* matrixArtifacts(): Operation<string[]> {
 
 /** Executable lines only: a comment naming a command runs nothing. */
 function* commands(url: URL): Operation<string[]> {
-  return (yield* readTextFile(url))
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("#"));
+  return (yield* readTextFile(url)).split("\n").filter((line) => !line.trim().startsWith("#"));
 }
 
 interface Step {
@@ -497,9 +495,10 @@ describe("release.yml release promotion", () => {
    */
   it("admits exactly the asset set the shipped table names", function* () {
     const release = jobOf(yield* releaseWorkflow(), "release");
-    const verify = release.steps[
-      stepIndex(release, (step) => step.run?.includes("sha256sum --check --strict") === true)
-    ];
+    const verify =
+      release.steps[
+        stepIndex(release, (step) => step.run?.includes("sha256sum --check --strict") === true)
+      ];
 
     expect(verify?.run).toContain("packages/cli/src/release-targets.ts");
     expect(verify?.run).toContain("diff -u");
