@@ -28,6 +28,7 @@ import { ensure, resource, scoped, until } from "effection";
 import type { Operation, Result } from "effection";
 import { ensureDir, rm, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
+import { bundleTestModule, cliRuntime } from "@executablemd/test-support/launch";
 import { mkdtemp } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -341,15 +342,7 @@ function useForeignCore(): Operation<ForeignCore> {
       ].join("\n"),
     );
 
-    // `process.execPath` under Deno is the deno binary, so the driver stays
-    // typed against node:process rather than a runtime global.
-    const built = yield* exec(process.execPath, {
-      arguments: ["bundle", "--frozen", "--node-modules-dir=none", entry, "--output", bundle],
-      cwd: REPOSITORY,
-    }).join();
-    if (built.code !== 0) {
-      throw new Error(`could not bundle a second core copy:\n${built.stdout}${built.stderr}`);
-    }
+    yield* bundleTestModule(entry, bundle);
 
     const loaded = foreignCore(yield* until(import(`file://${bundle}`)));
     if (loaded === undefined) {
@@ -563,23 +556,29 @@ function useForeignPublicConsumer(): Operation<
       }
     `,
     );
-    const built = yield* exec(process.execPath, {
-      arguments: [
-        "bundle",
-        "--frozen",
-        "--node-modules-dir=none",
-        "--external=@effectionx/process",
-        `--external=${TERMINAL_RENDERER}`,
-        entry,
-        "--output",
-        bundle,
-      ],
-      cwd: REPOSITORY,
-    }).join();
-    if (built.code !== 0) {
-      throw new Error(`could not bundle the public Core consumer: ${built.stdout}${built.stderr}`);
+    if (cliRuntime() === "bun") {
+      yield* bundleTestModule(entry, bundle);
+    } else {
+      const built = yield* exec(process.execPath, {
+        arguments: [
+          "bundle",
+          "--frozen",
+          "--node-modules-dir=none",
+          "--external=@effectionx/process",
+          `--external=${TERMINAL_RENDERER}`,
+          entry,
+          "--output",
+          bundle,
+        ],
+        cwd: REPOSITORY,
+      }).join();
+      if (built.code !== 0) {
+        throw new Error(
+          `could not bundle the public Core consumer: ${built.stdout}${built.stderr}`,
+        );
+      }
+      yield* loadRendererFromItsPackage(bundle);
     }
-    yield* loadRendererFromItsPackage(bundle);
     const run = methodOf<Operation<void>>(yield* until(import(`file://${bundle}`)), "run");
     if (run === undefined) {
       throw new Error("the other Core copy exports no public consumer");
