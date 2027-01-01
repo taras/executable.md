@@ -96,12 +96,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: DERIVED_SCOPE,
   },
   {
-    path: "scripts/tests/release-targets.test.ts",
-    reason:
-      "reads the release workflow beside the mapping module and asserts Deno task/compile argv; the subject is Deno's own release tooling",
-    issue: DERIVED_SCOPE,
-  },
-  {
     path: "scripts/tests/verify-clean.test.ts",
     reason:
       "imports scripts/verify-clean.ts for the interference proof's ordering, and that module reaches for Deno.env and Deno.execPath at import time; the ordering it asserts is host-neutral but the module carrying it is not",
@@ -287,6 +281,12 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
       path: "scripts/tests/tty-preparation.test.ts",
       reason:
         "the subject is the two producers of the terminal runtime, scripts/lib/prepare-tty.ts run by `deno task deps` and scripts/prepare-tty-bun.ts run by Bun; Node prepares nothing, so neither has tools to run there. The runtime they produce is exercised under all three by packages/cli/tests/repl-tty-cache.test.ts",
+      issue: DERIVED_SCOPE,
+    },
+    {
+      path: "scripts/tests/release-targets.test.ts",
+      reason:
+        "its admission cases run the release workflow's own asset check, which reads the shipped target table through `bun`; the Node shards install no Bun",
       issue: DERIVED_SCOPE,
     },
     {
