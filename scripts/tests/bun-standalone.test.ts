@@ -35,7 +35,7 @@
 
 import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { runCli, shellQuote } from "@executablemd/test-support/launch";
+import { bundleTestModule, runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { spawn as spawnChild, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -76,6 +76,13 @@ import { expectPackagedPlan } from "./packaged-plan-catalog.ts";
 import { compiledFormDispatchCases } from "./component-form-dispatch-cases.ts";
 import { compiledPlanCases } from "./support/compiled-plan-cases.ts";
 import { compiledPluginCases } from "./support/compiled-plugin-cases.ts";
+import {
+  failFastJourney,
+  fetchJourney,
+  loadedCopyJourney,
+  progressiveOutputJourney,
+  repositoryCompositionJourney,
+} from "./support/compiled-smoke-journeys.ts";
 import { failingTestDiagnostics } from "./support/compiled-test-diagnostics.ts";
 import { isolatedEnvironment as environment, isolatedHome } from "./support/compiled-xmd.ts";
 import type { CompiledXmd } from "./support/compiled-xmd.ts";
@@ -237,10 +244,10 @@ function* useCompiled(binary: string): Operation<CompiledXmd> {
   return {
     directory: xmd.directory,
     binary,
-    run: (args, { env, timeout } = {}) => xmd.run(args, env, undefined, timeout),
-    source: (args, { env, timeout } = {}) =>
+    run: (args, { cwd, env, timeout } = {}) => xmd.run(args, env, cwd, timeout),
+    source: (args, { cwd = xmd.directory, env, timeout } = {}) =>
       runCli([...args], {
-        cwd: xmd.directory,
+        cwd,
         env: { ...isolatedHome(xmd.directory), ...xmd.packages, ...env },
         timeout,
       }).join(),
@@ -652,6 +659,28 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
 
   compiledPlanCases(() => useCompiled(binary));
   compiledPluginCases(() => useCompiled(binary));
+
+  // The journeys `scripts/smoke-*.ts` runs against the Deno binary. The three
+  // whose documents run `bash` name the system's commands by POSIX paths.
+  itOnPosix("forwards a command's output while the run is still going", function* () {
+    yield* progressiveOutputJourney(yield* useCompiled(binary));
+  });
+
+  itOnPosix("ends the document and the process when a command fails", function* () {
+    yield* failFastJourney(yield* useCompiled(binary));
+  });
+
+  itOnPosix("holds a managed checkout against a second run, then publishes", function* () {
+    yield* repositoryCompositionJourney(yield* useCompiled(binary));
+  });
+
+  it("reads the declaration a separately loaded core made", function* () {
+    yield* loadedCopyJourney(yield* useCompiled(binary), bundleTestModule);
+  });
+
+  it("requests once through <Fetch> and binds the detached response", function* () {
+    yield* fetchJourney(yield* useCompiled(binary));
+  });
 
   it("renders eval blocks as the source entrypoint does, installing nothing", function* () {
     const xmd = yield* useElsewhere(binary);

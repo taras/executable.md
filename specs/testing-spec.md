@@ -1320,7 +1320,13 @@ issue journeys, push, pull request, files, both Repository placements and both
 Git placements. Every row runs the failing Markdown test whose progress and
 journals `test-diagnostics-compiled.test.ts` checks, and the cases
 `plan-component-compiled.test.ts` and `plugin-compiled.test.ts` register for
-`dist/xmd`; the one that runs `xmd plan` in a terminal is skipped on Windows. One row of
+`dist/xmd`; the one that runs `xmd plan` in a terminal is skipped on Windows. The
+suite also runs the journeys the `smoke` job's `scripts/smoke-foreground.ts`,
+`smoke-loaded-copy.ts`, `smoke-fetch.ts` and `smoke-run-composition.ts` run, from
+`scripts/tests/support/compiled-smoke-journeys.ts`. Every row runs the separately
+loaded core and `<Fetch>`. Progressive output, fail-fast and repository
+composition run `bash` blocks with the system's commands, so they run on the
+POSIX rows. One row of
 `bun-standalone.test.ts` runs only on the Windows x64 row, because only that
 host can get it wrong: it installs Codex the way npm does, as a `.cmd` shim and
 the extensionless file beside it, in a directory on `PATH` holding a space and
