@@ -49,7 +49,15 @@ export function* bundleTestModule(input: string, output: string): Operation<void
           output,
           input,
         ]
-      : ["bundle", "--frozen", "--node-modules-dir=none", input, "--output", output];
+      : [
+          "bundle",
+          "--external=*.node",
+          "--frozen",
+          "--node-modules-dir=none",
+          input,
+          "--output",
+          output,
+        ];
   yield* exec(shellQuote(process.execPath), { arguments: args, cwd: ROOT }).expect();
 }
 

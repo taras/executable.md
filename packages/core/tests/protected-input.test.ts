@@ -395,6 +395,7 @@ import { exec } from "@effectionx/process";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { until } from "effection";
+import { bundleTestModule, cliRuntime } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { executeInstalled } from "../host.ts";
 import type { SecretInputOwner } from "../host.ts";
@@ -424,19 +425,23 @@ describe("protected input ownership across loaded copies", () => {
     const directory = yield* useTempDirectory("protected-copy-");
     const module = fileURLToPath(new URL("../src/secrets/input-host.ts", import.meta.url));
     const bundle = join(directory, "input-host.mjs");
-    const built = yield* exec("deno", {
-      arguments: [
-        "bundle",
-        "--external=*.node",
-        "--frozen",
-        "--node-modules-dir=none",
-        module,
-        "--output",
-        bundle,
-      ],
-      cwd: fileURLToPath(new URL("../../../", import.meta.url)),
-    }).join();
-    expect(built.code).toBe(0);
+    if (cliRuntime() === "node") {
+      const built = yield* exec("deno", {
+        arguments: [
+          "bundle",
+          "--external=*.node",
+          "--frozen",
+          "--node-modules-dir=none",
+          module,
+          "--output",
+          bundle,
+        ],
+        cwd: fileURLToPath(new URL("../../../", import.meta.url)),
+      }).join();
+      expect(built.code).toBe(0);
+    } else {
+      yield* bundleTestModule(module, bundle);
+    }
     const copy: unknown = yield* until(import(`file://${bundle}`));
     if (copy === null || typeof copy !== "object") {
       throw new Error("No loaded host module.");
