@@ -77,6 +77,16 @@ import { compiledFormDispatchCases } from "./component-form-dispatch-cases.ts";
 import { compiledPlanCases } from "./support/compiled-plan-cases.ts";
 import { compiledPluginCases } from "./support/compiled-plugin-cases.ts";
 import {
+  agentJourney,
+  attachedServicesJourney,
+  builtInsJourney,
+  documentTargetsJourney,
+  guideJourney,
+  inlineDocumentJourney,
+  secretDetectionJourney,
+  valueRootJourney,
+} from "./support/compiled-document-journeys.ts";
+import {
   failFastJourney,
   fetchJourney,
   loadedCopyJourney,
@@ -88,6 +98,7 @@ import { isolatedEnvironment as environment, isolatedHome } from "./support/comp
 import type { CompiledXmd } from "./support/compiled-xmd.ts";
 import { bridgeProgram, compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
+import { documentationProbe } from "../lib/documentation-probe.ts";
 import { readWorkspaceManifests } from "../setup-bun-deps.ts";
 import { embeddedAdapterIdentities } from "../../packages/acp/embedded-adapters.ts";
 import { verifyBunCredentialLauncher } from "../../packages/cli/tests/support/bun-credential-launcher.ts";
@@ -680,6 +691,45 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
 
   it("requests once through <Fetch> and binds the detached response", function* () {
     yield* fetchJourney(yield* useCompiled(binary));
+  });
+
+  // The documents the `smoke` job's own steps run with the Deno binary. The four
+  // suites run `sh` or `bash` blocks.
+  itOnPosix("passes every chapter of the smoke-test guide", function* () {
+    yield* guideJourney(yield* useCompiled(binary));
+  });
+
+  itOnPosix("connects two attached services and stops both", function* () {
+    yield* attachedServicesJourney(yield* useCompiled(binary));
+  });
+
+  itOnPosix("passes core's own documents with no search path", function* () {
+    yield* builtInsJourney(yield* useCompiled(binary));
+  });
+
+  itOnPosix("reaches its own test agent from xmd run through ACPX", function* () {
+    yield* agentJourney(yield* useCompiled(binary));
+  });
+
+  it("runs an inline document and leaves nothing behind", function* () {
+    yield* inlineDocumentJourney(yield* useCompiled(binary));
+  });
+
+  it("refuses a credential unless secret detection is turned off", function* () {
+    yield* secretDetectionJourney(yield* useCompiled(binary));
+  });
+
+  it("prints a value root's JSON result", function* () {
+    yield* valueRootJourney(yield* useCompiled(binary));
+  });
+
+  it("describes a document's targets and runs only the one selected", function* () {
+    yield* documentTargetsJourney(yield* useCompiled(binary));
+  });
+
+  it("answers the documentation probe a release runs", function* () {
+    const xmd = yield* useCompiled(binary);
+    yield* documentationProbe((args, cwd) => xmd.run(args, { cwd }));
   });
 
   it("renders eval blocks as the source entrypoint does, installing nothing", function* () {
