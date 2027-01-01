@@ -12,15 +12,13 @@
  */
 
 import { describe, it } from "@executablemd/test-support/bdd";
-import { expect } from "@executablemd/test-support/expect";
-import { useTempDirectory } from "@executablemd/test-support/temp";
-import { exists, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
+import { exists } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
-import { parseDurableEvent } from "@executablemd/durable-streams";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { failingTestDiagnostics } from "./support/compiled-test-diagnostics.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const BINARY = path.join(ROOT, "dist", "xmd");
@@ -31,57 +29,20 @@ describe("compiled xmd test diagnostics", () => {
     if (!(yield* exists(BINARY))) {
       throw new Error(`${BINARY} is missing — run \`deno task build\` before this case`);
     }
-    const directory = yield* useTempDirectory("xmd-compiled-diagnostics-");
-    const artifacts = path.join(directory, "artifacts");
-    yield* writeTextFile(
-      path.join(directory, "child.md"),
-      '<Fail message="compiled-child-failure" />\n',
-    );
-    yield* writeTextFile(
-      path.join(directory, "suite.test.md"),
-      ['<Test name="nested">', '<Execution host="run" target="./child.md" />', "</Test>", ""].join(
-        "\n",
-      ),
-    );
-
-    const environment: Record<string, string> = {};
-    for (const [name, value] of Object.entries(process.env)) {
-      if (value !== undefined) {
-        environment[name] = value;
+    yield* failingTestDiagnostics(function* (args, { cwd, env }) {
+      const environment: Record<string, string> = {};
+      for (const [name, value] of Object.entries(process.env)) {
+        if (value !== undefined) {
+          environment[name] = value;
+        }
       }
-    }
-    const run = yield* timebox(TIMEOUT, () =>
-      exec(BINARY, {
-        arguments: ["test", "suite.test.md"],
-        cwd: directory,
-        env: { ...environment, XMD_TEST_ARTIFACTS: artifacts },
-      }).join(),
-    );
-    if (run.timeout) {
-      throw new Error(`dist/xmd test did not finish within ${TIMEOUT}ms`);
-    }
-    const result = run.value;
-    expect(result.code).toBe(1);
-    expect(result.stderr).toContain('[xmd test] start test "nested" at suite.test.md:1:1');
-    expect(result.stderr).toContain('[xmd test] fail test "nested" at suite.test.md:1:1 (error)');
-    expect(result.stdout).not.toContain("[xmd test]");
-
-    const [invocation, ...others] = yield* readdir(artifacts);
-    expect(others).toEqual([]);
-    const retained = path.join(artifacts, invocation ?? "");
-    const files = (yield* readdir(retained)).sort();
-    expect(files).toEqual(["child-1.jsonl", "root-1.jsonl"]);
-    for (const file of files) {
-      const saved = path.join(retained, file);
-      expect(result.stderr).toContain(`[xmd test] journal saved: ${saved}`);
-      const lines = (yield* readTextFile(saved)).split("\n").filter((line) => line.length > 0);
-      expect(lines.length).toBeGreaterThan(0);
-      for (const line of lines) {
-        expect(parseDurableEvent(line).ok).toBe(true);
+      const run = yield* timebox(TIMEOUT, () =>
+        exec(BINARY, { arguments: [...args], cwd, env: { ...environment, ...env } }).join(),
+      );
+      if (run.timeout) {
+        throw new Error(`dist/xmd test did not finish within ${TIMEOUT}ms`);
       }
-    }
-    expect(yield* readTextFile(path.join(retained, "child-1.jsonl"))).toContain(
-      "compiled-child-failure",
-    );
+      return run.value;
+    });
   });
 });
