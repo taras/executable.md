@@ -1510,6 +1510,12 @@ the Bun native installation lock, checks the candidate, and replaces the
 scratch installation. The test compares the installed bytes with the
 candidate and starts the installed executable to check its version.
 
+Windows exercises the release-asset upgrade from `v0.15.0`. It verifies
+the published checksum and version of the old executable, replaces the stopped
+file with the candidate in a scratch installation, verifies the installed
+bytes, and runs the installed version and document with an empty executable
+search directory.
+
 The final job checks the exact asset set against the shipped release-target
 table and verifies every downloaded binary against its runner checksum. It
 corrupts a scratch copy to check that verification refuses changed bytes. The
