@@ -8,12 +8,13 @@
 import { main } from "effection";
 import type { Operation } from "effection";
 import { exec } from "@effectionx/process";
+import process from "node:process";
 
 import { awaitRerun, Gh, quietPayloads, retryFailedJobs } from "./lib/github.ts";
 
 main(function* () {
-  const repo = Deno.env.get("GITHUB_REPOSITORY");
-  const source = Deno.env.get("RETRY");
+  const repo = process.env.GITHUB_REPOSITORY;
+  const source = process.env.RETRY;
   if (repo === undefined || source === undefined) {
     throw new Error("GITHUB_REPOSITORY and RETRY must be set");
   }
