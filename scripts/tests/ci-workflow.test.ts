@@ -875,7 +875,7 @@ echo "$BASE"`,
     const parsed = yield* workflow();
     const required: Record<string, string[]> = {
       "test-deno": ["deno task deps", "deno task check", "deno task gen:publish-workflow"],
-      "test-node": ["deno task deps", "pnpm install", "pnpm exec tsc --project tsconfig.node.json"],
+      "test-node": ["deno task deps", "pnpm install"],
       "test-bun": ["deno task deps", "bun install"],
     };
 
@@ -942,12 +942,28 @@ echo "$BASE"`,
   });
 
   /**
-   * The Node typecheck's scope, which is the only place `lib: ES2022` is
-   * enforced.
+   * Exactly one required job runs the `tsconfig.node.json` typecheck, outside
+   * the runtime matrices.
+   */
+  it("typechecks the tsconfig.node.json graph once, in the required lint job", function* () {
+    const parsed = yield* workflow();
+    const checks = Object.entries(parsed).flatMap(([id, { steps }]) =>
+      steps
+        .filter(({ run }) => /\btsc\b.*tsconfig\.node\.json/.test(run ?? ""))
+        .map(({ name, run }) => ({ id, name, run })),
+    );
+
+    expect(checks).toEqual([{ id: "lint", name: "Typecheck", run: TYPECHECK_NODE_GRAPH }]);
+    expect(parsed.lint?.if).toBeUndefined();
+    expect(green(parsed).needs).toContain("lint");
+  });
+
+  /**
+   * That typecheck's scope, which is the only place `lib: ES2022` is enforced.
    *
    * Deno's lib is newer than the one `tsconfig.node.json` pins, so a call like
-   * `toSorted` compiles under Deno and fails under Node. `pnpm exec tsc` is
-   * what catches that — but only for the files its `include` reaches, and a
+   * `toSorted` compiles under Deno and fails under Node. That typecheck is
+   * what catches it — but only for the files its `include` reaches, and a
    * package missing from that list is checked by nothing at all.
    *
    * Nothing else notices the omission: shard discovery walks the workspace
@@ -1004,6 +1020,10 @@ echo "$BASE"`,
 /** The step that refuses a Bun other than the pinned one. */
 const CONFIRM_BUN = 'test "$(bun --version)" = "1.5.0"';
 
+/** The one check of the `tsconfig.node.json` source and test graph. */
+const TYPECHECK_NODE_GRAPH =
+  "bun --no-install --no-env-file node_modules/typescript/bin/tsc --project tsconfig.node.json --noEmit";
+
 /**
  * Bun 1.5.0 is the first version that lets the entrypoint answer an eval
  * block's imports. A pin says what a job asked for, so each job also confirms
@@ -1011,7 +1031,7 @@ const CONFIRM_BUN = 'test "$(bun --version)" = "1.5.0"';
  * its own suite below holds it to.
  */
 describe("the Bun each CI job provisions", () => {
-  it("is the pinned version, set up once and unconditionally, in exactly eight jobs", function* () {
+  it("is the pinned version, set up once and unconditionally, in exactly nine jobs", function* () {
     const provisioned = Object.entries(yield* workflow()).flatMap(([id, { steps }]) =>
       steps.filter((step) => step.uses?.includes("setup-bun")).map((step) => ({ id, setup: step })),
     );
@@ -1019,6 +1039,7 @@ describe("the Bun each CI job provisions", () => {
     expect(provisioned.map(({ id }) => id).sort()).toEqual([
       "composability",
       "filesystem-contract",
+      "lint",
       "repl-bench",
       "standalone-bun",
       "test-bun",
@@ -1047,6 +1068,7 @@ describe("the Bun each CI job provisions", () => {
       "filesystem-contract": { prepares: "bun install", consumes: "bun test " },
       composability: { prepares: "deno task deps", consumes: "deno task verify:clean" },
       "test-bun": { prepares: "bun install", consumes: "bun run test:bun" },
+      lint: { prepares: "pnpm install", consumes: TYPECHECK_NODE_GRAPH },
     };
 
     for (const [id, { prepares, consumes }] of Object.entries(around)) {

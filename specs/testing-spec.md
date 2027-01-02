@@ -1315,11 +1315,22 @@ expected hosted shard name. It ignores skipped placeholders and unrelated
 jobs. The matrix results still prove completion. If coverage is uncertain,
 rerun all jobs or disable delegation and start a fresh event.
 
+The required `lint` job typechecks the complete source and test graph that
+`tsconfig.node.json` selects, before it runs lint, formatting and the dead-code
+check. It is the only CI job that checks that graph, and no runtime shard
+repeats it. TypeScript runs under the pinned Bun, from the checkout's installed
+package:
+
+```text
+bun --no-install --no-env-file node_modules/typescript/bin/tsc \
+  --project tsconfig.node.json --noEmit
+```
+
 Every CI job that sets up Bun pins 1.5.0, the first version that lets the
-entrypoint answer an eval block's imports. Both families of Deno and Bun
-jobs, `filesystem-contract` and `composability` confirm that version after
-their last preparation command and before the first test or proof that uses
-it. A different version fails the job.
+entrypoint answer an eval block's imports. `lint`, both families of Deno and
+Bun jobs, `filesystem-contract` and `composability` confirm that version after
+their last preparation command and before the first check, test or proof that
+uses it. A different version fails the job.
 `repl-bench` confirms it inside its preparation step, because its acceptance and
 journey steps run whenever that step succeeded. `standalone-bun` confirms it
 together with the row's machine, as the [release process
