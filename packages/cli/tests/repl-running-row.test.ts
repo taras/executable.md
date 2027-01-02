@@ -1,6 +1,7 @@
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
+import { API } from "@executablemd/runtime";
 import { scoped, sleep } from "effection";
 import type { Operation } from "effection";
 
@@ -68,6 +69,11 @@ describe("the running Round's row: its own time, and the time of what it is doin
     const at = `${size.columns}x${size.rows}`;
 
     it(`counts a command and a wait from their own starts at ${at}`, function* () {
+      yield* API.Env.around({
+        *env([name], next) {
+          return name === "NO_COLOR" ? "" : yield* next(name);
+        },
+      });
       const clock = yield* stoppedClock();
       const page = yield* useReplPage({ size });
       const { fake } = page.repl;
