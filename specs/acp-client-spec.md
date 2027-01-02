@@ -1929,7 +1929,7 @@ A host states what installs an archive and what launches it:
 | Host | Installs with | Launches with |
 | --- | --- | --- |
 | Deno and Node | `npm install` | `node <entry>` |
-| Bun, from source or from the npm package | `<this Bun> install` | `<this Bun> --no-install --no-env-file --config=<null device> <entry>` |
+| Bun, from source or from the npm package | `<this Bun> install` | `<this Bun> --no-install --no-env-file --config=<packaged file> <entry>` |
 
 A Bun host needs no Node and no npm. It installs the same archive bytes under the
 same digest and runs the same entry, so sign-in, MCP servers, slash commands and
@@ -1940,7 +1940,9 @@ needs Node.
 
 An adapter starts in the project its conversation is about. Bun reads a `.env`
 and a `bunfig.toml` from the directory it starts in, so the launcher turns both
-off and the archive reads what it reads under Node. The installed files are
+off and the archive reads what it reads under Node. Bun refuses to start when it
+cannot read the configuration it is given, so the launcher names a file of this
+package's own that sets nothing. The installed files are
 copies with one layout, whatever a person's own Bun settings choose: no edit to
 one reaches Bun's shared cache, where a later installation would read it.
 

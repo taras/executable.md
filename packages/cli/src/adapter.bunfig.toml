@@ -1,0 +1,2 @@
+# A Bun host launches a carried ACP adapter with this in place of the project's own
+# bunfig.toml. It sets nothing.

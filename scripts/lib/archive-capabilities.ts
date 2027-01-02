@@ -58,7 +58,7 @@ const AuthMethods = z.array(
 );
 
 /** One POSIX shell word. */
-function quote(word: string): string {
+export function quote(word: string): string {
   return "'" + word.replaceAll("'", "'\\''") + "'";
 }
 
@@ -77,7 +77,7 @@ export function* archiveCapabilities(provider: string, archive: InstalledArchive
 
   const exchange = { ...archive, project, log: join(root, "cli.jsonl") };
   yield* scoped(() => (provider === "claude" ? claude(exchange) : codex(exchange)));
-  ok(!(yield* exists(preloaded)), `the ${provider} archive read its project's Bun configuration`);
+  ok(!(yield* exists(preloaded)), `the ${provider} archive ran its project's bunfig.toml preload`);
 }
 
 function useConversation(

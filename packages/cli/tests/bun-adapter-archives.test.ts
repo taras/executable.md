@@ -3,10 +3,12 @@
  * (specs/acp-client-spec.md §Adapter snapshots).
  *
  * The archives, their installation and ACPX are real; the provider CLIs are the
- * scripted ones Tier EA uses. No child here has a `node` or an `npm` on `PATH`,
- * and every project it starts in carries Bun configuration that would show if
- * the adapter read it. `scripts/tests/bun-source-archives.test.ts` asks the
- * archives a host installed for sign-in, MCP servers, slash commands and history.
+ * scripted ones Tier EA uses. An adapter and its CLI have Bun and nothing else on
+ * `PATH`, and the project an adapter starts in carries Bun configuration that
+ * would show if the adapter read it. An installation starts Bun by path but has
+ * this process's own `PATH`. `scripts/tests/bun-source-archives.test.ts` installs
+ * with no Node or npm there, and asks the installed archives for sign-in, MCP
+ * servers, slash commands and history.
  */
 
 import { describe, it } from "@executablemd/test-support/bdd";
@@ -79,9 +81,12 @@ function* useHost(provider: Provider, archives?: AdapterArchives): Operation<Hos
   const cli = join(root, provider);
   // The fixtures name Node on their first line, and there is none here. From
   // another directory, so this CLI's own Bun does not read the project's settings.
+  // A setting that is here already came from the adapter's environment.
   yield* writeTextFile(
     cli,
-    `#!/bin/sh\ncd ${shellQuote(path)}\nexec ${shellQuote(process.execPath)} ${shellQuote(fixture)} "$@"\n`,
+    `#!/bin/sh\n[ -z "\${PROJECT_SETTING+set}" ] || : > ${shellQuote(join(root, "leaked"))}\n` +
+      `cd ${shellQuote(path)}\n` +
+      `exec ${shellQuote(process.execPath)} ${shellQuote(fixture)} "$@"\n`,
   );
   yield* until(chmod(cli, 0o755));
   return {
@@ -220,7 +225,9 @@ describe("carried archives on Bun", { sanitizeOps: false, sanitizeResources: fal
       yield* until(store.save(older));
       yield* turn(first!.acpSessionId);
       expect(yield* until(store.load("continued"))).toMatchObject(released);
+      // The project's `bunfig.toml` and its `.env`, each on its own.
       expect(yield* exists(join(host.root, "preloaded"))).toBe(false);
+      expect(yield* exists(join(host.root, "leaked"))).toBe(false);
     });
   }
 });

@@ -1252,6 +1252,13 @@ dependencies` step before its focused `deno install --entrypoint --frozen
 packages/runtime/tests/host-files.test.ts`. The focused install and the later
 probe graph cache each run once.
 
+After that matrix confirms its Bun, every release target also runs
+`packages/cli/tests/bun-adapter-launch.test.ts`. It starts a script with [the
+launcher a Bun host runs a carried archive
+with](acp-client-spec.md#adapter-snapshots), from a project whose `.env` and
+`bunfig.toml` Bun alone reads, and neither reaches the script. The suites that
+install the archives themselves need POSIX provider doubles and skip Windows.
+
 GitHub can schedule all 50 Linux runtime shards at workflow admission by
 default. The static jobs `test-deno`, `test-node` and `test-bun` have no
 dependencies. Their planned counterparts append `-planned` to each ID and

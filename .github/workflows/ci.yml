@@ -865,6 +865,11 @@ jobs:
       - name: Host contract under Bun
         run: bun test --timeout=300000 packages/runtime/tests/host-files.test.ts
 
+      # The suites that install the carried adapters skip Windows. What they launch
+      # them with is host behavior too, and Bun refuses a configuration it cannot read.
+      - name: Adapter launcher under Bun
+        run: bun test --timeout=300000 packages/cli/tests/bun-adapter-launch.test.ts
+
   # The generated modules the standalone executable embeds, prepared once on
   # Linux x64, plus verified transfer packets for the targets that import
   # Markdown or both Markdown and the terminal runtime.

@@ -20,7 +20,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
-import { archiveCapabilities } from "./archive-capabilities.ts";
+import { archiveCapabilities, quote } from "./archive-capabilities.ts";
 import { useTempDirectory } from "./temp-directory.ts";
 
 const ROOT = new URL("../../", import.meta.url);
@@ -47,11 +47,6 @@ const Saved = z.looseObject({
   agent_argv: z.array(z.string()).optional(),
   acp_session_id: z.string(),
 });
-
-/** One POSIX shell word. */
-function quote(word: string): string {
-  return "'" + word.replaceAll("'", "'\\''") + "'";
-}
 
 /** The archive digest the source tree pins for one provider. */
 function* pinnedDigest(agent: string): Operation<string> {
@@ -102,9 +97,12 @@ function* conversation(
   const script = fileURLToPath(new URL(`packages/acp/tests/fixtures/${fixture}`, ROOT));
   // The fixture's own first line names Node, which is not here. It starts in
   // another directory, so its own Bun does not read the project's settings.
+  // A setting that is here already came from the archive's environment.
+  const leaked = join(root, "leaked");
   yield* writeTextFile(
     cli,
-    `#!/bin/sh\ncd ${quote(path)}\nexec ${quote(process.execPath)} --no-env-file ${quote(script)} "$@"\n`,
+    `#!/bin/sh\n[ -z "\${PROJECT_SETTING+set}" ] || : > ${quote(leaked)}\ncd ${quote(path)}\n` +
+      `exec ${quote(process.execPath)} --no-env-file ${quote(script)} "$@"\n`,
   );
   yield* until(chmod(cli, 0o755));
   for (const turn of [1, 2, 3]) {
@@ -192,4 +190,7 @@ function* conversation(
     root: join(root, "capabilities"),
     env: { PATH: path, HOME: home, TMPDIR: root, [variable]: cli },
   });
+  if (yield* exists(leaked)) {
+    throw new Error(`the ${agent} archive read its project's .env`);
+  }
 }
