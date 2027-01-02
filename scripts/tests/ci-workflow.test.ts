@@ -232,10 +232,14 @@ function testStep(job: Job, id: string): Step {
   return found;
 }
 
-function* workflow(): Operation<Record<string, Job>> {
+function* rawJobs(): Operation<Record<string, unknown>> {
   const source = yield* readTextFile(CI_WORKFLOW);
   const document = object(matter(`---\n${source}\n---`).data, "workflow");
-  const jobs = object(document.jobs, "workflow.jobs");
+  return object(document.jobs, "workflow.jobs");
+}
+
+function* workflow(): Operation<Record<string, Job>> {
+  const jobs = yield* rawJobs();
   return Object.fromEntries(
     Object.entries(jobs).map(([id, value]) => [id, job(value, `workflow.jobs.${id}`)]),
   );
@@ -291,8 +295,9 @@ const EVENTS: Record<Occasion, { EVENT: string; REPAIR: string }> = {
 
 function runGreen(
   commandText: string,
-  values: Record<string, string>,
+  values: Record<string, string | undefined>,
   occasion: Occasion,
+  retainedPlan?: string,
 ): Operation<ProcessResult> {
   return scoped(function* () {
     // A rejected aggregate prints `::error::`, which a CI runner reading this
@@ -304,7 +309,14 @@ function runGreen(
         PATH: "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
         ...EVENTS[occasion],
         RESULTS: JSON.stringify(
-          Object.fromEntries(Object.entries(values).map(([key, result]) => [key, { result }])),
+          Object.fromEntries(
+            Object.entries(values).map(([key, result]) => [
+              key,
+              key === "runtime-plan" && retainedPlan
+                ? { result, outputs: { plan: retainedPlan } }
+                : { result },
+            ]),
+          ),
         ),
       },
     }).join();
@@ -340,12 +352,19 @@ function expectExit(
   }
 }
 
-/**
- * Every job at the result the occasion requires: the two conditional jobs run
- * where they are meant to and are skipped where they are meant to be.
- */
-function required(workflow: Record<string, Job>, occasion: Occasion): Record<string, string> {
+const STATIC = Object.keys(RUNTIME_JOBS);
+const PLANNED = ["runtime-plan", "runtime-results", ...STATIC.map((id) => `${id}-planned`)];
+const SHARDS = { deno: 22, node: 14, bun: 14 };
+
+function required(
+  workflow: Record<string, Job>,
+  occasion: Occasion,
+  route: "static" | "planned" = "static",
+): Record<string, string> {
   const values = results(workflow, "success");
+  for (const id of route === "static" ? PLANNED : STATIC) {
+    values[id] = "skipped";
+  }
   if (occasion === "push") {
     values["main-green"] = "skipped";
   }
@@ -440,7 +459,25 @@ describe("the CI smoke job", () => {
     expect(smoke.if).toBeUndefined();
     const build = smoke.steps.findIndex((step) => step.run === "deno task xmd run README.md#Build");
     expect(build).toBeGreaterThanOrEqual(0);
-    expect(COMPILED_BINARY.length).toBeGreaterThan(0);
+    // The release rehearsal supplies the previous executable and the Bun candidate.
+    const retained = "scripts/tests/bun-retained-release.test.ts";
+    const source = yield* readTextFile(
+      new URL(".github/workflows/bun-release-rehearsal.yml", ROOT),
+    );
+    const rehearsal = object(matter(`---\n${source}\n---`).data, "rehearsal");
+    const candidate = object(object(rehearsal.jobs, "jobs").candidate, "candidate");
+    if (!Array.isArray(candidate.steps)) {
+      throw new Error("Missing release rehearsal steps");
+    }
+    const runs = candidate.steps.map((entry) => object(entry, "candidate step").run);
+    expect(
+      runs.filter(
+        (run) =>
+          typeof run === "string" &&
+          run.split("\n").some((line) => line.trim() === `bun test --timeout=300000 ${retained}`),
+      ),
+    ).toHaveLength(1);
+    expect(COMPILED_BINARY).toHaveLength(7);
     for (const { path } of COMPILED_BINARY) {
       const command = `deno test --reporter=dot --allow-all --frozen ${path}`;
       const matches = smoke.steps
@@ -528,53 +565,255 @@ describe("failed test journals", () => {
 });
 
 describe("the sharded runtime jobs", () => {
-  it("keeps the hosted matrix when a PR targets a stack branch", function* () {
-    const parsed = yield* workflow();
-    const planner = matrixJob(parsed, "runtime-plan").steps[0];
-    expect(planner?.env?.ENABLED).toContain(
-      "github.event_name == 'pull_request' && github.base_ref == 'main' &&",
+  it("requires each hosted name exactly once across pages when the verifier reruns", function* () {
+    const verifier = matrixJob(yield* workflow(), "runtime-results");
+    const step = verifier.steps[1];
+    expect(step?.if).toBe("github.run_attempt != '1'");
+    const directory = yield* useTempDirectory("ci-replacements-");
+    const rows = Object.entries(SHARDS).flatMap(([runtime, n]) =>
+      Array.from({ length: n }, (_, i) => ({
+        name: `test-${runtime} (${i + 1}/${n})`,
+        status: "completed",
+        conclusion: "success",
+      })),
     );
+    const [first, ...rest] = rows;
+    const skipped = { ...first, conclusion: "skipped" };
+    const live = { ...first, status: "in_progress", conclusion: null };
+    const run = (jobs: unknown[], readable = true) =>
+      runStep(
+        string(step?.run, "hosted replacements"),
+        directory,
+        {
+          GITHUB_REPOSITORY: "taras/executable.md",
+          GITHUB_RUN_ID: "42",
+          GITHUB_RUN_ATTEMPT: "2",
+          PAGES: !readable
+            ? "unreadable"
+            : JSON.stringify({ jobs: jobs.slice(0, 25) }) +
+              "\n" +
+              JSON.stringify({ jobs: jobs.slice(25) }),
+        },
+        {
+          gh: `test "$*" = "api --paginate repos/taras/executable.md/actions/runs/42/attempts/2/jobs?per_page=100" || exit 1
+printf '%s\\n' "$PAGES"`,
+          sleep: "exit 0",
+        },
+      );
+    expectExit(
+      (yield* run([
+        ...rest,
+        live,
+        skipped,
+        { ...first, name: "runtime-plan" },
+        { ...skipped, name: "test-bun-planned (matrix.shard/14)" },
+      ])).result,
+      "zero",
+    );
+    expectExit((yield* run(rows)).result, "zero");
+    expectExit((yield* run(rows, false)).result, "nonzero");
+    for (const jobs of [
+      rest,
+      [...rest, skipped],
+      [...rest, { ...first, conclusion: "failure" }],
+      [...rows, live],
+      [...rows, { ...first, name: "test-bun (15/14)" }],
+    ]) {
+      expectExit((yield* run(jobs)).result, "nonzero");
+    }
+  });
+
+  it("waits only for this SHA, owner, run and attempt and bounds unanswered polls", function* () {
+    const step = matrixJob(yield* workflow(), "runtime-results").steps[2];
+    expect(step?.if).toBe("matrix.private_ci");
+    expect(step?.timeoutMinutes).toBe(300);
+    const directory = yield* useTempDirectory("ci-private-");
+    const polls = join(directory, "polls");
+    const success = { context: "xmd-runtime/42/1", creator: { id: 74687 }, state: "success" };
+    function* check(
+      status: unknown,
+      expected: "zero" | "nonzero",
+      count: number,
+      pending = false,
+    ): Operation<void> {
+      yield* writeTextFile(polls, "");
+      const { result } = yield* runStep(
+        string(step?.run, "private results"),
+        directory,
+        {
+          GITHUB_REPOSITORY: "taras/executable.md",
+          GITHUB_RUN_ID: "42",
+          GITHUB_RUN_ATTEMPT: "1",
+          GITHUB_SHA: "abc",
+          STATUS: JSON.stringify([status]),
+          PENDING: pending ? JSON.stringify([{ ...success, state: "pending" }]) : "",
+        },
+        {
+          gh: `test "$*" = "api repos/taras/executable.md/commits/abc/statuses?per_page=100" || exit 1
+echo poll >> polls
+if [ -n "$PENDING" ] && [ "$(wc -l < polls)" -le 10 ]; then echo "$PENDING"; else echo "$STATUS"; fi`,
+          sleep: "exit 0",
+        },
+      );
+      expectExit(result, expected);
+      expect((yield* readTextFile(polls)).trim().split("\n")).toHaveLength(count);
+    }
+    yield* check(success, "zero", 1);
+    yield* check(success, "zero", 11, true);
+    for (const state of ["failure", "error"]) {
+      yield* check({ ...success, state }, "nonzero", 1);
+    }
+    yield* check({ ...success, creator: { id: 1 } }, "nonzero", 10);
+    yield* check({ ...success, context: "xmd-runtime/42/2" }, "nonzero", 10);
+  });
+
+  it("schedules full static matrices exactly when planning is ineligible", function* () {
+    const jobs = yield* rawJobs();
+    const planner = object(jobs["runtime-plan"], "runtime-plan");
+    const verifier = object(jobs["runtime-results"], "runtime-results");
+    const normalize = (value: unknown) => string(value, "condition").replace(/\s+/g, " ").trim();
+    const predicate = normalize(planner.if);
+    expect(predicate).toEqual(
+      "${{ github.run_attempt == '1' && vars.XMD_LOCAL_CI == 'true' && " +
+        "vars.XMD_LOCAL_SHARDS != '' && github.repository_id == '1175970750' && " +
+        "github.actor_id == '74687' && " +
+        "((github.event_name == 'push' && github.ref == 'refs/heads/main') || " +
+        "(github.event_name == 'pull_request' && github.base_ref == 'main' && " +
+        "github.event.pull_request.head.repo.id == 1175970750 && " +
+        "github.event.pull_request.user.id == 74687)) }}",
+    );
+    expect(planner.needs).toBeUndefined();
+    expect(planner["runs-on"]).toBe("ubuntu-latest");
+    expect(planner.permissions).toEqual({ "pull-requests": "read" });
+    expect(planner.outputs).toEqual({ plan: "${{ steps.plan.outputs.plan }}" });
+    const plan = steps(planner.steps, "planner");
+    expect(plan).toHaveLength(1);
+    expect(plan[0]?.id).toBe("plan");
+    expect(plan[0]?.env).toEqual({
+      SELECTION: "${{ vars.XMD_LOCAL_SHARDS }}",
+      PR_NUMBER: "${{ github.event.pull_request.number }}",
+      GH_TOKEN: "${{ github.token }}",
+    });
+    const privateAxis =
+      "${{ fromJSON(github.run_attempt == '1' && fromJSON(needs.runtime-plan.outputs.plan).local_jobs != '' && '[true]' || '[false]') }}";
+    expect(verifier.needs).toEqual(["runtime-plan"]);
+    expect(verifier.if).toBeUndefined();
+    expect(verifier["runs-on"]).toBe("ubuntu-latest");
+    expect(verifier.permissions).toEqual({ actions: "read", statuses: "read" });
+    expect(verifier.name).toEqual(
+      "${{ matrix.private_ci && format('Verify private runtime shards for {0} {1}', github.sha, fromJSON(needs.runtime-plan.outputs.plan).local_jobs) || 'Hosted runtime shards' }}",
+    );
+    const matrix = object(object(verifier.strategy, "verifier strategy").matrix, "verifier matrix");
+    expect(Object.keys(matrix)).toEqual(["private_ci"]);
+    expect(normalize(matrix.private_ci)).toBe(privateAxis);
+
+    for (const [id, runtime] of Object.entries(RUNTIME_JOBS)) {
+      const direct = object(jobs[id], id);
+      const planned = object(jobs[`${id}-planned`], `${id}-planned`);
+      expect(normalize(direct.if)).toBe("${{ !(" + predicate.slice(4, -3) + ") }}");
+      expect(direct.needs).toBeUndefined();
+      expect(direct["runs-on"]).toBe("ubuntu-latest");
+      expect(JSON.stringify(direct)).not.toContain("runtime-plan");
+      expect(planned.if).toBeUndefined();
+      expect(planned.needs).toEqual(["runtime-plan"]);
+      const directStrategy = object(direct.strategy, id);
+      const shard = Array.from({ length: SHARDS[runtime] }, (_, i) => i + 1);
+      expect(directStrategy.matrix).toEqual({ shard });
+      const paired = object(planned.strategy, id);
+      const axes = object(paired.matrix, id);
+      expect(normalize(axes.private_ci)).toBe(privateAxis);
+      expect(axes.exclude).toBe(
+        "${{ github.run_attempt == '1' && fromJSON(needs.runtime-plan.outputs.plan)." +
+          runtime +
+          " || fromJSON('[]') }}",
+      );
+      delete direct.if;
+      delete planned.needs;
+      delete axes.private_ci;
+      delete axes.exclude;
+      expect({ ...planned, strategy: { ...paired, matrix: axes } }).toEqual(direct);
+    }
+  });
+
+  it("partitions all 50 keys once and falls back to full hosting on invalid input or an unsafe base", function* () {
+    const planner = matrixJob(yield* workflow(), "runtime-plan").steps[0];
     const directory = yield* useTempDirectory("ci-runtime-plan-");
     const output = join(directory, "output");
-    for (const [base, selection, expected] of [
-      ["main", "node-1", "node-1"],
-      ["main", "bun-2,node-1,bun-1,deno-1", "bun-1,bun-2,deno-1,node-1"],
-      ["main", "node-1,node-1", ""],
-      ["prerequisite", "node-1", ""],
-      ["", "node-1", ""],
-      ["main", "all", ""],
-      ["main", "node-1,node-2,node-3,node-4,node-5", ""],
-    ] as const) {
+    const keys = Object.entries(SHARDS).flatMap(([runtime, n]) =>
+      Array.from({ length: n }, (_, i) => `${runtime}-${i + 1}`),
+    );
+    function* check(
+      selection: string,
+      expected: string[],
+      base = "main",
+      event = "pull_request",
+    ): Operation<void> {
       yield* writeTextFile(output, "");
-      yield* exec("/bin/bash", {
-        arguments: [
-          "-ec",
-          'gh() { [[ "$2" == repos/taras/executable.md/pulls/42 && -n "$BASE" ]] && echo "$BASE"; }\n' +
-            (planner?.run ?? ""),
-        ],
-        env: {
-          PATH: "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
-          ENABLED: "true",
+      const { result } = yield* runStep(
+        string(planner?.run, "plan"),
+        directory,
+        {
           SELECTION: selection,
-          GITHUB_EVENT_NAME: "pull_request",
+          GITHUB_EVENT_NAME: event,
           GITHUB_REPOSITORY: "taras/executable.md",
           PR_NUMBER: "42",
           BASE: base,
           GITHUB_OUTPUT: output,
         },
-      }).expect();
-      const plan = object(JSON.parse((yield* readTextFile(output)).replace(/^plan=/, "")), "plan");
-      expect(plan.local_jobs).toEqual(expected);
-      expect(plan.node).toEqual(expected ? [{ shard: 1 }] : []);
+        {
+          gh: `test "$*" = "api repos/taras/executable.md/pulls/42 --jq .base.ref" || exit 1
+if [ "$BASE" = denied ]; then echo main; exit 1; fi
+echo "$BASE"`,
+        },
+      );
+      expectExit(result, "zero", { selection, base });
+      const line = yield* readTextFile(output);
+      expect(line.startsWith("plan=")).toBe(true);
+      const plan = object(JSON.parse(line.slice(5)), "plan");
+      expect(plan.local_jobs).toBe(expected.toSorted().join(","));
+      const hosted: string[] = [];
+      for (const [runtime, count] of Object.entries(SHARDS)) {
+        const omissions: { shard: number }[] = [];
+        for (let shard = 1; shard <= count; shard++) {
+          const key = `${runtime}-${shard}`;
+          if (expected.includes(key)) {
+            omissions.push({ shard });
+          } else {
+            hosted.push(key);
+          }
+        }
+        expect(plan[runtime]).toEqual(omissions);
+      }
+      const selected = string(plan.local_jobs, "local_jobs").split(",").filter(Boolean);
+      expect([...hosted, ...selected].toSorted()).toEqual(keys.toSorted());
+      expect([...hosted, ...selected].filter((key) => key === "bun-1")).toHaveLength(1);
+    }
+    for (const key of keys) {
+      yield* check(key, [key]);
+    }
+    yield* check("bun-2,node-1,bun-1,deno-1", ["bun-1", "bun-2", "deno-1", "node-1"]);
+    const mixed = ["bun-2", "node-1", "bun-1", "deno-22"];
+    yield* check(mixed.join(","), mixed);
+    yield* check("node-1", ["node-1"], "denied", "push");
+    for (const base of ["prerequisite", "", "denied"]) {
+      yield* check("node-1", [], base);
+    }
+    for (const bad of [
+      "all",
+      "node-1,node-1",
+      "node-1,bun-0",
+      "bun-15",
+      "node-15",
+      "deno-23",
+      "deno-01",
+      "bun-1, node-1",
+      "bun-1,",
+      "node-1,node-2,node-3,node-4,node-5",
+    ]) {
+      yield* check(bad, []);
     }
   });
 
-  /**
-   * The job IDs are unchanged on purpose. GitHub waits for a whole matrix
-   * behind one ID, so `green.needs` keeps working without learning what a shard
-   * is — and a shard that failed, was cancelled, or unexpectedly skipped still
-   * makes that one dependency non-success.
-   */
   it("keeps the three job IDs and makes each a fail-fast: false matrix", function* () {
     const parsed = yield* workflow();
 
@@ -685,9 +924,12 @@ describe("the sharded runtime jobs", () => {
       job.steps.filter((step) => step.run === command).map((step) => ({ id, if: step.if })),
     );
 
-    expect(matches).toEqual([{ id: "test-bun", if: "matrix.shard == 1" }]);
+    expect(matches).toEqual([
+      { id: "test-bun", if: "matrix.shard == 1" },
+      { id: "test-bun-planned", if: "matrix.shard == 1" },
+    ]);
     expect(bun.strategy?.shards).toContain(1);
-    expect(bun.if).toBeUndefined();
+    expect(green(parsed).needs).toContain("test-bun-planned");
     expect(green(parsed).needs).toContain("runtime-results");
     expect(green(parsed).needs).toContain("test-bun");
   });
@@ -769,7 +1011,7 @@ const CONFIRM_BUN = 'test "$(bun --version)" = "1.5.0"';
  * its own suite below holds it to.
  */
 describe("the Bun each CI job provisions", () => {
-  it("is the pinned version, set up once and unconditionally, in exactly six jobs", function* () {
+  it("is the pinned version, set up once and unconditionally, in exactly eight jobs", function* () {
     const provisioned = Object.entries(yield* workflow()).flatMap(([id, { steps }]) =>
       steps.filter((step) => step.uses?.includes("setup-bun")).map((step) => ({ id, setup: step })),
     );
@@ -780,7 +1022,9 @@ describe("the Bun each CI job provisions", () => {
       "repl-bench",
       "standalone-bun",
       "test-bun",
+      "test-bun-planned",
       "test-deno",
+      "test-deno-planned",
     ]);
     for (const { id, setup } of provisioned) {
       expect({ id, setup }).toEqual({
@@ -2255,6 +2499,8 @@ describe("the CI workflow aggregate", () => {
   it("requires every other job and no future job can be omitted", function* () {
     const parsed = yield* workflow();
     expect(needsOf(green(parsed))).toEqual(allDependencies(parsed));
+    expect(needsOf(green(parsed))).toHaveLength(18);
+    expect(green(parsed).runsOn).toBe("ubuntu-latest");
   });
 
   /**
@@ -2268,6 +2514,7 @@ describe("the CI workflow aggregate", () => {
 
     for (const job of [
       "lint",
+      ...PLANNED,
       "test-deno",
       "repl-bench",
       "jsr",
@@ -2378,55 +2625,50 @@ describe("the CI workflow aggregate", () => {
     expect(lines.filter((line) => line.startsWith("::"))).toEqual([]);
   });
 
-  it("accepts the result every job is required to produce, on each occasion", function* () {
+  it("accepts only complete static or planned results on each occasion", function* () {
     const parsed = yield* workflow();
-    const commandText = command(green(parsed));
-
-    for (const occasion of ["push", "pull-request", "repair"] as const) {
-      expectExit(yield* runGreen(commandText, required(parsed, occasion), occasion), "zero", {
-        occasion,
-      });
-    }
-  });
-
-  /**
-   * A skip used to be accepted from every job, which made "this job never ran"
-   * indistinguishable from "this job passed". Two jobs are conditional now, so
-   * the accepted result is per job and per event instead.
-   */
-  it("rejects an unexpected skip from a job that always runs", function* () {
-    const parsed = yield* workflow();
-    const commandText = command(green(parsed));
-    const unconditional = [
-      "runtime-plan",
-      "runtime-results",
-      "lint",
-      "test-deno",
-      "repl-bench",
-      "jsr",
-      "smoke",
-      "site",
-      "test-node",
-      "test-bun",
-    ];
-
-    for (const occasion of ["push", "pull-request", "repair"] as const) {
-      for (const job of unconditional) {
-        const values = required(parsed, occasion);
-        values[job] = "skipped";
-        expectExit(yield* runGreen(commandText, values, occasion), "nonzero", { occasion, job });
+    const shell = command(green(parsed));
+    for (const occasion of OCCASIONS) {
+      for (const route of ["static", "planned"] as const) {
+        const valid = required(parsed, occasion, route);
+        expectExit(yield* runGreen(shell, valid, occasion), "zero", { occasion, route });
+        for (const [dependency, current] of Object.entries(valid)) {
+          const missing = { ...valid };
+          delete missing[dependency];
+          expectExit(yield* runGreen(shell, missing, occasion), "nonzero", {
+            occasion,
+            route,
+            dependency,
+          });
+          const optional =
+            (dependency === "main-green" && occasion === "push") ||
+            (dependency === "composability" && occasion === "pull-request");
+          for (const result of [
+            "failure",
+            "cancelled",
+            "timed_out",
+            "action_required",
+            undefined,
+            current === "success" ? "skipped" : "success",
+          ]) {
+            const accepted = optional && result === "success";
+            expectExit(
+              yield* runGreen(shell, { ...valid, [dependency]: result }, occasion),
+              accepted ? "zero" : "nonzero",
+              { occasion, route, dependency, result: String(result) },
+            );
+          }
+        }
       }
-    }
-  });
-
-  it("rejects failure and cancellation from every job, on every occasion", function* () {
-    const parsed = yield* workflow();
-    const commandText = command(green(parsed));
-    const rejected = ["failure", "cancelled", "timed_out", "neutral", "action_required"];
-
-    for (const occasion of ["push", "pull-request", "repair"] as const) {
-      for (const result of rejected) {
-        expectExit(yield* runGreen(commandText, results(parsed, result), occasion), "nonzero", {
+      for (const result of [
+        "failure",
+        "cancelled",
+        "timed_out",
+        "neutral",
+        "action_required",
+        "success",
+      ]) {
+        expectExit(yield* runGreen(shell, results(parsed, result), occasion), "nonzero", {
           occasion,
           result,
         });
@@ -2434,28 +2676,19 @@ describe("the CI workflow aggregate", () => {
     }
   });
 
-  /**
-   * The matrix IDs by name. GitHub collapses a whole matrix into one result
-   * behind the job ID, so this is what proves a red shard reaches `green` —
-   * the derived checks above cannot tell a matrix from an ordinary job.
-   */
-  it("rejects any non-success from each runtime matrix, on every occasion", function* () {
+  it("accepts full hosted recovery even when the skipped planner retains an exclusion", function* () {
     const parsed = yield* workflow();
-    const commandText = command(green(parsed));
-
-    for (const occasion of OCCASIONS) {
-      for (const job of ["test-deno", "test-node", "test-bun"]) {
-        for (const result of ["failure", "cancelled", "skipped", "timed_out", "action_required"]) {
-          const values = required(parsed, occasion);
-          values[job] = result;
-          expectExit(yield* runGreen(commandText, values, occasion), "nonzero", {
-            occasion,
-            job,
-            result,
-          });
-        }
-      }
+    const shell = command(green(parsed));
+    const stale = JSON.stringify({ local_jobs: "bun-1", bun: [{ shard: 1 }], node: [], deno: [] });
+    const recovered = required(parsed, "pull-request");
+    expectExit(yield* runGreen(shell, recovered, "pull-request", stale), "zero");
+    const mixed = { ...recovered, "test-bun": "skipped", "test-bun-planned": "success" };
+    expectExit(yield* runGreen(shell, mixed, "pull-request", stale), "nonzero");
+    const neither = { ...recovered };
+    for (const id of STATIC) {
+      neither[id] = "skipped";
     }
+    expectExit(yield* runGreen(shell, neither, "pull-request", stale), "nonzero");
   });
 
   /** MG9: the gate is what an ordinary pull request offers in composability's place. */
@@ -2574,7 +2807,9 @@ describe("the correctness jobs composability no longer duplicates", () => {
       const found = jobs[id];
       expect({ id, present: found !== undefined }).toEqual({ id, present: true });
       expect(runs(found!)).toContain(invocation);
-      expect(found!.if).toBeUndefined();
+      const planned = matrixJob(jobs, `${id}-planned`);
+      expect(planned.if).toBeUndefined();
+      expect(runs(planned)).toContain(invocation);
     }
   });
 
