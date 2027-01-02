@@ -38,7 +38,7 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
   {
     path: "packages/cli/tests/repl-deno-launch-reopen-pty.test.ts",
     reason:
-      "executes the printed reopen commands from the Deno repository task and installed xmd-dev source launcher; Node and Bun do not provide those Deno launch profiles, while their REPL exits are exercised by repl-exit-pty.test.ts",
+      "executes the printed reopen command from the Deno repository task; Node and Bun do not provide that Deno launch profile, while their REPL exits are exercised by repl-exit-pty.test.ts",
     issue: "https://github.com/taras/executable.md/issues/1007",
   },
   {
