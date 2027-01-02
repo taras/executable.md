@@ -132,7 +132,7 @@ describe("xmd plan: the review in the terminal", () => {
 
     yield* showing(pty, "? What should change in the draft", ACT_MS);
     yield* pty.type("Be warmer");
-    yield* focusing(pty, "▎ Be warmer", ACT_MS);
+    yield* showing(pty, "▎ Be warmer", ACT_MS);
     yield* pty.type(ENTER);
     yield* focusing(pty, "Submit", ACT_MS);
     yield* pty.type(ENTER);

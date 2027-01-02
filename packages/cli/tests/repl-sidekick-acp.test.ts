@@ -649,16 +649,15 @@ describe("minimal live Sidekick ACP attachment", () => {
         "exec",
         text,
       ];
-      const runtime = cliRuntime() === "bun" ? shellQuote(process.execPath) : "node";
       console.log(
         JSON.stringify({
           kind: "released-client-argv",
-          command: runtime,
+          command: "node",
           arguments: args,
           home: one.home,
         }),
       );
-      const result = yield* exec(runtime, {
+      const result = yield* exec("node", {
         arguments: args,
         cwd: one.held.workspace,
         env: { HOME: one.home, PATH: process.env.PATH ?? "", DENO_DIR: process.env.DENO_DIR ?? "" },
