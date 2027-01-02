@@ -1154,10 +1154,11 @@ The same operation reads the prepared `node_modules/effection` link before and
 after a Markdown suite. A link that changed or disappeared fails the file with
 a message naming both targets; a file that already failed keeps its own status.
 
-`scripts/tests/main-health.test.ts` runs `scripts/main-health.ts` and
-`scripts/retry-main-health.ts` under Bun when the test host is Bun. The entries
-and fake `gh` use the test's own executable, behind the same failing `deno` and `node`.
-The Deno and Node shards run the entries through `deno run --frozen` with
+`scripts/tests/main-health.test.ts` runs `scripts/main-health.ts`,
+`scripts/retry-main-health.ts` and `scripts/publish-main-health-triage.ts`
+under Bun when the test host is Bun. The entries and fake `gh` use the test's
+own executable, behind the same failing `deno` and `node`. The Deno and Node
+shards run the entries through `deno run --frozen` with
 restricted permissions.
 
 A malformed runtime, index, or count is refused before any test process starts.
@@ -1352,8 +1353,16 @@ together with the row's machine, as the [release process
 spec](release-process-spec.md#the-standalone-bun-build) states. The pin selects
 what CI runs and does not limit the versions a feature supports.
 
-The `smoke` job builds `dist/xmd` and runs seven suites outside the runtime
-matrices. Four cover component form dispatch, Plan, plugins and test
+Main Health's `report`, `retry`, `after-retry` and `publish-triage` jobs run with
+Bun 1.5.0 and neither Deno nor Node set up. Each installs the locked workspace
+with [`scripts/setup-bun-deps.ts`](release-process-spec.md#the-native-dependency-phase),
+which refuses any other Bun, in a step that is handed no token. It then runs its
+one script with `--no-install` and `--no-env-file`. The `triage` job uses Deno
+and Node: `deno task setup` prepares its checkout, the Deno entrypoint runs
+`scripts/ci-triage/Triage.md`, and npm installs the optional Codex CLI.
+
+The `smoke` job builds `dist/xmd` and runs seven suites outside all three
+shard matrices. Four cover component form dispatch, Plan, plugins and test
 diagnostics. Three cover REPL issues, push and repositories.
 
 The required `standalone-bun` job is a `fail-fast: false` matrix of the release

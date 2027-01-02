@@ -47,7 +47,8 @@ For Effection-based code, consult the
   not replace `deno task verify:clean`.
 - `bun --no-install scripts/setup-bun-deps.ts` is only the dependency phase of
   setup, for a separate fresh checkout that received its generated modules: a
-  native `standalone-bun` CI row, or a disposable tree reproducing one. Never run
+  native `standalone-bun` CI row, or a disposable tree reproducing one. Main
+  Health's Bun jobs, which need no generated module, also run it. Never run
   it in a worktree, or from a build, a task or a check of a shared tree. Its
   contract is [release process §10](specs/release-process-spec.md#the-native-dependency-phase).
   The low-level native producer probes belong to those same separate Bun trees:

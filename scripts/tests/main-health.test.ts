@@ -556,11 +556,6 @@ describe("the Main Health workflow", () => {
     expect(yield* readTextFile(workflow)).toContain("ref: main");
   });
 
-  /**
-   * The lockfile is frozen repository-wide (AGENTS.md), and `--no-lock` opts
-   * out of it silently — a workflow that resolves outside the lock could run
-   * a dependency version nothing here pins.
-   */
   it("serializes a separate trusted publisher without granting the analyzer issue writes", function* () {
     const text = yield* readTextFile(workflow);
     const triage = text.split("\n  triage:")[1].split("\n  publish-triage:")[0];
@@ -575,11 +570,17 @@ describe("the Main Health workflow", () => {
     expect(publisher).not.toContain("download-artifact");
   });
 
+  /**
+   * The lockfiles are frozen repository-wide (AGENTS.md), and `--no-lock` opts
+   * out silently — a workflow that resolves outside the lock could run a
+   * dependency version nothing here pins. `ci-workflow.test.ts` holds the Bun
+   * jobs to the locked install.
+   */
   it("runs under the frozen lock rather than opting out of it", function* () {
     const source = yield* readTextFile(workflow);
 
     expect(source).not.toContain("--no-lock");
-    expect(source).toContain("deno run --frozen");
+    expect(source).toContain("deno run --allow-all --cached-only --frozen");
   });
 });
 
@@ -1806,7 +1807,7 @@ describe("the Main Health workflow retry path", () => {
     script: string,
     extra: Record<string, string> = {},
     code = 0,
-  ): Operation<{ output: string; stdout: string; commands: string[][] }> {
+  ): Operation<{ output: string; stdout: string; stderr: string; commands: string[][] }> {
     const output = join(directory, "github-output");
     yield* writeTextFile(output, "");
     yield* writeTextFile(join(directory, "commands.log"), "");
@@ -1834,7 +1835,12 @@ describe("the Main Health workflow retry path", () => {
       code: result.code,
       stderr: result.code === code ? "" : result.stderr,
     }).toEqual({ script, code, stderr: "" });
-    return { output: yield* readTextFile(output), stdout: result.stdout, commands };
+    return {
+      output: yield* readTextFile(output),
+      stdout: result.stdout,
+      stderr: result.stderr,
+      commands,
+    };
   }
 
   /**
@@ -2106,6 +2112,61 @@ describe("the Main Health workflow retry path", () => {
     expect(refused.commands).toEqual([]);
   });
 
+  describe("publishing a triage judgment", () => {
+    const script = "scripts/publish-main-health-triage.ts";
+    const issue = "repos/taras/executable.md/issues/7";
+    const source = { run: 900, attempt: 1, incident: 7, first: 1, sha: HEAD };
+    const handed = {
+      GITHUB_RUN_ID: "48807494442",
+      ARTIFACT: "16535241050",
+      SOURCE: JSON.stringify(source),
+      RECEIPT: JSON.stringify({ source, judgments: [], omitted: 0, pending: 1 }),
+    };
+
+    it("comments once on the incident the reconciliation named", function* () {
+      const directory = yield* useTempDirectory("main-health-publish-");
+      yield* fakeGh(directory, {
+        [issue]: {
+          number: 7,
+          user: { login: TRUSTED_AUTHOR },
+          body: renderBody(run()),
+          labels: [{ name: "ci-main-red" }],
+        },
+        [`${issue}/comments`]: { pages: [[]] },
+        // What the fake answers for `gh api --method POST ...`.
+        "--method": {},
+      });
+
+      const published = yield* entry(directory, script, handed);
+
+      expect(published.stdout).toEqual("Triage publication: published\n");
+      expect(published.commands).toEqual([
+        ["api", issue],
+        ["api", `${issue}/comments?per_page=100&page=1`],
+        [
+          "api",
+          "--method",
+          "POST",
+          `${issue}/comments`,
+          "-f",
+          expect.stringContaining("48807494442/artifacts/16535241050"),
+        ],
+      ]);
+    });
+
+    it("fails without printing what gh answered", function* () {
+      const directory = yield* useTempDirectory("main-health-publish-");
+      yield* fakeGh(directory, { [issue]: { number: 7, user: "unexpected-payload" } });
+
+      const failed = yield* entry(directory, script, handed, 1);
+
+      expect(failed.stdout).toEqual("");
+      expect(failed.stderr).toContain("Triage publication failed to validate or deliver.");
+      expect(failed.stderr).not.toContain("unexpected-payload");
+      expect(failed.commands).toEqual([["api", issue]]);
+    });
+  });
+
   /**
    * A retry job that fails at checkout never reaches its script, so the
    * fallback keys on the job's result rather than on anything the script says.
@@ -2148,9 +2209,7 @@ describe("the Main Health workflow retry path", () => {
     expect(permissions).toEqual("      actions: write\n      contents: read\n");
     expect(retry).toContain("ref: main");
     expect(retry).toContain("persist-credentials: false");
-    expect(retry).toContain(
-      "deno run --frozen --allow-env --allow-run=gh scripts/retry-main-health.ts",
-    );
+    expect(retry).toContain("run: bun --no-install --no-env-file scripts/retry-main-health.ts\n");
     expect(retry).not.toContain("cancel-in-progress");
     expect(retry).not.toContain("group: main-health\n");
   });

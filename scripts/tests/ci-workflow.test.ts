@@ -24,6 +24,7 @@ import type { Runtime } from "../runtime-test-exclusions.ts";
 
 const ROOT = new URL("../../", import.meta.url);
 const CI_WORKFLOW = new URL("../../.github/workflows/ci.yml", import.meta.url);
+const MAIN_HEALTH_WORKFLOW = new URL("../../.github/workflows/main-health.yml", import.meta.url);
 const RELEASE_BUILD_WORKFLOW = new URL(
   "../../.github/workflows/bun-release-rehearsal.yml",
   import.meta.url,
@@ -93,6 +94,19 @@ function stringRecord(value: unknown, label: string): Record<string, string> {
   );
 }
 
+/** An action receives every input as a string, whichever YAML scalar spelled it. */
+function actionInputs(value: unknown, label: string): Record<string, string> {
+  return stringRecord(
+    Object.fromEntries(
+      Object.entries(object(value, label)).map(([key, entry]) => [
+        key,
+        typeof entry === "boolean" || typeof entry === "number" ? String(entry) : entry,
+      ]),
+    ),
+    label,
+  );
+}
+
 function steps(value: unknown, label: string): Step[] {
   if (!Array.isArray(value)) {
     throw new Error(`${label} is not an array`);
@@ -109,7 +123,7 @@ function steps(value: unknown, label: string): Step[] {
       shell: "shell" in step ? string(step.shell, `${label}[${index}].shell`) : undefined,
       timeoutMinutes: step["timeout-minutes"],
       uses: "uses" in step ? string(step.uses, `${label}[${index}].uses`) : undefined,
-      with: "with" in step ? stringRecord(step.with, `${label}[${index}].with`) : undefined,
+      with: "with" in step ? actionInputs(step.with, `${label}[${index}].with`) : undefined,
       workingDirectory:
         "working-directory" in step
           ? string(step["working-directory"], `${label}[${index}].working-directory`)
@@ -137,7 +151,13 @@ function job(value: unknown, label: string): Job {
     env: "env" in record ? stringRecord(record.env, `${label}.env`) : undefined,
     if: "if" in record ? string(record.if, `${label}.if`) : undefined,
     name: "name" in record ? string(record.name, `${label}.name`) : undefined,
-    needs: "needs" in record ? strings(record.needs, `${label}.needs`) : undefined,
+    needs:
+      "needs" in record
+        ? strings(
+            typeof record.needs === "string" ? [record.needs] : record.needs,
+            `${label}.needs`,
+          )
+        : undefined,
     runsOn: "runs-on" in record ? string(record["runs-on"], `${label}.runs-on`) : undefined,
     steps: steps(record.steps, `${label}.steps`),
     strategy: "strategy" in record ? strategy(record.strategy, `${label}.strategy`) : undefined,
@@ -232,14 +252,14 @@ function testStep(job: Job, id: string): Step {
   return found;
 }
 
-function* rawJobs(): Operation<Record<string, unknown>> {
-  const source = yield* readTextFile(CI_WORKFLOW);
+function* rawJobs(file = CI_WORKFLOW): Operation<Record<string, unknown>> {
+  const source = yield* readTextFile(file);
   const document = object(matter(`---\n${source}\n---`).data, "workflow");
   return object(document.jobs, "workflow.jobs");
 }
 
-function* workflow(): Operation<Record<string, Job>> {
-  const jobs = yield* rawJobs();
+function* workflow(file = CI_WORKFLOW): Operation<Record<string, Job>> {
+  const jobs = yield* rawJobs(file);
   return Object.fromEntries(
     Object.entries(jobs).map(([id, value]) => [id, job(value, `workflow.jobs.${id}`)]),
   );
@@ -2961,6 +2981,75 @@ describe("the verify tasks", () => {
       expect(coordinator).not.toContain(gone);
     }
     expect(coordinator).toContain("PROBE_TIMEOUT_MILLISECONDS");
+  });
+});
+
+/**
+ * Four Main Health jobs run one script each with Bun. `triage` uses Deno and
+ * Node: it runs an XMD document on a `deno task setup` checkout and installs
+ * the optional Codex CLI with npm.
+ */
+describe("the runtime each Main Health job provisions", () => {
+  const ENTRIES: Record<string, string> = {
+    report: "scripts/main-health.ts",
+    retry: "scripts/retry-main-health.ts",
+    "after-retry": "scripts/main-health.ts",
+    "publish-triage": "scripts/publish-main-health-triage.ts",
+  };
+
+  it("is the pinned Bun in exactly four jobs, which run nothing else", function* () {
+    const jobs = yield* workflow(MAIN_HEALTH_WORKFLOW);
+    const onBun = Object.entries(jobs).filter(([, { steps }]) =>
+      steps.some(({ uses, run }) => uses?.includes("setup-bun") || /\bbun\b/.test(run ?? "")),
+    );
+
+    expect(Object.keys(jobs).sort()).toEqual([...Object.keys(ENTRIES), "triage"].sort());
+    expect(onBun.map(([id]) => id).sort()).toEqual(Object.keys(ENTRIES).sort());
+    for (const [id, script] of Object.entries(ENTRIES)) {
+      const [checkout, ...rest] = matrixJob(jobs, id).steps;
+      expect({ id, uses: checkout.uses?.split("@")[0] }).toEqual({ id, uses: "actions/checkout" });
+      const ran = rest.map(({ uses, with: inputs, run }) => ({ uses, inputs, run }));
+      expect({ id, ran }).toEqual({
+        id,
+        ran: [
+          {
+            uses: "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+            inputs: { "bun-version": "1.5.0" },
+          },
+          { run: "bun --no-install --no-env-file scripts/setup-bun-deps.ts" },
+          { run: `bun --no-install --no-env-file ${script}` },
+        ],
+      });
+      // The install is handed no token, and a failed one stops the job.
+      expect({ id, env: rest[1].env }).toEqual({ id, env: undefined });
+      for (const step of rest) {
+        expect({ id, if: step.if, continues: step.continueOnError }).toEqual({
+          id,
+          if: undefined,
+          continues: undefined,
+        });
+      }
+    }
+  });
+
+  it("stays Deno and Node in the triage job", function* () {
+    const { steps } = matrixJob(yield* workflow(MAIN_HEALTH_WORKFLOW), "triage");
+    const provisioned = steps.flatMap(({ uses, with: inputs }) =>
+      /setup-|pnpm\//.test(uses ?? "") ? [{ uses: uses?.split("@")[0], inputs }] : [],
+    );
+
+    expect(provisioned).toEqual([
+      { uses: "denoland/setup-deno", inputs: { "deno-version": "v2.9.6" } },
+      { uses: "actions/setup-node", inputs: { "node-version": "22.23.4" } },
+      { uses: "pnpm/action-setup", inputs: undefined },
+    ]);
+    const commands = steps.map(({ run }) => run ?? "").join("\n");
+    expect(commands).toContain("bash scripts/ci-prefetch.sh\ndeno task setup\n");
+    expect(commands).toContain('npm install --prefix "$RUNNER_TEMP/ci-triage-codex"');
+    expect(commands).toContain(
+      "deno run --allow-all --cached-only --frozen --node-modules-dir=none \\\n" +
+        "  packages/cli/src/deno.ts run --include scripts/ci-triage/components",
+    );
   });
 });
 

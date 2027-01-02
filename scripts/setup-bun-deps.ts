@@ -6,8 +6,9 @@
  *
  * This is the dependency phase of setup, for a separate fresh checkout that
  * received its generated modules from elsewhere: `ci.yml`'s `standalone-bun`
- * rows, or a disposable reproduction of one. For a complete Bun-only checkout
- * use `scripts/setup-bun.ts`; `deno task setup` prepares contributor worktrees.
+ * rows, or a disposable reproduction of one. `main-health.yml`'s Bun jobs run it
+ * too and need no generated module. For a complete Bun-only checkout use
+ * `scripts/setup-bun.ts`; `deno task setup` prepares contributor worktrees.
  * This command records no prepared state, so a build that asks for it still
  * refuses.
  *

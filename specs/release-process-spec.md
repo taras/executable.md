@@ -1184,6 +1184,8 @@ checks and suites still run after a successful host step unless cancelled.
 The dependency command is the dependency phase of setup alone. It
 installs into a separate fresh checkout, prepares no generated module and records
 no prepared state, so `scripts/compile-bun.ts` still refuses the tree it leaves.
+[Main Health's Bun jobs](testing-spec.md#ci-topology) run the same command in
+their own fresh checkouts, without generated modules.
 
 It runs before any package is installed, so it imports only local source and
 built-ins, and `--no-install` keeps Bun from fetching what an import names. It

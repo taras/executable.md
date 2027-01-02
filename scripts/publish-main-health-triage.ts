@@ -1,5 +1,7 @@
 import { main } from "effection";
 import { exec, Stdio } from "@effectionx/process";
+import process from "node:process";
+
 import { Gh } from "./lib/github.ts";
 import { publishTriage } from "./lib/triage-publication.ts";
 
@@ -15,11 +17,11 @@ main(function* () {
       },
       () =>
         publishTriage({
-          repo: Deno.env.get("GITHUB_REPOSITORY") ?? "",
-          source: Deno.env.get("SOURCE") ?? "",
-          receipt: Deno.env.get("RECEIPT") ?? "",
-          healthRun: Deno.env.get("GITHUB_RUN_ID") ?? "",
-          artifact: Deno.env.get("ARTIFACT") ?? "",
+          repo: process.env.GITHUB_REPOSITORY ?? "",
+          source: process.env.SOURCE ?? "",
+          receipt: process.env.RECEIPT ?? "",
+          healthRun: process.env.GITHUB_RUN_ID ?? "",
+          artifact: process.env.ARTIFACT ?? "",
         }),
     );
     console.log(`Triage publication: ${disposition}`);
