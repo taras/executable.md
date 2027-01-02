@@ -76,7 +76,7 @@ export function* bridgeProgram(): Operation<string> {
  * Windows can refuse to delete a program for a moment after it exits, while a
  * scanner still has it open. `rmSync` takes `maxRetries` and Bun 1.5 ignores it.
  */
-const WINDOWS_CONSOLE_ADDON = `
+export const WINDOWS_CONSOLE_ADDON = `
 const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");

@@ -4,8 +4,8 @@
  * `packages/runtime/tests/host-files.test.ts` proves the same contract from
  * source. This exists because the shipped artifact is a compiled binary, and
  * the host adapter reaches `node:path`, `node:fs`, and `node:os` — the modules
- * whose behavior a `deno compile` graph, and the platform it was compiled for,
- * can change. A source suite that passes says nothing about that.
+ * whose behavior a compiled graph, and the platform it was compiled for, can
+ * change. A source suite that passes says nothing about that.
  *
  * So this is deliberately small and self-verifying: it asserts the contract's
  * observable requirements and exits non-zero if any does not hold. It prints every requirement it checked, because a probe that passes silently is indistinguishable
@@ -14,6 +14,7 @@
  * Usage:
  *   deno run --allow-all scripts/files-contract-probe.ts
  *   deno compile --allow-all --output <path> scripts/files-contract-probe.ts
+ *   bun build --compile scripts/files-contract-probe.ts --outfile <path>
  */
 
 import { ensureDir, exists, readTextFile, writeTextFile } from "@effectionx/fs";
