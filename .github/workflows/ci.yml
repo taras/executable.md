@@ -71,12 +71,24 @@ jobs:
         with:
           deno-version: v2.9.6
 
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+
       - name: Install dependencies
         run: |
           bash scripts/ci-prefetch.sh
           deno task deps
 
       - run: pnpm install
+
+      - name: Confirm the pinned Bun
+        run: test "$(bun --version)" = "1.5.0"
+
+      # The whole `tsconfig.node.json` graph, sources and tests. No other job
+      # checks it.
+      - name: Typecheck
+        run: bun --no-install --no-env-file node_modules/typescript/bin/tsc --project tsconfig.node.json --noEmit
 
       # `pnpm lint` is oxlint, oxfmt and the repository-wide dead-code check,
       # chained with `&&`, so a finding from any of the three reddens this
@@ -1184,9 +1196,6 @@ jobs:
 
       - run: pnpm install
 
-      - name: Typecheck
-        run: pnpm exec tsc --project tsconfig.node.json --noEmit
-
       - name: Test
         run: pnpm test:node ${{ matrix.shard }}/14
 
@@ -1235,9 +1244,6 @@ jobs:
           deno task deps
 
       - run: pnpm install
-
-      - name: Typecheck
-        run: pnpm exec tsc --project tsconfig.node.json --noEmit
 
       - name: Test
         run: pnpm test:node ${{ matrix.shard }}/14
