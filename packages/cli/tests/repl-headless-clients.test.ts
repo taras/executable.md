@@ -9,7 +9,7 @@ import { useHeadlessFixture, promptChild } from "./support/headless-repl.ts";
 import { requestAttachment } from "../src/sidekick-acp/client.ts";
 import { z } from "zod";
 import { exec } from "@effectionx/process";
-import { cliShellCommand } from "@executablemd/test-support/launch";
+import { cliRuntime, cliShellCommand } from "@executablemd/test-support/launch";
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { createRequire } from "node:module";
 import process from "node:process";
@@ -25,6 +25,10 @@ import type { Scope } from "effection";
 import type { AgentPromptEvent } from "@executablemd/agent/api";
 
 const OWNER = "packages/cli/tests/repl-headless-clients.test.ts";
+
+function stockRuntime(): string {
+  return cliRuntime() === "bun" ? process.execPath : "node";
+}
 
 const conditional = {
   type: "object",
@@ -351,7 +355,7 @@ describe("headless child ACP clients", () => {
       reply: `<HostQuestion as="answer" />`,
     });
     held.host.fake.script({ reply: "<Output>Answered by another supported input.</Output>" });
-    const child = yield* exec("node", {
+    const child = yield* exec(stockRuntime(), {
       arguments: [
         stock,
         "--cwd",
@@ -366,7 +370,7 @@ describe("headless child ACP clients", () => {
       cwd: held.descriptor.cwd,
       env: {
         HOME: home,
-        PATH: process.env.PATH ?? "",
+        PATH: cliRuntime() === "bun" ? "" : (process.env.PATH ?? ""),
         DENO_DIR: process.env.DENO_DIR ?? "",
         XMD_HEADLESS_ENDPOINT: held.path,
       },
@@ -458,7 +462,7 @@ describe("headless child ACP clients", () => {
     });
     held.host.fake.script({ promptPrefix: "Permission decision request", manual: true });
     held.host.fake.script({ reply: "<Output>Stock permission exchange finished.</Output>" });
-    const finished = yield* exec("node", {
+    const finished = yield* exec(stockRuntime(), {
       arguments: [
         stock,
         "--cwd",
@@ -1143,7 +1147,7 @@ describe("headless child ACP clients", () => {
     const held = yield* useHeadlessFixture();
     const home = yield* useTemporary("xmd-headless-stock-home-");
     const stock = createRequire(new URL("../../acp/package.json", import.meta.url)).resolve("acpx");
-    const version = yield* exec("node", { arguments: [stock, "--version"] }).join();
+    const version = yield* exec(stockRuntime(), { arguments: [stock, "--version"] }).join();
     expect(version.stdout.trim()).toBe("0.27.4");
     const token = "retained-through-stock-two-prompts";
     const source = `<Let as="savedToken" value="${token}" /><Output>{savedToken}</Output>`;
@@ -1154,7 +1158,7 @@ describe("headless child ACP clients", () => {
     held.host.fake.script({ reply: "<REPL.Bindings />" });
     held.host.fake.script({ reply: `<Output>${token}</Output>` });
     for (const prompt of ["Save the token in a binding.", "Read the saved token."]) {
-      const result = yield* exec("node", {
+      const result = yield* exec(stockRuntime(), {
         arguments: [
           stock,
           "--cwd",
@@ -1195,7 +1199,7 @@ describe("headless child ACP clients", () => {
       }),
     );
     held.host.fake.script({ reply: "partial native failure", stopReason: "max_tokens" });
-    const failed = yield* exec("node", {
+    const failed = yield* exec(stockRuntime(), {
       arguments: [
         stock,
         "--cwd",
