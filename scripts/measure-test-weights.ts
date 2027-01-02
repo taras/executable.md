@@ -9,6 +9,11 @@
  *   deno task weights:measure assemble <directory>
  *   deno task weights:measure assemble-journeys <directory>
  *
+ * Bun takes the same arguments in a prepared checkout:
+ *   bun --no-install --no-env-file scripts/measure-test-weights.ts ...
+ * Without `--no-env-file`, Bun reads `.env` files into the environment, and a
+ * provenance value nobody passed could come from one.
+ *
  * The first form writes `<directory>/test-weights-<runtime>.json` and keeps it
  * current file by file, so a job that is cut off still leaves the files it
  * finished. The second does the same for the journeys in
@@ -35,6 +40,7 @@ import { exit, main } from "effection";
 import type { Operation } from "effection";
 import { ensureDir } from "@effectionx/fs";
 import { resolve } from "node:path";
+import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import {
@@ -85,7 +91,7 @@ function* assemble<Run extends RunAttempt>(
 ): Operation<void> {
   let run: Run;
   try {
-    run = runFrom((variable) => Deno.env.get(variable));
+    run = runFrom((variable) => process.env[variable]);
   } catch (error) {
     yield* refuse(error);
     return;
@@ -131,8 +137,7 @@ function* journeys(source: WeightSource, name = "", directory?: string): Operati
   console.log(`wrote ${target.pathname} from ${source.runUrl} attempt ${source.attempt}`);
 }
 
-main(function* () {
-  const [command, directory, ...extra] = Deno.args;
+main(function* ([command, directory, ...extra]) {
   if (command === "assemble" && extra.length === 0) {
     yield* assemble(runIdentityFrom, assembleMeasurements, directory);
     return;
@@ -146,7 +151,7 @@ main(function* () {
   // message rather than an hour of measurement nothing can be written from.
   let source: WeightSource;
   try {
-    source = weightSourceFrom((variable) => Deno.env.get(variable));
+    source = weightSourceFrom((variable) => process.env[variable]);
   } catch (error) {
     yield* refuse(error);
     return;
