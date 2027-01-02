@@ -9,6 +9,7 @@ import { timebox } from "@effectionx/timebox";
 import { race, resource, scoped, sleep, type Operation } from "effection";
 import { createServer } from "node:http";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { collect, execute, InvocationTeardownError, useTempFileCompiler } from "@executablemd/core";
 import { SERVICE_HOSTNAME, ServiceUnexpectedExitError } from "@executablemd/runtime";
@@ -17,7 +18,7 @@ import { inheritedEnvironment, installHostService } from "../src/service-host.ts
 
 const OWNER = "packages/cli/tests/service-document.test.ts";
 
-const fixture = new URL("./fixtures/attached-service.mjs", import.meta.url).pathname;
+const fixture = fileURLToPath(new URL("./fixtures/attached-service.mjs", import.meta.url));
 
 function command(mode: string, nonce: string): string {
   const bun = hostShellPath(process.execPath);

@@ -36,9 +36,10 @@ import {
 } from "../src/service-host.ts";
 import { createServer } from "node:http";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 
 const TOKEN = "12".repeat(32);
-const fixture = new URL("./fixtures/attached-service.mjs", import.meta.url).pathname;
+const fixture = fileURLToPath(new URL("./fixtures/attached-service.mjs", import.meta.url));
 
 function command(mode: string, nonce = "nonce"): string {
   const bun = hostShellPath(process.execPath);
