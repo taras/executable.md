@@ -1419,7 +1419,9 @@ and share no checkout, terminal or saved state:
   journeys, [partitioned](#partition) with the lane's own host weights, so each
   document runs in exactly one lane per host. `journeys-1` also runs the driver
   exit and teardown suites under Deno, and `journeys-2` runs the Bun launch and
-  Bun teardown suites under `bun test`. These four suites run nowhere else. The
+  Bun teardown suites and six portable tool suites under `bun test`. The
+  driver exit, Deno teardown, Bun launch and Bun teardown suites run nowhere
+  else. The portable tool suites also run under Deno in the tool lane. The
   Bun launch suite runs sixteen journeys again from the Bun source entry,
   including the seven whose shell blocks run a fixture module and the eight that
   launch a controlled agent peer, with Deno and Node refused.

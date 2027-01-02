@@ -30,21 +30,21 @@ const cliEntries = { bun: "packages/cli/src/bun.ts", deno: "packages/cli/src/den
 export type SourceRuntime = keyof typeof cliEntries;
 
 /** What runs a checkout's source: Bun when this XMD runs from source on Bun, otherwise Deno. */
-export function* sourceRuntime(): Operation<SourceRuntime> {
+export function* sourceRuntime(strict = false): Operation<SourceRuntime> {
   const entry = (yield* xmdCommand([])).at(-1);
+  if (strict && !entry?.endsWith(`/${cliEntries.bun}`) && !entry?.endsWith(`/${cliEntries.deno}`)) {
+    throw new Error("<ReplBench.SourceRun> needs XMD running from its Bun or Deno source entry");
+  }
   return entry?.endsWith(`/${cliEntries.bun}`) ? "bun" : "deno";
 }
 
 /** The shell words that run a tooling checkout module on the source runtime running this XMD. */
 export function* sourceRun(): Operation<string> {
-  const entry = (yield* xmdCommand([])).at(-1);
-  if (entry?.endsWith(`/${cliEntries.bun}`)) {
+  const runtime = yield* sourceRuntime(true);
+  if (runtime === "bun") {
     return "bun --no-install --no-env-file";
   }
-  if (entry?.endsWith(`/${cliEntries.deno}`)) {
-    return `deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "${join(root, "deno.json")}"`;
-  }
-  throw new Error("<ReplBench.SourceRun> needs XMD running from its Bun or Deno source entry");
+  return `deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "${join(root, "deno.json")}"`;
 }
 
 /** What runs a controlled agent peer: Bun when this XMD runs from source on Bun, otherwise Node. */
