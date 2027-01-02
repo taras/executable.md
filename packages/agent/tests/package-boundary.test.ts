@@ -8,7 +8,7 @@ import { captureTestJournal } from "@executablemd/test-support/failure-journal";
  * its manifests, and what a Core-only execution can reach. The positive half is
  * the same document run with the Agent package installed through its public
  * entries, answered by an ordinary provider. The module-graph row, PB1, is in
- * package-graph.test.ts, because it asks Deno's own resolver.
+ * package-graph.test.ts, because it asks Bun's own bundler.
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
