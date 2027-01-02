@@ -964,6 +964,14 @@ entrypoint exports. From a directory outside the consumer, the installed CLI
 runs a document with `--plugin` naming a Plugin module by path: the module
 loads, its install runs for the `run` command, and the document renders.
 
+A consumer imports core's `./host/bun`, `./host/deno` and `./host/node` together
+under Bun, and [no component module loader is
+installed](executable-mdx-spec.md#512-function-components). After it installs
+Bun's explicitly, core executes `<Typed />`, a TypeScript component in a
+directory outside both the checkout and the consumer, and renders the text its
+relative helper exports. Every core and durable-streams module the consumer
+imports resolves inside its own `node_modules`.
+
 `@executablemd/git/api` exports the same names as its source entrypoint, from
 `esm/api.js`. Its declarations include `RepositoryApi`, `GitApi`, `GitQueryApi`
 and `RepositoryContextApi`, which a consumer typechecks against, and neither
