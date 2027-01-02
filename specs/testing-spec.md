@@ -1307,6 +1307,13 @@ package configuration, installation scripts or workspace modules run at this
 boundary. Ineligible jobs bypass the download. Missing or mismatched bytes
 and download failures select `cloud` before Node starts.
 
+The runner supplies Node before any runtime setup. The helper uses the
+`source` field of the `JSON.parse` reviver context to check the original
+digits of creator IDs and quota counters. This prevents a fractional number
+from rounding to the owner's ID. Without this feature the helper reports
+unusable core quota and selects `cloud`. Check the runner's preinstalled
+Node when diagnosing that fallback.
+
 Review the workflow, helper and Effection digest together. When changing
 `scripts/runtime-assist.js`, update the workflow's hash with the SHA-256 of
 the committed file bytes. Pairing requires the broker to verify the reviewed
