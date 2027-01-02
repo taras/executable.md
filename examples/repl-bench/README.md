@@ -513,6 +513,19 @@ that the REPL and scripted Sidekick exit after the intentional failures in
 deno test --allow-all --cached-only --frozen --node-modules-dir=none examples/repl-bench/tests
 ```
 
+These suites also run under Bun:
+
+```text
+bun test --timeout=300000 \
+  ./examples/repl-bench/tests/benchmark-result.test.ts \
+  ./examples/repl-bench/tests/driver-mounted.test.ts \
+  ./examples/repl-bench/tests/entry.test.ts \
+  ./examples/repl-bench/tests/screen.test.ts \
+  ./examples/repl-bench/tests/sidekick-messages.test.ts \
+  ./examples/repl-bench/tests/typing-latency-report.test.ts \
+  ./examples/repl-bench/tests/wheel-pattern.test.ts
+```
+
 Use a composer region for a field-value
 check. A viewport match can also find the same text in the Draft or Transcript.
 Use `<Terminal.Screenshot name="narrow-sidekick" as="image" />` inside an active

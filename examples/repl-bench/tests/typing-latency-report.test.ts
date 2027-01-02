@@ -1,5 +1,6 @@
 import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
-import { run, until } from "effection";
+import { describe, it } from "@executablemd/test-support/bdd";
+import { until } from "effection";
 import assert from "node:assert/strict";
 import { symlink } from "node:fs/promises";
 import { join, sep } from "node:path";
@@ -27,8 +28,8 @@ function output(revision: string, count = EDITS) {
         "XMD_TYPING_SAMPLE " +
         JSON.stringify({
           revision,
-          runtime: Deno.version,
-          host: { os: Deno.build.os, arch: Deno.build.arch },
+          runtime: { deno: "2.9.6", v8: "15.0.245.2-rusty", typescript: "6.0.3" },
+          host: { os: "linux", arch: "x86_64" },
           viewport: VIEWPORT,
           workload,
           warmup: WARMUP,
@@ -42,22 +43,6 @@ function output(revision: string, count = EDITS) {
   };
 }
 
-Deno.test("mounted typing report retains raw edits and summarizes only measured edits", () => {
-  const { workloads } = compareTypingRuns(output(BASE), output(HEAD));
-  for (const pair of workloads) {
-    assert.equal(pair.baseline.samples.length, EDITS);
-    assert.equal(pair.baseline.count, EDITS - WARMUP);
-    assert.equal(pair.baseline.medianMs, 24.5);
-    assert.equal(pair.baseline.p95Ms, 38);
-    assert.deepEqual(pair.deltaMs, { median: 2, p95: 2 });
-  }
-});
-
-Deno.test("mounted typing report fails on missing samples and mismatched revisions", () => {
-  assert.throws(() => compareTypingRuns(output(BASE), output(HEAD, EDITS - 1)));
-  assert.throws(() => compareTypingRuns(output(BASE), { ...output(HEAD), revision: BASE }));
-});
-
 // Adds 5 ms to every sample, standing in for whichever run came second in an order.
 function later(run: ReturnType<typeof output>) {
   return {
@@ -69,77 +54,93 @@ function later(run: ReturnType<typeof output>) {
   };
 }
 
-Deno.test("paired typing report keeps each side's SHA and run position in the reversed order", () => {
-  const report = comparePairedTypingRuns([
-    output(BASE),
-    later(output(HEAD)),
-    output(HEAD),
-    later(output(BASE)),
-  ]);
-  assert.deepEqual(report.revisions, { baseline: BASE, candidate: HEAD });
-  assert.deepEqual(
-    report.sequence.map(({ run, side, revision }) => [run, side, revision]),
-    [
-      [1, "baseline", BASE],
-      [2, "candidate", HEAD],
-      [3, "candidate", HEAD],
-      [4, "baseline", BASE],
-    ],
-  );
-  const [first, second] = report.orders;
-  assert.deepEqual(
-    [first.order, first.positions, second.order, second.positions],
-    [
-      "baseline-first",
-      { baseline: 1, candidate: 2 },
-      "candidate-first",
-      { baseline: 4, candidate: 3 },
-    ],
-  );
-  assert.deepEqual(report.workloads, first.workloads);
-  for (const pair of first.workloads) {
-    assert.deepEqual(pair.deltaMs, { median: 7, p95: 7 });
-  }
-  for (const pair of second.workloads) {
-    assert.equal(pair.baseline.revision, BASE);
-    assert.equal(pair.candidate.revision, HEAD);
-    assert.equal(pair.baseline.samples.length, EDITS);
-    assert.equal(pair.baseline.medianMs, 29.5);
-    assert.equal(pair.candidate.medianMs, 26.5);
-    assert.deepEqual(pair.deltaMs, { median: -3, p95: -3 });
-  }
-  const tables = pairedTypingTables(report);
-  assert.ok(
-    tables.includes(
-      `Order candidate-first: run 3 candidate \`${HEAD}\`, then run 4 baseline \`${BASE}\``,
-    ),
-  );
-  assert.ok(
-    tables.includes(
-      "| Workload | Baseline (run 4) median / p95 | Candidate (run 3) median / p95 | Delta median / p95 |",
-    ),
-  );
-  assert.ok(
-    tables.includes(
-      "| small · 2 rounds | 29.50 / 43.00 ms | 26.50 / 40.00 ms | -3.00 / -3.00 ms |",
-    ),
-  );
-});
+describe("typing latency report", () => {
+  it("mounted typing report retains raw edits and summarizes only measured edits", function* () {
+    const { workloads } = compareTypingRuns(output(BASE), output(HEAD));
+    for (const pair of workloads) {
+      assert.equal(pair.baseline.samples.length, EDITS);
+      assert.equal(pair.baseline.count, EDITS - WARMUP);
+      assert.equal(pair.baseline.medianMs, 24.5);
+      assert.equal(pair.baseline.p95Ms, 38);
+      assert.deepEqual(pair.deltaMs, { median: 2, p95: 2 });
+    }
+  });
 
-Deno.test("paired typing report refuses a side whose revision changes between orders", () => {
-  const other = "c".repeat(40);
-  assert.throws(
-    () => comparePairedTypingRuns([output(BASE), output(HEAD), output(other), output(BASE)]),
-    /keep its revision/,
-  );
-  assert.throws(
-    () => comparePairedTypingRuns([output(BASE), output(HEAD), output(HEAD), output(other)]),
-    /keep its revision/,
-  );
-});
+  it("mounted typing report fails on missing samples and mismatched revisions", function* () {
+    assert.throws(() => compareTypingRuns(output(BASE), output(HEAD, EDITS - 1)));
+    assert.throws(() => compareTypingRuns(output(BASE), { ...output(HEAD), revision: BASE }));
+  });
 
-Deno.test("stored typing result links resolve through a symlinked report directory", () =>
-  run(function* () {
+  it("paired typing report keeps each side's SHA and run position in the reversed order", function* () {
+    const report = comparePairedTypingRuns([
+      output(BASE),
+      later(output(HEAD)),
+      output(HEAD),
+      later(output(BASE)),
+    ]);
+    assert.deepEqual(report.revisions, { baseline: BASE, candidate: HEAD });
+    assert.deepEqual(
+      report.sequence.map(({ run, side, revision }) => [run, side, revision]),
+      [
+        [1, "baseline", BASE],
+        [2, "candidate", HEAD],
+        [3, "candidate", HEAD],
+        [4, "baseline", BASE],
+      ],
+    );
+    const [first, second] = report.orders;
+    assert.deepEqual(
+      [first.order, first.positions, second.order, second.positions],
+      [
+        "baseline-first",
+        { baseline: 1, candidate: 2 },
+        "candidate-first",
+        { baseline: 4, candidate: 3 },
+      ],
+    );
+    assert.deepEqual(report.workloads, first.workloads);
+    for (const pair of first.workloads) {
+      assert.deepEqual(pair.deltaMs, { median: 7, p95: 7 });
+    }
+    for (const pair of second.workloads) {
+      assert.equal(pair.baseline.revision, BASE);
+      assert.equal(pair.candidate.revision, HEAD);
+      assert.equal(pair.baseline.samples.length, EDITS);
+      assert.equal(pair.baseline.medianMs, 29.5);
+      assert.equal(pair.candidate.medianMs, 26.5);
+      assert.deepEqual(pair.deltaMs, { median: -3, p95: -3 });
+    }
+    const tables = pairedTypingTables(report);
+    assert.ok(
+      tables.includes(
+        `Order candidate-first: run 3 candidate \`${HEAD}\`, then run 4 baseline \`${BASE}\``,
+      ),
+    );
+    assert.ok(
+      tables.includes(
+        "| Workload | Baseline (run 4) median / p95 | Candidate (run 3) median / p95 | Delta median / p95 |",
+      ),
+    );
+    assert.ok(
+      tables.includes(
+        "| small · 2 rounds | 29.50 / 43.00 ms | 26.50 / 40.00 ms | -3.00 / -3.00 ms |",
+      ),
+    );
+  });
+
+  it("paired typing report refuses a side whose revision changes between orders", function* () {
+    const other = "c".repeat(40);
+    assert.throws(
+      () => comparePairedTypingRuns([output(BASE), output(HEAD), output(other), output(BASE)]),
+      /keep its revision/,
+    );
+    assert.throws(
+      () => comparePairedTypingRuns([output(BASE), output(HEAD), output(HEAD), output(other)]),
+      /keep its revision/,
+    );
+  });
+
+  it("stored typing result links resolve through a symlinked report directory", function* () {
     const scratch = yield* useTempDirectory("xmd-typing-report-link-");
     const physical = join(scratch, "deep", "nested", "reports");
     const alias = join(scratch, "reports");
@@ -170,4 +171,5 @@ Deno.test("stored typing result links resolve through a symlinked report directo
       const linked = yield* readTextFile(`${alias}${sep}${entry.result}`);
       assert.equal(identity.parse(JSON.parse(linked)).id, `run-${entry.run}.json`);
     }
-  }));
+  });
+});

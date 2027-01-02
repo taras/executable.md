@@ -1,12 +1,12 @@
 import { writeTextFile } from "@effectionx/fs";
-import { run } from "effection";
+import { describe, it } from "@executablemd/test-support/bdd";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { useTempDirectory } from "../../../scripts/lib/temp-directory.ts";
 import { requestFile, readProviderRequests } from "../lib/provider-requests.ts";
 
-Deno.test("a Bench snapshot preserves each receipt, its session and its exact text", () =>
-  run(function* () {
+describe("Sidekick provider requests", () => {
+  it("a Bench snapshot preserves each receipt, its session and its exact text", function* () {
     const home = yield* useTempDirectory("bench-sidekick-calls-");
     const marker = "The person says:\n\n";
     const prompt = "Entry entry-1 completed.\nQueue gate released\n" + marker + "Invoice";
@@ -40,4 +40,5 @@ Deno.test("a Bench snapshot preserves each receipt, its session and its exact te
       [prompt, marker + "Subtotal", prompt, "Unexpected feedback"],
     );
     assert.deepEqual(yield* readProviderRequests(path, false), requests);
-  }));
+  });
+});

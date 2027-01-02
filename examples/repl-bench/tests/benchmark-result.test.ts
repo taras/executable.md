@@ -1,9 +1,12 @@
 import { readTextFile } from "@effectionx/fs";
 import { Stdio } from "@effectionx/process";
-import { all, race, run, scoped, sleep, spawn, until, withResolvers } from "effection";
+import { describe, it } from "@executablemd/test-support/bdd";
+import { runtimeModuleBase, shellQuote } from "@executablemd/test-support/launch";
+import { all, race, scoped, sleep, spawn, until, withResolvers } from "effection";
 import assert from "node:assert/strict";
 import { rename } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { useTempDirectory } from "../../../scripts/lib/temp-directory.ts";
 import { recordBenchmark } from "../lib/benchmark-result.ts";
@@ -50,14 +53,21 @@ function* pending(path: string) {
 
 const stdoutLine = 'SAMPLE {"value":12}';
 const stderrLine = "first child diagnostic";
-const emit = `console.log(${JSON.stringify(stdoutLine)}); console.error(${JSON.stringify(stderrLine)});`;
+const [runtime, ...childModule] = runtimeModuleBase(
+  fileURLToPath(new URL("./fixtures/benchmark-child.ts", import.meta.url)),
+  true,
+);
+
+function child(mode: "fail" | "hold") {
+  return { arguments: [...childModule, mode, stdoutLine, stderrLine] };
+}
 
 function* failingRun() {
   let started: { path: string; record: z.infer<typeof resultSchema> } | undefined;
   try {
     yield* recordBenchmark(launch, prefix, function* (execute, path) {
       started = { path, record: yield* pending(path) };
-      yield* execute(Deno.execPath(), { arguments: ["eval", emit + "Deno.exit(7);"] });
+      yield* execute(shellQuote(runtime), child("fail"));
     });
     assert.fail("Expected the child to exit nonzero");
   } catch (error) {
@@ -98,9 +108,7 @@ function* interruptedRun() {
     const task = yield* spawn(() =>
       recordBenchmark(launch, prefix, function* (execute, path) {
         started.resolve({ path, record: yield* pending(path) });
-        yield* execute(Deno.execPath(), {
-          arguments: ["eval", emit + "setInterval(() => {}, 1000);"],
-        });
+        yield* execute(shellQuote(runtime), child("hold"));
       }),
     );
     const value = yield* started.operation;
@@ -116,8 +124,8 @@ function* interruptedRun() {
   });
 }
 
-Deno.test("concurrent benchmark launches retain pending records and both streams through failure and halt", () =>
-  run(function* () {
+describe("benchmark result", () => {
+  it("concurrent benchmark launches retain pending records and both streams through failure and halt", function* () {
     const [failed, stopped] = yield* all([failingRun(), interruptedRun()]);
     assert.notEqual(failed.record.id, stopped.record.id);
     const relocated = yield* useTempDirectory("xmd-bench-relocated-", {
@@ -145,4 +153,5 @@ Deno.test("concurrent benchmark launches retain pending records and both streams
       assert.equal(yield* readTextFile(join(destination, stderr)), stderrLine + "\n");
       assert.equal(yield* readTextFile(join(destination, stdout)), stdoutLine + "\n");
     }
-  }));
+  });
+});
