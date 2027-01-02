@@ -9,7 +9,7 @@ import { useHeadlessFixture, promptChild } from "./support/headless-repl.ts";
 import { requestAttachment } from "../src/sidekick-acp/client.ts";
 import { z } from "zod";
 import { exec } from "@effectionx/process";
-import { cliRuntime, cliShellCommand } from "@executablemd/test-support/launch";
+import { cliRuntime, cliShellCommand, shellQuote } from "@executablemd/test-support/launch";
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { createRequire } from "node:module";
 import process from "node:process";
@@ -27,7 +27,7 @@ import type { AgentPromptEvent } from "@executablemd/agent/api";
 const OWNER = "packages/cli/tests/repl-headless-clients.test.ts";
 
 function stockRuntime(): string {
-  return cliRuntime() === "bun" ? process.execPath : "node";
+  return cliRuntime() === "bun" ? shellQuote(process.execPath) : "node";
 }
 
 const conditional = {
@@ -370,7 +370,7 @@ describe("headless child ACP clients", () => {
       cwd: held.descriptor.cwd,
       env: {
         HOME: home,
-        PATH: cliRuntime() === "bun" ? "" : (process.env.PATH ?? ""),
+        PATH: process.env.PATH ?? "",
         DENO_DIR: process.env.DENO_DIR ?? "",
         XMD_HEADLESS_ENDPOINT: held.path,
       },
