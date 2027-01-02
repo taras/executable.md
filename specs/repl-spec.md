@@ -3428,6 +3428,15 @@ launch directory. A direct
 Deno invocation whose flags are unknown reports no launch command. Missing or
 inaccessible launcher evidence has the same result.
 
+The installed `xmd-dev-bun` launcher runs a checkout's source with the `bun` on
+PATH. It disables package installation and `.env` loading, and names the
+checkout's `bunfig.toml` by absolute path, so the directory it starts in
+configures neither. The installation example records the default checkout, and
+`XMD_DEV_ROOT` selects another. Bun reports its own runtime flags, so the reopen
+command names the Bun executable, those flags and the checkout's entrypoint
+directly. It needs no launcher, launcher variable or `bun` on PATH, and runs
+from any directory.
+
 Source text, provider output and event origins are shown as written, URLs
 included.
 

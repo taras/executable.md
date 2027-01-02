@@ -176,6 +176,13 @@ checkout. If you previously installed a symlink at that destination, move it
 aside before running the example. To select another prepared checkout for one
 invocation, set `XMD_DEV_ROOT`. Run `xmd-dev` from your project directory.
 
+To run the same source with Bun, install `xmd-dev-bun` beside it. This
+[installation example](examples/install-xmd-dev-bun.md) needs no existing `xmd`.
+
+```sh
+bun --no-install --no-env-file packages/cli/src/bun.ts run examples/install-xmd-dev-bun.md
+```
+
 Compile the standalone `xmd` binary: prepare the checkout and then build,
 yielding `dist/xmd`, a self-contained executable for this host.
 
