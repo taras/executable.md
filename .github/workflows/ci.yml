@@ -933,10 +933,10 @@ jobs:
   # each release target runs on. Building for a target proves nothing about
   # running there, so every row builds and runs natively.
   #
-  # The five suites run here and in no `test-bun` shard. The second one's subject
-  # is a lock probe; the last three drive the standalone `xmd` itself, which takes
+  # The four suites run here and in no `test-bun` shard. The second one's subject
+  # is a lock probe; the other three drive the standalone `xmd` itself, which takes
   # that lock for agent sessions and for nothing else. The last one works through
-  # POSIX terminals and signals, so Windows runs the other four.
+  # POSIX terminals and signals, so Windows runs the other three.
   standalone-bun:
     needs: [standalone-bun-inputs]
     strategy:
