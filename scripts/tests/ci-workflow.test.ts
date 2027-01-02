@@ -874,7 +874,7 @@ echo "$BASE"`,
   it("keeps each runtime's own preparation, in order", function* () {
     const parsed = yield* workflow();
     const required: Record<string, string[]> = {
-      "test-deno": ["deno task deps", "deno task check", "deno task gen:publish-workflow"],
+      "test-deno": ["deno task deps", "deno task check"],
       "test-node": ["deno task deps", "pnpm install"],
       "test-bun": ["deno task deps", "bun install"],
     };
@@ -958,6 +958,29 @@ echo "$BASE"`,
     expect(green(parsed).needs).toContain("lint");
   });
 
+  it("checks the publish workflow's freshness once, under Bun, in the lint job", function* () {
+    const parsed = yield* workflow();
+    const checks = Object.entries(parsed).flatMap(([id, { steps }]) =>
+      steps
+        .filter(({ run }) => /gen[:-]publish-workflow/.test(run ?? ""))
+        .map(({ name, run }) => ({ id, name, run })),
+    );
+
+    expect(checks).toEqual([
+      {
+        id: "lint",
+        name: "Publish workflow is generated from manifests",
+        run: PUBLISH_FRESHNESS,
+      },
+    ]);
+    const steps = parsed.lint?.steps ?? [];
+    expect(steps.findIndex(({ run }) => run === CONFIRM_BUN)).toBeLessThan(
+      steps.findIndex(({ run }) => run === PUBLISH_FRESHNESS),
+    );
+    expect(parsed.lint?.if).toBeUndefined();
+    expect(green(parsed).needs).toContain("lint");
+  });
+
   /**
    * That typecheck's scope, which is the only place `lib: ES2022` is enforced.
    *
@@ -1024,6 +1047,12 @@ const CONFIRM_BUN = 'test "$(bun --version)" = "1.5.0"';
 const TYPECHECK_NODE_GRAPH =
   "bun --no-install --no-env-file node_modules/typescript/bin/tsc --project tsconfig.node.json --noEmit";
 
+/** Regenerates the publish workflow and fails on any difference from the committed file. */
+const PUBLISH_FRESHNESS = `bun --no-install --no-env-file packages/cli/src/bun.ts run scripts/gen-publish-workflow.md
+git diff --exit-code .github/workflows/publish-packages.yml \\
+  || { echo "::error::publish-packages.yml is out of date — run 'deno task gen:publish-workflow' and commit the result"; exit 1; }
+`;
+
 /**
  * Bun 1.5.0 is the first version that lets the entrypoint answer an eval
  * block's imports. A pin says what a job asked for, so each job also confirms
@@ -1062,7 +1091,7 @@ describe("the Bun each CI job provisions", () => {
     const parsed = yield* workflow();
     const around: Record<string, { prepares: string; consumes: string }> = {
       "test-deno": {
-        prepares: "deno task gen:publish-workflow",
+        prepares: "deno task check",
         consumes: "scripts/runtime-tests.ts deno",
       },
       "filesystem-contract": { prepares: "bun install", consumes: "bun test " },

@@ -175,8 +175,9 @@ The bump touches nothing else.
   fixture member that holds a full JSR identity and declares `"private": true`.
   Run
   `deno task gen:publish-workflow` after adding/removing a
-  workspace package or changing its `@executablemd` dependencies; CI fails if
-  the committed file is stale. Its `version` job validates the tag against
+  workspace package or changing its `@executablemd` dependencies; CI's `lint`
+  job runs the same generator under Bun and fails if the committed file is
+  stale. Its `version` job validates the tag against
   every manifest and then waits on the `release.yml` run for this tag and this
   commit: 180 polls, each followed by a 30-second sleep. The sleeps alone budget
   90 minutes, and the one API call per poll pushes the wall time a little past
@@ -689,9 +690,11 @@ Host preparation is `deno task deps`, which owns `node_modules/`, the cached
 module graphs, and the prepared generated modules (§11–§14). Every job that
 builds, packages or publishes the workspace through Deno runs it first:
 
-- **`ci.yml`'s `test-deno` and `test-deno-planned` jobs**, before typechecking,
-  workflow-generation checks and running the Deno shards.
-- **`ci.yml`'s `test-node` and `test-node-planned` jobs**, before `pnpm install`.
+- **`ci.yml`'s `lint` job**, before `pnpm install`, the Node-graph typecheck,
+  the publish-workflow freshness check and lint.
+- **`ci.yml`'s `test-deno` and `test-deno-planned` jobs**, before typechecking
+  and running the Deno shards.
+- **`ci.yml`'s `test-node` and `test-node-planned` jobs**, before `pnpm install`:
   `deno task deps` prepares the generated modules and rewrites `node_modules`
   into Deno's layout, so pnpm's install runs after it to establish the Node
   layout.
