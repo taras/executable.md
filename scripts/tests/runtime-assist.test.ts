@@ -3,20 +3,21 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { scoped } from "effection";
 import type { Operation } from "effection";
-import { ensureDir, exists, readTextFile, writeTextFile } from "@effectionx/fs";
-import { exec, Stdio } from "@effectionx/process";
+import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
+import { runShell, shellQuote } from "@executablemd/test-support/launch";
+import { createHash } from "node:crypto";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * The runtime acceptance helper exactly as `ci.yml` runs it, against a scripted
- * `gh api --include` and a virtual clock (specs/testing-spec.md, "Shared
+ * The runtime acceptance helper against scripted GitHub responses
+ * and a virtual clock (specs/testing-spec.md, "Shared
  * runtime batches").
  */
 
 const CI_WORKFLOW = new URL("../../.github/workflows/ci.yml", import.meta.url);
-const DOUBLE = fileURLToPath(new URL("./fixtures/github-status-double.py", import.meta.url));
+const DOUBLE = fileURLToPath(new URL("./fixtures/github-status-double.js", import.meta.url));
 
 const REPO = "taras/executable.md";
 const RUN = "42";
@@ -39,6 +40,7 @@ type Response = {
   body?: unknown;
   raw?: string;
   stall?: number;
+  cancel?: boolean;
   date_at?: number;
 };
 type Routes = Record<string, Response[]>;
@@ -106,35 +108,18 @@ function quota(remaining: unknown, limit: unknown = 5000): Response {
 
 const live = { [HEARTBEATS]: [page([heartbeat(30)])] };
 
-function accept(routes: Routes, env: Record<string, string> = {}): Operation<Outcome> {
+function accept(
+  routes: Routes,
+  env: Record<string, string> = {},
+  cancelPoll = false,
+): Operation<Outcome> {
   return scoped(function* () {
-    const step = yield* helperStep("test-deno");
-    expect(step.shell).toBe("python3 -I {0}");
     const directory = yield* useTempDirectory("runtime-assist-");
-    const bin = join(directory, "bin");
-    yield* ensureDir(bin);
-    for (const command of ["gh", "sleep"]) {
-      yield* writeTextFile(
-        join(bin, command),
-        `#!/bin/sh\nexec python3 -I "${DOUBLE}" ${command} "$@"\n`,
-      );
-      yield* exec("chmod", { arguments: ["+x", join(bin, command)] }).expect();
-    }
-    const helper = join(directory, "helper.py");
-    const scenario = join(directory, "scenario.json");
     const output = join(directory, "output");
-    const trace = join(directory, "trace");
-    yield* writeTextFile(helper, String(step.run));
-    yield* writeTextFile(scenario, JSON.stringify({ clock: START, routes }));
-    yield* writeTextFile(trace, "");
-    yield* Stdio.around({ *stdout() {}, *stderr() {} });
-    const result = yield* exec("python3", {
+    const result = yield* runShell(`exec node ${shellQuote(DOUBLE)}`, {
       cwd: directory,
-      arguments: ["-I", helper],
+      stdin: JSON.stringify({ clock: START, routes, cancelPoll }),
       env: {
-        PATH: `${bin}:/usr/bin:/bin`,
-        GH_DOUBLE: scenario,
-        GH_TRACE: trace,
         GH_TOKEN: "job-token",
         GITHUB_OUTPUT: output,
         GITHUB_JOB: "test-deno",
@@ -149,7 +134,7 @@ function accept(routes: Routes, env: Record<string, string> = {}): Operation<Out
         ...env,
       },
     }).join();
-    const lines = (yield* readTextFile(trace)).split("\n").filter(Boolean);
+    const lines = result.stderr.split("\n");
     const written = (yield* exists(output)) ? yield* readTextFile(output) : "";
     return {
       code: result.code,
@@ -180,6 +165,64 @@ describe("the runtime acceptance helper", () => {
     expect(yield* helperStep("test-bun")).toEqual(deno);
   });
 
+  it("checks both pins before running outside the checkout", function* () {
+    const { run } = yield* helperStep("test-deno");
+    const source = new URL("../runtime-assist.js", import.meta.url);
+    const hash = createHash("sha256")
+      .update(yield* readTextFile(source))
+      .digest("hex");
+    const lock = yield* readTextFile(new URL("../../pnpm-lock.yaml", import.meta.url));
+    const integrity = /effection@4\.1\.0:\s+resolution: \{integrity: sha512-([^}]+)\}/.exec(lock);
+    expect(integrity).not.toBeNull();
+    expect(run).toContain(`echo "${hash}  assist.mjs" | sha256sum -c -`);
+    expect(run).toContain(`[[ "$digest" == "${integrity?.[1]}" ]]`);
+    expect(run).toContain("https://registry.npmjs.org/effection/-/effection-4.1.0.tgz");
+    expect(run).toContain('git cat-file blob "$GITHUB_SHA:scripts/runtime-assist.js"');
+    expect(String(run).trim().endsWith("exec node assist.mjs")).toBe(true);
+
+    const directory = yield* useTempDirectory("assist-pin-");
+    const changed = join(directory, "changed.js");
+    yield* writeTextFile(changed, "throw new Error('unreviewed helper executed')");
+    const cases = [
+      ["false", changed, "ineligible"],
+      ["true", changed, "unreviewed helper"],
+      ["true", fileURLToPath(source), "unverified Effection"],
+    ];
+    for (const [eligible, helper, reason] of cases) {
+      const output = join(directory, reason);
+      const result = yield* runShell("exec bash -eo pipefail", {
+        stdin: `git() { cat "$HELPER"; }
+curl() { echo "download"; echo untrusted > effection.tgz; }
+${run}`,
+        cwd: directory,
+        env: {
+          RUNNER_TEMP: directory,
+          GITHUB_OUTPUT: output,
+          GITHUB_SHA: SHA,
+          GITHUB_RUN_ATTEMPT: "1",
+          ELIGIBLE: eligible,
+          HELPER: helper,
+        },
+      }).expect();
+      expect(yield* readTextFile(output)).toBe("mode=cloud\n");
+      expect(result.stdout).toContain(`cloud: ${reason}`);
+      expect(result.stdout.includes("download")).toBe(reason === "unverified Effection");
+    }
+  });
+
+  it("appends one mode when invoked as a standalone Node entry point", function* () {
+    const directory = yield* useTempDirectory("assist-cli-");
+    const output = join(directory, "output");
+    const helper = fileURLToPath(new URL("../runtime-assist.js", import.meta.url));
+    yield* writeTextFile(output, "earlier=kept\n");
+    yield* runShell(`exec node ${shellQuote(helper)}`, {
+      cwd: directory,
+      stdin: "",
+      env: { ELIGIBLE: "false", GITHUB_OUTPUT: output },
+    }).expect();
+    expect(yield* readTextFile(output)).toBe("earlier=kept\nmode=cloud\n");
+  });
+
   it("runs cloud without a request when assistance is ineligible", function* () {
     const cases: Record<string, string>[] = [
       { ELIGIBLE: "false" },
@@ -193,12 +236,54 @@ describe("the runtime acceptance helper", () => {
     }
   });
 
+  it("refuses a foreign source or invalid batch before sending the token", function* () {
+    const cases: Record<string, string>[] = [
+      { GITHUB_REPOSITORY: "other/repo" },
+      { GITHUB_API_URL: "https://example.com" },
+      { GITHUB_SERVER_URL: "https://example.com" },
+      { GITHUB_SHA: "main" },
+      { GITHUB_RUN_ID: "0" },
+      { GITHUB_JOB: "test-other" },
+      { SHARD: "03" },
+      { SHARD: "23" },
+      { GITHUB_JOB: "test-node", SHARD: "15" },
+      { GH_TOKEN: "" },
+    ];
+    for (const env of cases) {
+      const outcome = yield* accept({}, env);
+      expectMode(outcome, "cloud", "unexpected runtime batch source");
+      expect(outcome.requests).toEqual([]);
+    }
+  });
+
   it("runs cloud immediately when no owner claim exists", function* () {
     const foreign = record("success", 7, { creator: { id: 1 } });
     for (const rows of [[], [foreign], [record("claim", null, { context: `${CONTEXT}0` })]]) {
       const outcome = yield* accept({ [STATUSES]: [page(rows)] });
       expectMode(outcome, "cloud", `no owner claim for ${CONTEXT}`);
       expect(outcome.requests).toEqual(["rate_limit", STATUSES]);
+    }
+  });
+
+  it("does not round a creator ID into the owner", function* () {
+    const rows = JSON.stringify([record("success", 7), record("claim")]);
+    const raw = rows.replaceAll('"id":74687', '"id":74687.000000000001');
+    expectMode(yield* accept({ [STATUSES]: [{ raw }] }), "cloud", "no owner claim");
+  });
+
+  it("binds the other matrices to their own batch contexts", function* () {
+    for (const runtime of ["node", "bun"]) {
+      const context = `xmd-assist/v1/${RUN}/1/${runtime}-14`;
+      const rows = [
+        record("claim", null, { context }),
+        record("success", 7, { context }),
+        record("failure", 8),
+      ];
+      const outcome = yield* accept(
+        { [STATUSES]: [page(rows)] },
+        { GITHUB_JOB: `test-${runtime}`, SHARD: "14" },
+      );
+      expectMode(outcome, "private-success", `private run 7 passed ${context}`);
     }
   });
 
@@ -240,6 +325,10 @@ describe("the runtime acceptance helper", () => {
       ["uppercase claim", description({ ...base, c: CLAIM.toUpperCase() })],
       ["short epoch", description({ ...base, e: "abc" })],
       ["unknown kind", description({ ...base, k: "done" })],
+      ["unsafe run", description({ ...base, p: Number.MAX_SAFE_INTEGER + 1 })],
+      ["array kind", description({ ...base, k: ["success"] })],
+      ["array claim", description({ ...base, c: [CLAIM] })],
+      ["fractional syntax", { description: JSON.stringify(base).replace('"p":7', '"p":7.0') }],
       ["zero run", description({ ...base, p: 0 })],
       ["string run", description({ ...base, p: "7" })],
       ["boolean run", description({ ...base, p: true })],
@@ -317,6 +406,7 @@ describe("the runtime acceptance helper", () => {
       [page([heartbeat(-5)]), "in GitHub's future"],
       [page([heartbeat(30, { description: other })]), "epoch changed"],
       [page([heartbeat(10, { description: other }), heartbeat(30)]), "epoch changed"],
+      [page([heartbeat(30), heartbeat(30, { description: other })]), "epoch changed"],
       [page([heartbeat(30, { context: "xmd-assist/v1/alive/2027010205" })]), "no valid"],
       [page([heartbeat(30, { creator: { id: 1 } })]), "no valid"],
       [page([heartbeat(30, { state: "pending" })]), "no valid"],
@@ -336,6 +426,25 @@ describe("the runtime acceptance helper", () => {
     });
     expectMode(edge, "cloud", "the broker released");
     expect(edge.slept).toBe(120);
+  });
+
+  it("rejects missing or invalid server time even with a terminal", function* () {
+    for (const Date of [null, "tomorrow", "Sat, 32 Jan 2027 04:00:00 GMT"]) {
+      const outcome = yield* accept({
+        [STATUSES]: [page([record("claim"), record("success", 7)], { Date })],
+      });
+      expectMode(outcome, "cloud", "no valid GitHub response date");
+    }
+  });
+
+  it("counts time spent reading the heartbeat against the wait limit", function* () {
+    const outcome = yield* accept({
+      [STATUSES]: [page([record("claim")])],
+      [HEARTBEATS]: [{ ...page([heartbeat(-3295)]), date_at: START + 3295 }],
+    });
+    expectMode(outcome, "cloud", "55 minutes");
+    expect(outcome.slept).toBe(5);
+    expect(outcome.requests).toHaveLength(4);
   });
 
   it("runs cloud when GitHub's response clock moves backwards", function* () {
@@ -416,6 +525,13 @@ describe("the runtime acceptance helper", () => {
     const waiting = yield* accept({ [STATUSES]: [page([record("claim")], low)], ...live });
     expectMode(waiting, "cloud", "no API reserve");
     expect(waiting.requests).toEqual(["rate_limit", STATUSES]);
+    const depleted = yield* accept({
+      [STATUSES]: [page([record("claim")])],
+      [HEARTBEATS]: [page([heartbeat(10)], low)],
+    });
+    expectMode(depleted, "cloud", "no API reserve");
+    expect(depleted.slept).toBe(0);
+    expect(depleted.requests).toEqual(["rate_limit", STATUSES, "rate_limit", HEARTBEATS]);
     const unlabeled = yield* accept({
       [STATUSES]: [page([record("claim")], { "X-Ratelimit-Remaining": null })],
       ...live,
@@ -453,9 +569,43 @@ describe("the runtime acceptance helper", () => {
     expectMode(failed, "cloud", "answered");
   });
 
+  it("never follows a foreign, skipped or ambiguous next page", function* () {
+    const next = `https://api.github.com/${STATUSES}&page=2`;
+    for (const url of [
+      next.replace(REPO, "other/repo"),
+      next.replace(`repos/${REPO}`, "repositories/123"),
+      next.replace(SHA, ANCHOR),
+      next.replace("page=2", "page=3"),
+      next.replace("api.github.com", "example.com"),
+      next + "&page=3",
+      next + '>; rel="next", <' + next,
+    ]) {
+      const outcome = yield* accept({
+        [STATUSES]: [
+          page([record("claim"), record("success", 7)], { Link: `<${url}>; rel="next"` }),
+        ],
+      });
+      expectMode(outcome, "cloud", "unexpected status page link");
+      expect(outcome.requests).toEqual(["rate_limit", STATUSES]);
+    }
+  });
+
+  it("cancels an in-flight read or poll without publishing a mode", function* () {
+    const reading = yield* accept({ [STATUSES]: [{ cancel: true }] });
+    expect(reading.code).toBe(143);
+    expect(reading.stdout).toContain("request aborted: true");
+    expect(reading.modes).toEqual([]);
+    const polling = yield* accept({ [STATUSES]: [page([record("claim")])], ...live }, {}, true);
+    expect(polling.code).toBe(130);
+    expect(polling.slept).toBe(120);
+    expect(polling.modes).toEqual([]);
+  });
+
   it("runs cloud when a read outlasts its timeout", function* () {
     const outcome = yield* accept({ [STATUSES]: [{ ...page([]), stall: 16 }] });
     expectMode(outcome, "cloud", "longer than 15s");
+    expect(outcome.stdout).toContain("request aborted: true");
+    expect(outcome.requests).toEqual(["rate_limit", STATUSES]);
   });
 
   it("runs cloud on an unreadable status history", function* () {

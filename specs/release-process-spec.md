@@ -686,6 +686,11 @@ followed by one comparison of tracked files, `node_modules` and `deno.lock`. It
 runs no application suite — those are the dedicated CI jobs `green` requires
 (AGENTS.md, #546).
 
+The [runtime acceptance step](testing-spec.md#which-code-may-decide-a-batch)
+runs before host preparation. Its verified helper and Effection package live
+in runner temporary storage. It leaves the checkout's dependency layout and
+generated modules untouched.
+
 Host preparation is `deno task deps`, which owns `node_modules/`, the cached
 module graphs, and the prepared generated modules (§11–§14). Every job that
 builds, packages or publishes the workspace through Deno runs it first:
