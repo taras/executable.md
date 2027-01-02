@@ -92,10 +92,10 @@ import {
   loadedCopyJourney,
   progressiveOutputJourney,
   repositoryCompositionJourney,
-} from "./support/compiled-smoke-journeys.ts";
+} from "../lib/compiled-smoke-journeys.ts";
 import { failingTestDiagnostics } from "./support/compiled-test-diagnostics.ts";
-import { isolatedEnvironment as environment, isolatedHome } from "./support/compiled-xmd.ts";
-import type { CompiledXmd } from "./support/compiled-xmd.ts";
+import { isolatedEnvironment as environment, isolatedHome } from "../lib/compiled-xmd.ts";
+import type { CompiledXmd } from "../lib/compiled-xmd.ts";
 import { bridgeProgram, compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
 import { documentationProbe } from "../lib/documentation-probe.ts";

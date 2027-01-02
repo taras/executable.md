@@ -10,8 +10,8 @@
 
 import { main } from "effection";
 
-import { repositoryCompositionJourney } from "./tests/support/compiled-smoke-journeys.ts";
-import { useDistXmd } from "./tests/support/compiled-xmd.ts";
+import { repositoryCompositionJourney } from "./lib/compiled-smoke-journeys.ts";
+import { useDistXmd } from "./lib/compiled-xmd.ts";
 
 await main(function* () {
   yield* repositoryCompositionJourney(yield* useDistXmd());

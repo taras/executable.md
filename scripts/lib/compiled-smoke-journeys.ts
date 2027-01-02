@@ -7,9 +7,8 @@
  * assert less than the other.
  */
 
-import { expect } from "@executablemd/test-support/expect";
 import { shellQuote } from "@executablemd/test-support/launch";
-import { useTempDirectory } from "@executablemd/test-support/temp";
+import { useTempDirectory } from "./temp-directory.ts";
 import { when } from "@effectionx/converge";
 import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
@@ -17,6 +16,7 @@ import type { ProcessResult } from "@effectionx/process";
 import { call, ensure, race, resource, scoped, spawn, withResolvers } from "effection";
 import type { Operation, Task } from "effection";
 import { createServer } from "node:http";
+import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +24,7 @@ import type { CompiledXmd } from "./compiled-xmd.ts";
 
 /** Where core declares `printErrors`, which a component marks itself with. */
 const COMPONENT_FAILURES = fileURLToPath(
-  new URL("../../../packages/core/src/component-failures.ts", import.meta.url),
+  new URL("../../packages/core/src/component-failures.ts", import.meta.url),
 );
 
 /** The system's own commands, for a document that runs `bash` or Git. */
@@ -99,12 +99,12 @@ export function progressiveOutputJourney(xmd: CompiledXmd): Operation<void> {
       return seen.includes("EARLY");
     });
     // A run that printed the command's source would show both words here.
-    expect(seen).not.toContain("LATE");
+    assert.ok(!seen.includes("LATE"));
 
     yield* writeTextFile(release, "go");
     const finished = yield* running;
-    expect({ code: finished.code, stderr: finished.stderr }).toEqual({ code: 0, stderr: "" });
-    expect(finished.stdout).toContain("LATE");
+    assert.deepEqual({ code: finished.code, stderr: finished.stderr }, { code: 0, stderr: "" });
+    assert.ok(finished.stdout.includes("LATE"));
   });
 }
 
@@ -129,9 +129,9 @@ export function* failFastJourney(xmd: CompiledXmd): Operation<void> {
 
   const failed = yield* xmd.run(["run", "failing.md", "--raw"], { env: { PATH: COMMANDS } });
   // A run ended by a signal has no status, and is not the exit this is about.
-  expect(failed.code).toBeGreaterThan(0);
-  expect(failed.stdout).toContain("BEFORE");
-  expect(yield* exists(marker)).toBe(false);
+  assert.ok(failed.code !== undefined && failed.code > 0);
+  assert.ok(failed.stdout.includes("BEFORE"));
+  assert.equal(yield* exists(marker), false);
 }
 
 /**
@@ -171,8 +171,8 @@ export function* loadedCopyJourney(
     "--raw",
   ]);
   expectSuccess(result);
-  expect(result.stdout).toContain("LOADED_COPY_PRINT_ERRORS");
-  expect(result.stdout).toContain("AFTER_LOADED_COPY");
+  assert.ok(result.stdout.includes("LOADED_COPY_PRINT_ERRORS"));
+  assert.ok(result.stdout.includes("AFTER_LOADED_COPY"));
 }
 
 /** A run that exited zero, or a failure carrying what it printed. */
@@ -256,8 +256,8 @@ export function fetchJourney(xmd: CompiledXmd): Operation<void> {
 
     const run = yield* xmd.run(["run", "read.md", "--raw"]);
     expectSuccess(run);
-    expect(run.stdout).toContain("CAPTURED 200 smoke hello");
-    expect(server.requests).toEqual(["GET /greeting"]);
+    assert.ok(run.stdout.includes("CAPTURED 200 smoke hello"));
+    assert.deepEqual(server.requests, ["GET /greeting"]);
   });
 }
 
@@ -353,8 +353,8 @@ export function repositoryCompositionJourney(xmd: CompiledXmd): Operation<void> 
     // The gate is still closed, so a run that waited for the slot instead of
     // being refused would end at its own deadline here.
     const contended = yield* run("smoke.md", checkout);
-    expect(contended.code).toBeGreaterThan(0);
-    expect(contended.stdout + contended.stderr).toContain("another process is working in");
+    assert.ok(contended.code !== undefined && contended.code > 0);
+    assert.ok((contended.stdout + contended.stderr).includes("another process is working in"));
 
     yield* writeTextFile(release, "go\n");
     expectSuccess(yield* holding);
@@ -362,17 +362,17 @@ export function repositoryCompositionJourney(xmd: CompiledXmd): Operation<void> 
     // The checkout outlives its run as a linked worktree of the ambient
     // repository, which was left where it was.
     const slot = (yield* readTextFile(marker)).trim();
-    expect(yield* exists(slot)).toBe(true);
-    expect(yield* readTextFile(join(slot, ".git"))).toMatch(/^gitdir:/u);
-    expect(yield* git(["rev-parse", "--show-toplevel"], slot, home)).toBe(slot);
-    expect(yield* git(["rev-parse", "--abbrev-ref", "HEAD"], slot, home)).toBe("smoke");
-    expect(yield* git(["rev-parse", "HEAD"], checkout, home)).toBe(started);
+    assert.equal(yield* exists(slot), true);
+    assert.match(yield* readTextFile(join(slot, ".git")), /^gitdir:/u);
+    assert.equal(yield* git(["rev-parse", "--show-toplevel"], slot, home), slot);
+    assert.equal(yield* git(["rev-parse", "--abbrev-ref", "HEAD"], slot, home), "smoke");
+    assert.equal(yield* git(["rev-parse", "HEAD"], checkout, home), started);
 
     // Removed first, so what it holds afterwards is the later run's own answer.
     yield* rm(marker);
     expectSuccess(yield* run("smoke.md", checkout));
-    expect((yield* readTextFile(marker)).trim()).toBe(slot);
-    expect(yield* exists(slot)).toBe(true);
+    assert.equal((yield* readTextFile(marker)).trim(), slot);
+    assert.equal(yield* exists(slot), true);
 
     const origin = join(workspace, "origin.git");
     yield* git(["init", "--bare", "--initial-branch=main", origin], workspace, home);
@@ -409,10 +409,12 @@ export function repositoryCompositionJourney(xmd: CompiledXmd): Operation<void> 
     // Read at the origin, the one place outside the process that holds the ref
     // the push created, the commit it published and the bytes that were staged.
     const published = yield* git(["rev-parse", "--verify", "refs/heads/published"], origin, home);
-    expect(yield* git(["log", "-1", "--pretty=%s", published], origin, home)).toBe(
+    assert.equal(
+      yield* git(["log", "-1", "--pretty=%s", published], origin, home),
       "Publish from the compiled binary",
     );
-    expect(yield* git(["show", `${published}:published.md`], origin, home)).toBe(
+    assert.equal(
+      yield* git(["show", `${published}:published.md`], origin, home),
       "published by the compiled binary",
     );
   });

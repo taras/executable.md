@@ -9,8 +9,8 @@
 
 import { main } from "effection";
 
-import { fetchJourney } from "./tests/support/compiled-smoke-journeys.ts";
-import { useDistXmd } from "./tests/support/compiled-xmd.ts";
+import { fetchJourney } from "./lib/compiled-smoke-journeys.ts";
+import { useDistXmd } from "./lib/compiled-xmd.ts";
 
 await main(function* () {
   yield* fetchJourney(yield* useDistXmd());

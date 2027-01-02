@@ -23,7 +23,7 @@ import { ensureDir, exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { CompiledXmd } from "./compiled-xmd.ts";
+import type { CompiledXmd } from "../../lib/compiled-xmd.ts";
 
 const PLUGINS = fileURLToPath(
   new URL("../../../packages/cli/tests/fixtures/plugins", import.meta.url),

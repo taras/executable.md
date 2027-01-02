@@ -4,8 +4,8 @@ import { exec } from "@effectionx/process";
 import { main } from "effection";
 import { fileURLToPath } from "node:url";
 
-import { loadedCopyJourney } from "./tests/support/compiled-smoke-journeys.ts";
-import { useDistXmd } from "./tests/support/compiled-xmd.ts";
+import { loadedCopyJourney } from "./lib/compiled-smoke-journeys.ts";
+import { useDistXmd } from "./lib/compiled-xmd.ts";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 

@@ -6,7 +6,7 @@
  */
 
 import { runCli, shellQuote } from "@executablemd/test-support/launch";
-import { useTempDirectory } from "@executablemd/test-support/temp";
+import { useTempDirectory } from "./temp-directory.ts";
 import { exists } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
@@ -16,7 +16,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-const BINARY = fileURLToPath(new URL("../../../dist/xmd", import.meta.url));
+const BINARY = fileURLToPath(new URL("../../dist/xmd", import.meta.url));
 const TIMEOUT = 120_000;
 
 interface CompiledRunOptions {

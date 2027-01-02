@@ -18,7 +18,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { portRefuses } from "../../../packages/web/tests/server-support.ts";
-import type { CompiledXmd } from "./compiled-xmd.ts";
+import type { CompiledXmd } from "../../lib/compiled-xmd.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 

@@ -6,6 +6,6 @@
  */
 
 import { compiledPluginCases } from "./support/compiled-plugin-cases.ts";
-import { useDistXmd } from "./support/compiled-xmd.ts";
+import { useDistXmd } from "../lib/compiled-xmd.ts";
 
 compiledPluginCases(useDistXmd);

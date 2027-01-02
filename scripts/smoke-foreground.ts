@@ -9,11 +9,8 @@
 
 import { main } from "effection";
 
-import {
-  failFastJourney,
-  progressiveOutputJourney,
-} from "./tests/support/compiled-smoke-journeys.ts";
-import { useDistXmd } from "./tests/support/compiled-xmd.ts";
+import { failFastJourney, progressiveOutputJourney } from "./lib/compiled-smoke-journeys.ts";
+import { useDistXmd } from "./lib/compiled-xmd.ts";
 
 await main(function* () {
   const xmd = yield* useDistXmd();
