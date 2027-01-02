@@ -991,6 +991,11 @@ From a directory outside the consumer, the installed CLI's `syntax --json` lists
 `<Plan>` once, with the SHA-256 of the source tree's `Plan.md`, and lists none of
 the private components it is built from.
 
+From another such directory, the installed CLI entry runs under Bun as
+`run - --raw`, reading a program from a pipe to end of file. A complete program
+exits 0 and prints its text with no `ERROR`. A program with a stray `<Else>` on
+its third line exits 1, and its diagnostic on stderr names `(<stdin>:3:1)`.
+
 The verifier also proves the query engine arrives: the installed core declares
 the exact version the workspace pins, resolves that version and keeps the
 dynamic import that loads it. The installed CLI then runs [the query

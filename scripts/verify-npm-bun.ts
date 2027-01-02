@@ -128,9 +128,13 @@ const Catalog = z.object({
   categories: z.array(z.object({ entries: z.array(z.looseObject({ name: z.string() })) })),
 });
 
+/** One POSIX shell word, which `exec` also needs to keep a path whole. */
+function quote(word: string): string {
+  return "'" + word.replaceAll("'", "'\\''") + "'";
+}
+
 function bun(cwd: string, args: string[], env?: Record<string, string>): Operation<ProcessResult> {
-  const executable = "'" + process.execPath.replaceAll("'", "'\\''") + "'";
-  return exec(executable, {
+  return exec(quote(process.execPath), {
     cwd,
     arguments: ["--no-env-file", ...args],
     ...(env === undefined ? {} : { env }),
@@ -379,6 +383,39 @@ function* verifyPlan(entry: string, env: Record<string, string>): Operation<void
   }
 }
 
+/** The installed CLI runs a whole piped program, and places a malformed one's error in `<stdin>`. */
+function* verifyStdin(entry: string, env: Record<string, string>): Operation<void> {
+  const elsewhere = yield* useTempDirectory("xmd-stdin-");
+  const xmd = [process.execPath, "--no-env-file", "--no-install", entry, "run", "-", "--raw"]
+    .map(quote)
+    .join(" ");
+  // `exec` cannot close a child's stdin. A pipeline does, and exits as xmd does.
+  const pipe = (program: string): Operation<ProcessResult> =>
+    exec(`printf '%s' ${quote(program)} | ${xmd}`, {
+      cwd: elsewhere,
+      env: { ...env, PATH: elsewhere },
+      shell: true,
+    }).join();
+
+  const complete = yield* pipe("# Piped\n\nNPM_STDIN_MARKER\n");
+  if (
+    complete.code !== 0 ||
+    !complete.stdout.includes("NPM_STDIN_MARKER") ||
+    complete.stdout.includes("ERROR")
+  ) {
+    throw new Error(
+      `The piped program exited ${complete.code}:\n${complete.stdout}${complete.stderr}`,
+    );
+  }
+
+  const malformed = yield* pipe("PREFIX\n\n<Else>stray</Else>\n");
+  if (malformed.code !== 1 || !malformed.stderr.includes("(<stdin>:3:1)")) {
+    throw new Error(
+      `The malformed piped program exited ${malformed.code}:\n${malformed.stdout}${malformed.stderr}`,
+    );
+  }
+}
+
 /** The installed core declares, resolves and imports the query engine the workspace pins. */
 function* verifyQueryEngine(consumer: string): Operation<void> {
   const core = yield* until(realpath(join(consumer, "node_modules/@executablemd/core")));
@@ -500,6 +537,7 @@ function* verify(version: string, tarballs: string): Operation<void> {
   );
   yield* verifyNamedPlugin(entry, env);
   yield* verifyPlan(entry, env);
+  yield* verifyStdin(entry, env);
   const help = yield* runBun(consumer, [...cli, "syntax", "Plan"], env);
   if (!help.includes("### `<Plan>`") || !help.includes("Generate program text from a prompt.")) {
     throw new Error("Installed xmd did not describe its packaged Plan component");
