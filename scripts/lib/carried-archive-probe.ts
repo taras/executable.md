@@ -124,18 +124,33 @@ function* conversation(
   const sessions = join(home, ".acpx", "sessions");
   const document = join(project, "turn.md");
 
-  function* run(extra: Record<string, string> = {}): Operation<ProcessResult> {
-    const args = ["run", document, "--default-agent", agent, "--deny-all", "--raw"];
-    const result = yield* ask(args, project, { ...env, ...extra });
-    if (yield* exists(launched)) {
-      for (const line of (yield* readTextFile(launched)).trim().split("\n")) {
+  function* fixturePids(): Operation<number[]> {
+    if (!(yield* exists(launched))) return [];
+    return (yield* readTextFile(launched))
+      .trim()
+      .split("\n")
+      .map((line) => {
         const pid = Number(line);
         if (!Number.isSafeInteger(pid) || pid < 1) {
           throw new Error(`invalid ${agent} fixture PID: ${line}`);
         }
-        throws(() => process.kill(pid, 0), { code: "ESRCH" }, `${agent} child ${pid} survived`);
-      }
+        return pid;
+      });
+  }
+  function* assertClosedSince(before: number, minimum: number): Operation<void> {
+    const added = (yield* fixturePids()).slice(before);
+    if (added.length < minimum) {
+      throw new Error(`${agent} started ${added.length} fixture children, expected ${minimum}`);
     }
+    for (const pid of added) {
+      throws(() => process.kill(pid, 0), { code: "ESRCH" }, `${agent} child ${pid} survived`);
+    }
+  }
+  function* run(extra: Record<string, string> = {}, minimumChildren = 0): Operation<ProcessResult> {
+    const before = (yield* fixturePids()).length;
+    const args = ["run", document, "--default-agent", agent, "--deny-all", "--raw"];
+    const result = yield* ask(args, project, { ...env, ...extra });
+    yield* assertClosedSince(before, minimumChildren);
     return result;
   }
   function failure(step: string, { code, stdout, stderr }: ProcessResult): Error {
@@ -149,7 +164,7 @@ function* conversation(
     return join(sessions, files[0]!);
   }
   function* turn(step: string, extra?: Record<string, string>): Operation<z.infer<typeof Saved>> {
-    const result = yield* run(extra);
+    const result = yield* run(extra, 1);
     // Installing says nothing either, because none of it is this run's output.
     if (result.code !== 0 || !result.stdout.includes(REPLY) || result.stderr !== "") {
       throw failure(step, result);
@@ -197,11 +212,13 @@ function* conversation(
   deepStrictEqual(identity(yield* turn("continued older turn", offline)), released);
   deepStrictEqual(identity(yield* turn("continued turn", offline)), released);
 
+  const beforeCapabilities = (yield* fixturePids()).length;
   yield* archiveCapabilities(agent, {
     launch: [...launch, entry],
     root: join(root, "capabilities"),
     env: { PATH: path, HOME: home, TMPDIR: root, [variable]: cli },
   });
+  yield* assertClosedSince(beforeCapabilities, agent === "claude" ? 2 : 1);
   if (yield* exists(leaked)) {
     throw new Error(`the ${agent} archive read its project's .env`);
   }
