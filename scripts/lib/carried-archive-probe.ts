@@ -11,7 +11,7 @@ import { ensureDir, exists, readdir, readTextFile, writeTextFile } from "@effect
 import type { ProcessResult } from "@effectionx/process";
 import { until } from "effection";
 import type { Operation } from "effection";
-import { deepStrictEqual } from "node:assert/strict";
+import { deepStrictEqual, throws } from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { chmod, realpath, symlink } from "node:fs/promises";
@@ -99,9 +99,11 @@ function* conversation(
   // another directory, so its own Bun does not read the project's settings.
   // A setting that is here already came from the archive's environment.
   const leaked = join(root, "leaked");
+  const launched = join(root, "fixture-pids");
   yield* writeTextFile(
     cli,
-    `#!/bin/sh\n[ -z "\${PROJECT_SETTING+set}" ] || : > ${quote(leaked)}\ncd ${quote(path)}\n` +
+    `#!/bin/sh\nprintf '%s\\n' "$$" >> ${quote(launched)}\n` +
+      `[ -z "\${PROJECT_SETTING+set}" ] || : > ${quote(leaked)}\ncd ${quote(path)}\n` +
       `exec ${quote(process.execPath)} --no-env-file ${quote(script)} "$@"\n`,
   );
   yield* until(chmod(cli, 0o755));
@@ -124,7 +126,17 @@ function* conversation(
 
   function* run(extra: Record<string, string> = {}): Operation<ProcessResult> {
     const args = ["run", document, "--default-agent", agent, "--deny-all", "--raw"];
-    return yield* ask(args, project, { ...env, ...extra });
+    const result = yield* ask(args, project, { ...env, ...extra });
+    if (yield* exists(launched)) {
+      for (const line of (yield* readTextFile(launched)).trim().split("\n")) {
+        const pid = Number(line);
+        if (!Number.isSafeInteger(pid) || pid < 1) {
+          throw new Error(`invalid ${agent} fixture PID: ${line}`);
+        }
+        throws(() => process.kill(pid, 0), { code: "ESRCH" }, `${agent} child ${pid} survived`);
+      }
+    }
+    return result;
   }
   function failure(step: string, { code, stdout, stderr }: ProcessResult): Error {
     return new Error(`${agent} ${step} exited ${code}:\n${stdout}${stderr}`);
