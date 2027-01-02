@@ -1,4 +1,4 @@
-import { runShell, shellQuote } from "@executablemd/test-support/launch";
+import { cliRuntime, runShell, shellQuote } from "@executablemd/test-support/launch";
 import { readSourceCheckout, requiredRuntimeDirectory } from "../src/node-repl-build.ts";
 import type { ReplExecution } from "../src/repl/journal.ts";
 import { captureReplEntry } from "./fixtures/repl/failure-journal.ts";
@@ -2871,7 +2871,10 @@ function respond(request) {
           options: { defaultAgent: "scribe", permissionMode: "deny-all" },
           factory: createAcpxProvider({
             sessionStore: createAcpxSessionStore(join(directory, "provider")),
-            agentRegistry: { resolve: () => ["node", adapter, calls], list: () => ["scribe"] },
+            agentRegistry: {
+              resolve: () => [cliRuntime() === "bun" ? process.execPath : "node", adapter, calls],
+              list: () => ["scribe"],
+            },
             advertiseNativeLaunch: [],
             advertiseClientNativeAttachment: [],
             *agentCwd() {

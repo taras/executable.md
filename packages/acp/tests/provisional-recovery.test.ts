@@ -11,6 +11,7 @@
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/failure-journal";
+import { cliRuntime } from "@executablemd/test-support/launch";
 import { each, ensure, scoped, spawn, stream, until, withResolvers } from "effection";
 import type { Operation } from "effection";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
@@ -447,7 +448,7 @@ describe(
       const gemini = join(current.dir, "gemini");
       yield* writeTextFile(
         gemini,
-        "#!/usr/bin/env node\n" +
+        `#!/usr/bin/env ${cliRuntime() === "bun" ? "bun" : "node"}\n` +
           'if (process.argv.includes("--version")) { console.log("9.9.9"); process.exit(0); }\n' +
           `process.argv = [process.argv[0], ${JSON.stringify(current.agent)}];\n` +
           `require(${JSON.stringify(current.agent)});\n`,

@@ -18,6 +18,7 @@ import {
 import { ensureDir, readTextFile, rm, walk, writeTextFile } from "@effectionx/fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { createAcpRuntime, resolveAgentCommand } from "../src/acpx-runtime.ts";
@@ -202,7 +203,10 @@ describe("Client version", { sanitizeOps: false, sanitizeResources: false }, () 
     const runtime = createAcpRuntime({
       cwd: current.dir,
       sessionStore: current.store,
-      agentRegistry: { resolve: () => ["node", recorder, log], list: () => ["recorder"] },
+      agentRegistry: {
+        resolve: () => [cliRuntime() === "bun" ? process.execPath : "node", recorder, log],
+        list: () => ["recorder"],
+      },
       permissionMode: "deny-all",
       nonInteractivePermissions: "deny",
     });
