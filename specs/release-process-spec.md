@@ -1277,10 +1277,21 @@ bytes. The two executables share one disposable home and reach one session throu
 `xmd run`, with no terminal, and each derives its key itself. One build creates the
 session and then holds a turn open. The other inspects the same record; neither
 can force its recovery, and a turn from the other is refused. Once the owner is
-killed, the other still refuses a turn until it recovers that exact revision. Both
-then continue the same provider conversation on its original route. Each build
-takes each part. The packaged Claude adapter is real and needs Node and npm on
-`PATH`; the CLI it launches is a Bun-compiled double.
+killed, the other still refuses a turn, and refuses a recovery that expects any
+revision but the record's own; the one that names it succeeds. Both then continue the
+same provider conversation on its original route. Each build takes each part.
+
+The two builds answer for Claude differently. v0.16.0 installs and runs the packaged
+adapter, which needs Node and npm on `PATH`. The standalone executable runs the
+worker it carries, under that adapter's released coordinate. Both launch the same
+Bun-compiled double of the Claude CLI.
+
+That coordinate includes the digest of the packaged Claude snapshot, and the session
+key is derived from it. The builds therefore meet on one session only while this
+repository's snapshot is the one v0.16.0 carries. The suite is an intentional
+compatibility tripwire for that: changing the Claude snapshot fails it on every row,
+because the new build no longer finds the sessions people made with v0.16.0. Such a
+change decides what happens to those sessions before it changes this suite.
 
 This suite says nothing about the Deno host at the revision under test, which
 `bun-session-ownership.test.ts` covers. Its peer stays at v0.16.0 while the release
