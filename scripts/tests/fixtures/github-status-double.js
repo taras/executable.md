@@ -33,8 +33,12 @@ main(function* () {
   });
 
   function* request(url, { headers, redirect, signal }) {
-    if (!url.startsWith("https://api.github.com/") || redirect !== "error" ||
-        headers.Authorization !== "Bearer job-token" || signal.aborted) {
+    if (
+      !url.startsWith("https://api.github.com/") ||
+      redirect !== "error" ||
+      headers.Authorization !== "Bearer job-token" ||
+      signal.aborted
+    ) {
       throw new Error("unexpected request");
     }
     const path = url.slice("https://api.github.com/".length);
