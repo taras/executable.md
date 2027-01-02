@@ -1256,8 +1256,10 @@ After that matrix confirms its Bun, every release target also runs
 `packages/cli/tests/bun-adapter-launch.test.ts`. It starts a script with [the
 launcher a Bun host runs a carried archive
 with](acp-client-spec.md#adapter-snapshots), from a project whose `.env` and
-`bunfig.toml` Bun alone reads, and neither reaches the script. The suites that
-install the archives themselves need POSIX provider doubles and skip Windows.
+`bunfig.toml` Bun alone reads, and neither reaches the script. The Windows
+`standalone-bun` row also runs the carried archive installation and continuation
+suite with compiled provider doubles. POSIX rows use shell doubles that expose
+project settings; the separate launcher suite checks those settings on Windows.
 
 GitHub can schedule all 50 Linux runtime shards at workflow admission by
 default. The static jobs `test-deno`, `test-node` and `test-bun` have no

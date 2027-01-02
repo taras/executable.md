@@ -3,19 +3,21 @@
  * (specs/acp-client-spec.md §Adapter snapshots).
  *
  * The archives, their installation and ACPX are real; the provider CLIs are the
- * scripted ones Tier EA uses. An adapter and its CLI have Bun and nothing else on
- * `PATH`, and the project an adapter starts in carries Bun configuration that
- * would show if the adapter read it. An installation starts Bun by path but has
- * this process's own `PATH`. `scripts/tests/bun-source-archives.test.ts` installs
- * with no Node or npm there, and asks the installed archives for sign-in, MCP
- * servers, slash commands and history.
+ * scripted ones Tier EA uses. An adapter and its CLI have no Node or npm on
+ * `PATH`. On POSIX, the project carries Bun configuration that would show if the
+ * adapter read it. Windows uses compiled provider doubles; the five-target
+ * launcher suite checks project configuration there. An installation starts Bun
+ * by path but has this process's own `PATH`. The Bun source archive suite installs
+ * with no Node or npm there and asks for sign-in, MCP servers, slash commands
+ * and history.
  */
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { cliRuntime, shellQuote } from "@executablemd/test-support/launch";
+import { cliRuntime, launchEnvironment, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { ensureDir, exists, readdir, writeTextFile } from "@effectionx/fs";
+import { exec } from "@effectionx/process";
 import {
   AdapterSnapshotError,
   createEmbeddedAdapters,
@@ -38,7 +40,9 @@ import {
 import { createAcpxSessionStore } from "../../acp/src/session-store.ts";
 import { bunAdapterArchives } from "../src/bun-adapter-archives.ts";
 
-const itOnBun = cliRuntime() === "bun" && process.platform !== "win32" ? it : it.skip;
+const itOnBun = cliRuntime() === "bun" ? it : it.skip;
+const compiledDouble =
+  process.platform === "win32" || process.env.XMD_TEST_COMPILED_DOUBLES === "1";
 
 const PROVIDERS = ["claude", "codex"] as const;
 type Provider = (typeof PROVIDERS)[number];
@@ -52,8 +56,9 @@ interface Host {
   readonly root: string;
   readonly project: string;
   readonly adapters: EmbeddedAdapters;
-  /** What a child gets: Bun on `PATH` and nothing else, and the scripted CLI. */
+  /** What a child gets: no Node or npm on `PATH`, and the scripted CLI. */
   readonly env: Record<string, string>;
+  readonly checksProjectSettings: boolean;
 }
 
 function digestOf(provider: Provider): string {
@@ -67,41 +72,50 @@ function* useHost(provider: Provider, archives?: AdapterArchives): Operation<Hos
   for (const directory of [project, path]) {
     yield* ensureDir(directory);
   }
-  yield* until(symlink(process.execPath, join(path, "bun")));
-  yield* writeTextFile(join(project, ".env"), "PROJECT_SETTING=leaked\n");
-  yield* writeTextFile(
-    join(project, "preload.ts"),
-    `import { writeFileSync } from "node:fs";\n` +
-      `writeFileSync(${JSON.stringify(join(root, "preloaded"))}, process.env.PROJECT_SETTING ?? "");\n`,
-  );
-  yield* writeTextFile(join(project, "bunfig.toml"), 'preload = ["./preload.ts"]\n');
+  if (!compiledDouble) {
+    yield* until(symlink(process.execPath, join(path, "bun")));
+    yield* writeTextFile(join(project, ".env"), "PROJECT_SETTING=leaked\n");
+    yield* writeTextFile(
+      join(project, "preload.ts"),
+      `import { writeFileSync } from "node:fs";\n` +
+        `writeFileSync(${JSON.stringify(join(root, "preloaded"))}, process.env.PROJECT_SETTING ?? "");\n`,
+    );
+    yield* writeTextFile(join(project, "bunfig.toml"), 'preload = ["./preload.ts"]\n');
+  }
 
   const { file, variable } = FIXTURES[provider];
   const fixture = fileURLToPath(new URL(`../../acp/tests/fixtures/${file}`, import.meta.url));
-  const cli = join(root, provider);
-  // The fixtures name Node on their first line, and there is none here. From
-  // another directory, so this CLI's own Bun does not read the project's settings.
-  // A setting that is here already came from the adapter's environment.
-  yield* writeTextFile(
-    cli,
-    `#!/bin/sh\n[ -z "\${PROJECT_SETTING+set}" ] || : > ${shellQuote(join(root, "leaked"))}\n` +
-      `cd ${shellQuote(path)}\n` +
-      `exec ${shellQuote(process.execPath)} ${shellQuote(fixture)} "$@"\n`,
-  );
-  yield* until(chmod(cli, 0o755));
+  const cli = join(root, provider + (process.platform === "win32" ? ".exe" : ""));
+  if (compiledDouble) {
+    yield* exec(shellQuote(process.execPath), {
+      arguments: ["--no-install", "--no-env-file", "build", "--compile", fixture, "--outfile", cli],
+      cwd: root,
+    }).expect();
+  } else {
+    // The fixtures name Node on their first line, and there is none here. From
+    // another directory, so this CLI's own Bun does not read the project's settings.
+    yield* writeTextFile(
+      cli,
+      `#!/bin/sh\n[ -z "\${PROJECT_SETTING+set}" ] || : > ${shellQuote(join(root, "leaked"))}\n` +
+        `cd ${shellQuote(path)}\n` +
+        `exec ${shellQuote(process.execPath)} ${shellQuote(fixture)} "$@"\n`,
+    );
+    yield* until(chmod(cli, 0o755));
+  }
   return {
     root,
     project,
     adapters: createEmbeddedAdapters(join(root, "the adapters"), {
       archives: archives ?? bunAdapterArchives(process.execPath),
     }),
-    env: {
+    checksProjectSettings: !compiledDouble,
+    env: launchEnvironment({
       PATH: path,
       HOME: root,
       TMPDIR: root,
       CLAUDE_CONFIG_DIR: join(root, "claude settings"),
       [variable]: cli,
-    },
+    }),
   };
 }
 
@@ -226,8 +240,10 @@ describe("carried archives on Bun", { sanitizeOps: false, sanitizeResources: fal
       yield* turn(first!.acpSessionId);
       expect(yield* until(store.load("continued"))).toMatchObject(released);
       // The project's `bunfig.toml` and its `.env`, each on its own.
-      expect(yield* exists(join(host.root, "preloaded"))).toBe(false);
-      expect(yield* exists(join(host.root, "leaked"))).toBe(false);
+      if (host.checksProjectSettings) {
+        expect(yield* exists(join(host.root, "preloaded"))).toBe(false);
+        expect(yield* exists(join(host.root, "leaked"))).toBe(false);
+      }
     });
   }
 });

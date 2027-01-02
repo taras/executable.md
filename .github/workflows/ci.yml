@@ -1022,6 +1022,11 @@ jobs:
         timeout-minutes: 2
         run: bun --no-install scripts/verify-ghostty-bun.ts
 
+      - name: Carried archive install and continuation on Windows
+        if: ${{ !cancelled() && steps.host.outcome == 'success' && runner.os == 'Windows' }}
+        timeout-minutes: 10
+        run: bun test --timeout=300000 packages/cli/tests/bun-adapter-archives.test.ts
+
       # Whatever the step before it came to, here and below, so one failure does
       # not hide another.
       - name: Standalone xmd away from the checkout
