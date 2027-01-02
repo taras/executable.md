@@ -15,11 +15,20 @@ import matter from "gray-matter";
 import type { Operation } from "effection";
 import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
+import { cliRuntime, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { delimiter, join } from "node:path";
+import process from "node:process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { BENCH_HOSTS, PROVENANCE_VARIABLES, weightsFile } from "../lib/test-weights.ts";
+import { applicableTestFiles } from "../lib/test-files.ts";
+import {
+  BENCH_HOSTS,
+  measurementFile,
+  parseRuntimeMeasurement,
+  PROVENANCE_VARIABLES,
+  weightsFile,
+} from "../lib/test-weights.ts";
 import { RUNTIMES } from "../runtime-test-exclusions.ts";
 
 const ROOT = new URL("../../", import.meta.url);
@@ -184,21 +193,42 @@ const LONGEST_OBSERVED_RUNTIME_MINUTES = 105.2;
 /** Every journey on the slower host, in minutes, as run 52034372457 observed it. */
 const LONGEST_OBSERVED_JOURNEYS_MINUTES = 39.1;
 
-/** `deno task weights:measure` with an environment and arguments of the test's choosing. */
+/** How the runtime running this suite launches the measurement command. */
+const LAUNCH =
+  cliRuntime() === "bun"
+    ? ["--no-install", "--no-env-file", "scripts/measure-test-weights.ts"]
+    : ["task", "weights:measure"];
+
+/** The measurement command with an environment and arguments of the test's choosing. */
 function* measure(
   provenance: Record<string, string>,
   args: string[] = [],
+  path = process.env.PATH ?? "",
 ): Operation<{ code?: number; stderr: string }> {
-  const result = yield* exec(Deno.execPath(), {
-    arguments: ["task", "weights:measure", ...args],
+  const result = yield* exec(shellQuote(process.execPath), {
+    arguments: [...LAUNCH, ...args],
     cwd: fileURLToPath(ROOT),
     env: {
-      PATH: Deno.env.get("PATH") ?? "",
-      HOME: Deno.env.get("HOME") ?? "",
+      PATH: path,
+      HOME: process.env.HOME ?? "",
       ...provenance,
     },
   }).join();
   return { code: result.code, stderr: result.stderr };
+}
+
+/**
+ * A `PATH` whose `bun` records each launch and exits with `status`, standing in
+ * for the test processes a Bun measurement starts. The command itself is
+ * launched by absolute path, so it is always the real runtime.
+ */
+function* useTestRunner(status: number): Operation<{ path: string; launches: string }> {
+  const directory = yield* useTempDirectory("measure-weights-runner-");
+  const launches = join(directory, "launches");
+  const runner = join(directory, "bun");
+  yield* writeTextFile(runner, `#!/bin/sh\necho "$*" >> '${launches}'\nexit ${status}\n`);
+  yield* exec("chmod", { arguments: ["+x", runner] }).expect();
+  return { path: `${directory}${delimiter}${process.env.PATH ?? ""}`, launches };
 }
 
 const COMPLETE: Record<string, string> = {
@@ -348,6 +378,58 @@ describe("the measurement command", () => {
       });
     }
     expect(yield* committedWeights()).toEqual(before);
+  });
+
+  it("measures every applicable file once its provenance is complete, and starts none before", function* () {
+    const before = yield* committedWeights();
+    const output = yield* useTempDirectory("measure-weights-");
+    const record = measurementFile(pathToFileURL(`${output}/`), "bun");
+    const { path, launches } = yield* useTestRunner(0);
+
+    const refused = yield* measure({ ...COMPLETE, WEIGHTS_BUN: "" }, ["bun", output], path);
+
+    expect(refused.code).toEqual(1);
+    expect(refused.stderr).toContain("WEIGHTS_BUN");
+    expect(yield* exists(launches)).toBe(false);
+    expect(yield* exists(record)).toBe(false);
+
+    const { code, stderr } = yield* measure(COMPLETE, ["bun", output], path);
+
+    expect({ code, started: stderr.includes(FIRST_LAUNCH) }).toEqual({ code: 0, started: true });
+    const applicable = yield* applicableTestFiles("bun", ROOT);
+    const measurement = parseRuntimeMeasurement(yield* readTextFile(record), record.pathname);
+    expect(measurement.status).toEqual("complete");
+    expect(measurement.source).toEqual({
+      commit: COMPLETE.WEIGHTS_COMMIT,
+      runUrl: COMPLETE.WEIGHTS_RUN_URL,
+      attempt: 1,
+      runner: COMPLETE.WEIGHTS_RUNNER,
+      deno: COMPLETE.WEIGHTS_DENO,
+      node: COMPLETE.WEIGHTS_NODE,
+      bun: COMPLETE.WEIGHTS_BUN,
+    });
+    expect(measurement.measured.map(({ file }) => file)).toEqual(applicable);
+    const launched = (yield* readTextFile(launches)).trimEnd().split("\n");
+    expect(
+      launched.map((line, index) => line.split(" ").includes(applicable[index] ?? "")),
+    ).toEqual(applicable.map(() => true));
+    expect(yield* committedWeights()).toEqual(before);
+  });
+
+  it("stops at the first test process that fails and records it", function* () {
+    const output = yield* useTempDirectory("measure-weights-");
+    const record = measurementFile(pathToFileURL(`${output}/`), "bun");
+    const { path, launches } = yield* useTestRunner(3);
+
+    const { code } = yield* measure(COMPLETE, ["bun", output], path);
+
+    const [first] = yield* applicableTestFiles("bun", ROOT);
+    const measurement = parseRuntimeMeasurement(yield* readTextFile(record), record.pathname);
+    expect(code).toEqual(1);
+    expect(measurement.status).toEqual("failed");
+    expect(measurement.measured).toEqual([]);
+    expect(measurement.failure).toEqual({ file: first, status: 3 });
+    expect((yield* readTextFile(launches)).trimEnd().split("\n").length).toEqual(1);
   });
 
   it("is the only task that writes the weights", function* () {
@@ -527,9 +609,11 @@ describe("the measurement workflow", () => {
           yield* exec("chmod", { arguments: ["+x", join(directory, name)] }).expect();
         }
 
+        // Bash sources `~/.bashrc` when its stdin is a socket, as it is under
+        // Bun, and a developer's own could put the real tools back on `PATH`.
         const { code } = yield* exec("/bin/bash", {
           arguments: ["-e", "-c", script],
-          env: { PATH: `${directory}:/usr/bin:/bin`, RUNNER_TEMP: directory },
+          env: { PATH: `${directory}:/usr/bin:/bin`, HOME: directory, RUNNER_TEMP: directory },
         }).join();
 
         expect({

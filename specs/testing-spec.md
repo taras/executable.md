@@ -997,8 +997,13 @@ a missing or unknown host, a path that is not a journey document, a `runner`
 other than the host's key, and a Deno version string that names another
 platform. A file without the section is valid.
 
-`deno task weights:measure` is the only command that writes it: it measures,
-then assembles.
+`weights:measure` is the only command that writes it: it measures, then
+assembles. The [dispatched workflow](#ci-topology) runs it as
+`deno task weights:measure`. In a prepared checkout Bun runs the same command,
+with the same arguments, records and refusals, as
+`bun --no-install --no-env-file scripts/measure-test-weights.ts`; without
+`--no-env-file`, Bun would read provenance from a `.env` file. Under both, a
+missing provenance value is refused before any test process starts.
 
 `weights:measure <runtime> <directory>` measures one runtime. It runs each
 applicable file alone, in sorted order, through that runtime's exact one-file

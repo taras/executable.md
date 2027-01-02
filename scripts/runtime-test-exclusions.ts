@@ -114,12 +114,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/280",
   },
   {
-    path: "scripts/tests/measure-test-weights.test.ts",
-    reason:
-      "runs `deno task weights:measure` itself through Deno.execPath() with an environment of its own, to prove the command refuses incomplete provenance before it starts a test process; the portable half — the weights parser, the environment refusal and the measurement operation — is scripts/tests/test-weights.test.ts",
-    issue: "https://github.com/taras/executable.md/issues/280",
-  },
-  {
     path: "scripts/tests/frozen-entry.test.ts",
     reason:
       "runs `deno task` against a copy of the working tree with Deno.execPath(); the tasks under test are Deno's",
@@ -295,6 +289,12 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
       reason:
         "its admission cases run the release workflow's own asset check, which reads the shipped target table through `bun`; the Node shards install no Bun",
       issue: DERIVED_SCOPE,
+    },
+    {
+      path: "scripts/tests/measure-test-weights.test.ts",
+      reason:
+        "runs the measurement command itself through the launches it documents, `deno task weights:measure` and Bun, and it documents none for Node; the portable half — the weights parser, the environment refusal and the measurement operation — is scripts/tests/test-weights.test.ts",
+      issue: "https://github.com/taras/executable.md/issues/280",
     },
     {
       path: "packages/cli/tests/repl-pull-request-checks-watch.test.ts",
