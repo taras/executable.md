@@ -19,37 +19,17 @@ import { scoped, until } from "effection";
 import type { Operation } from "effection";
 import { copyFile, ensureDir, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
-import { Buffer } from "node:buffer";
-import { readFile, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { copyPreparedCandidate } from "./candidate-copy.ts";
-import { compileArguments, PREPARED_NOTICES } from "../lib/compile.ts";
-import {
-  replOpened,
-  allocate,
-  focusPtyDraft,
-  settledEntry,
-  showing,
-  focusing,
-  leaveRepl,
-} from "../../packages/cli/tests/support/pty.ts";
-import { ended } from "../../packages/cli/tests/support/repl-issues-journey.ts";
-import { click, printedLocation } from "../../packages/cli/tests/support/repl-files-journey.ts";
+import { compileArguments } from "../lib/compile.ts";
+import { compiledTtyNotice } from "./support/compiled-tty-notice.ts";
+import { compiledTtyReplay, LONG, SHORT } from "./support/compiled-tty-replay.ts";
 
 const REPO = new URL("../../", import.meta.url);
 const RUNTIME = "packages/cli/generated/tty";
-const SHORT = "synthetic sample synthetic sample synthetic sample 022aa2";
-const LONG =
-  "synthetic sample synthetic sample synthetic sample synthetic sample synthetic sample 01fda4";
-/** Bytes only the producer's inputs hold: the local patch, the recipe, and Bun's encoder and host. */
-const PRODUCER_MARKERS = [
-  "clayterm_copy_text_key",
-  "codeload.github.com/bombshell-dev/tty",
-  "xmd-tty-brotli-encoder",
-  "unexpected encoder parameters",
-];
 
 function* quietly<T>(body: () => Operation<T>): Operation<T> {
   return yield* scoped(function* () {
@@ -160,51 +140,14 @@ describe("the prepared terminal runtime in the canonical host binary", () => {
   });
 
   it("embeds the notice and no producer input", function* () {
-    expect(PREPARED_NOTICES).toEqual([
-      `${RUNTIME}/NOTICE.txt`,
-      "packages/core/markdown-boundary-NOTICE.txt",
-      "packages/cli/ghostty-vt-NOTICE.txt",
-    ]);
-    const bytes = new Uint8Array(yield* until(readFile(binary)));
-    const contains = (text: string): boolean =>
-      Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).includes(text);
-    for (const path of PREPARED_NOTICES) {
-      const notice = yield* readTextFile(new URL(path, REPO));
-      expect([path, contains(notice)]).toEqual([path, true]);
-    }
-    for (const marker of PRODUCER_MARKERS) {
-      expect([marker, contains(marker)]).toEqual([marker, false]);
-    }
+    yield* compiledTtyNotice(binary);
   });
 
   it("reopens a settled entry whose texts once shared one width, exactly", function* () {
     const home = yield* useTempDirectory("xmd-tty-binary-pty-");
-    const repl = (args: readonly string[]): string =>
-      [
-        `cd ${shellQuote(home)}`,
-        [binary, "repl", ...args, "--deny-all"].map(shellQuote).join(" "),
-      ].join("; ");
-    const first = yield* allocate(repl([]), home);
-    yield* replOpened(first, 180_000);
-    yield* focusPtyDraft(first, 60_000);
-    yield* first.type(`${SHORT}\n\n${LONG}`);
-    yield* showing(first, "01fda4", 60_000);
-    yield* first.type("\t");
-    yield* focusing(first, "Discard", 60_000);
-    yield* first.type("\t");
-    yield* focusing(first, "Submit", 60_000);
-    yield* first.type("\r");
-    yield* settledEntry(first, 1, "ok", 60_000);
-    yield* showing(first, "01fda4", 60_000);
-    yield* leaveRepl(first);
-    expect(yield* ended(first)).toBe(0);
-    const location = printedLocation(yield* first.finalOutput());
-
-    const second = yield* allocate(repl([location]), home);
-    yield* replOpened(second, 180_000);
-    yield* showing(second, "022aa2", 60_000);
-    yield* showing(second, "01fda4", 60_000);
-    yield* leaveRepl(second);
-    expect(yield* ended(second)).toBe(0);
+    yield* compiledTtyReplay(
+      { directory: home, line: (args) => [binary, ...args].map(shellQuote).join(" ") },
+      60_000,
+    );
   });
 });
