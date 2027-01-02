@@ -8,12 +8,13 @@ import { main, until } from "effection";
 import type { Operation } from "effection";
 import { deepStrictEqual } from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdir, realpath } from "node:fs/promises";
+import { readdir, readFile, realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { TTY_GENERATED_OUTPUT } from "./lib/prepared.ts";
 import { publishableMembers, SCOPE } from "./lib/publishable-members.ts";
 import type { PublishableMember } from "./lib/publishable-members.ts";
 import { queryProbe } from "./lib/query-probe.ts";
@@ -36,6 +37,53 @@ import * as host from "@executablemd/agent/host";
 
 console.log(JSON.stringify({ api: Object.keys(api).sort(), host: Object.keys(host).sort() }));
 `;
+
+/** Measures two texts the published engine gave one width, and decodes one key. */
+const TERMINAL_CONSUMER = `
+import { close, createInput, createTerm, fit, open, text } from "./node_modules/@executablemd/cli/esm/generated/tty/mod.js";
+
+const short = "synthetic sample synthetic sample synthetic sample 022aa2";
+const long = "synthetic sample synthetic sample synthetic sample synthetic sample synthetic sample 01fda4";
+const term = await createTerm({ width: 186, height: 40 });
+const natural = { layout: { width: fit(), height: fit() } };
+const result = term.render([
+  open("root", { layout: { width: fit(), height: fit(), direction: "ttb" } }),
+  open("short", natural), text(short), close(),
+  open("long", natural), text(long), close(),
+  close(),
+]);
+const input = await createInput();
+const { events } = input.scan(new TextEncoder().encode("a"));
+console.log(JSON.stringify({
+  errors: result.errors.length,
+  short: result.info.get("short")?.bounds.width,
+  long: result.info.get("long")?.bounds.width,
+  key: events[0]?.type,
+}));
+`;
+
+const TERMINAL_TYPES = `
+import type * as tty from "./node_modules/@executablemd/cli/types/generated/tty/mod.js";
+import type { Input, InputEvent, Op, Term } from "./node_modules/@executablemd/cli/types/generated/tty/mod.js";
+
+declare const runtime: typeof tty;
+
+export async function measured(): Promise<readonly number[]> {
+  const term: Term = await runtime.createTerm({ width: 186, height: 40 });
+  const ops: Op[] = [
+    runtime.open("a", { layout: { width: runtime.fit(), height: runtime.fit() } }),
+    runtime.text("a"),
+    runtime.close(),
+  ];
+  const input: Input = await runtime.createInput();
+  const events: InputEvent[] = input.scan(new Uint8Array([97])).events;
+  return [term.render(ops).info.get("a")?.bounds.width ?? 0, events.length];
+}
+`;
+
+/** What only the terminal producers read: their recipes, the patch, and Bun's encoder and host. */
+const PRODUCER_TREES = [join("vendor", "tty"), join("vendor", "ghostty-vt")];
+const PRODUCER_FILES = ["clay-text-cache.patch", "Cargo.toml", "Cargo.lock", "lib.rs", "host.mjs"];
 
 /** The components `<Plan>` is built from, which no document may write. */
 const PLAN_CAPABILITIES = [
@@ -155,6 +203,65 @@ function* verifyAgent(consumer: string, env: Record<string, string>): Operation<
   });
 }
 
+function* requireSameBytes(installed: string, source: URL): Operation<void> {
+  const expected = yield* until(readFile(source));
+  if (!expected.equals(yield* until(readFile(installed)))) {
+    throw new Error(`${installed} differs from ${fileURLToPath(source)}`);
+  }
+}
+
+/** The installed CLI carries the prepared terminal runtime whole, and that runtime works. */
+function* verifyTerminal(consumer: string, env: Record<string, string>): Operation<void> {
+  const cli = join(consumer, "node_modules/@executablemd/cli");
+  const external = declaredRanges(yield* readManifest(join(cli, "package.json")))
+    .map(([name]) => name)
+    .filter((name) => name.includes("tty"));
+  if (external.length > 0) {
+    throw new Error(`Installed CLI declares an external terminal engine: ${external.join(", ")}`);
+  }
+
+  // Bun can nest a dependency inside the package; its files are not the CLI's.
+  const packed = (yield* until(readdir(cli, { recursive: true }))).filter(
+    (file) => !file.split(sep).includes("node_modules"),
+  );
+  const producer = packed.filter(
+    (file) =>
+      PRODUCER_TREES.some((tree) => file.includes(tree)) || PRODUCER_FILES.includes(basename(file)),
+  );
+  if (producer.length > 0) {
+    throw new Error(`Installed CLI carries terminal producer inputs: ${producer.join(", ")}`);
+  }
+
+  const prepared = new URL(`${TTY_GENERATED_OUTPUT}/`, ROOT);
+  const names = yield* until(readdir(prepared));
+  if (names.length !== 21) {
+    throw new Error(`The prepared terminal runtime must hold 21 files, not ${names.length}`);
+  }
+  const runtime = names.map((name) => ({
+    file: join(name.endsWith(".d.ts") ? "types" : "esm", "generated", "tty", name),
+    source: new URL(name, prepared),
+  }));
+  deepStrictEqual(
+    packed.filter((file) => file.includes(join("generated", "tty") + sep)).toSorted(),
+    runtime.map(({ file }) => file).toSorted(),
+  );
+  const notice = join("esm", "ghostty-vt-NOTICE.txt");
+  deepStrictEqual(
+    packed.filter((file) => file.includes("ghostty-vt-NOTICE")),
+    [notice],
+  );
+  for (const { file, source } of [
+    ...runtime,
+    { file: notice, source: new URL("packages/cli/ghostty-vt-NOTICE.txt", ROOT) },
+  ]) {
+    yield* requireSameBytes(join(cli, file), source);
+  }
+
+  yield* writeTextFile(join(consumer, "terminal.mjs"), TERMINAL_CONSUMER);
+  const measured = JSON.parse(yield* runBun(consumer, ["--no-install", "terminal.mjs"], env));
+  deepStrictEqual(measured, { errors: 0, short: 57, long: 91, key: "keydown" });
+}
+
 /** The installed CLI offers `<Plan>` from the source tree's exact bytes, and none of its parts. */
 function* verifyPlan(entry: string, env: Record<string, string>): Operation<void> {
   const source = yield* readTextFile(new URL("packages/cli/src/documents/Plan.md", ROOT));
@@ -252,6 +359,7 @@ function* verify(version: string, tarballs: string): Operation<void> {
   yield* verifyManifests(consumer, version, members);
 
   yield* writeTextFile(join(consumer, "consumer.ts"), CONSUMER);
+  yield* writeTextFile(join(consumer, "terminal-types.ts"), TERMINAL_TYPES);
   const fence = String.fromCharCode(96).repeat(3);
   yield* writeTextFile(
     join(consumer, "document.md"),
@@ -278,11 +386,16 @@ function* verify(version: string, tarballs: string): Operation<void> {
       "--target",
       "ESNext",
       "consumer.ts",
+      "terminal-types.ts",
+      // The CLI's own declarations that import the terminal's.
+      "node_modules/@executablemd/cli/types/src/repl/screen.d.ts",
+      "node_modules/@executablemd/cli/types/src/repl/input.d.ts",
     ],
     env,
   );
   yield* runBun(consumer, ["--no-install", "consumer.ts"], env);
   yield* verifyAgent(consumer, env);
+  yield* verifyTerminal(consumer, env);
 
   const cli = ["--no-install", "--bun", "run", "xmd"];
   if ((yield* runBun(consumer, [...cli, "--version"], env)) !== version) {
