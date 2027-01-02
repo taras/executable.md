@@ -4,14 +4,9 @@ import { until } from "effection";
 import type { Operation } from "effection";
 import { readFile } from "node:fs/promises";
 import { PREPARED_NOTICES } from "../../lib/compile.ts";
+import { PRODUCER_MARKERS } from "../../lib/terminal-sample.ts";
 
 const REPO = new URL("../../../", import.meta.url);
-const PRODUCER_MARKERS = [
-  "clayterm_copy_text_key",
-  "codeload.github.com/bombshell-dev/tty",
-  "xmd-tty-brotli-encoder",
-  "unexpected encoder parameters",
-];
 
 /** The executable carries the prepared notices and none of the terminal producer's inputs. */
 export function* compiledTtyNotice(binary: string): Operation<void> {

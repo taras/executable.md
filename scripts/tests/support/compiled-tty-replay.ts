@@ -11,10 +11,7 @@ import {
   showing,
 } from "../../../packages/cli/tests/support/pty.ts";
 import { ended, printedLocation } from "../../../packages/cli/tests/support/repl-files-journey.ts";
-
-export const SHORT = "synthetic sample synthetic sample synthetic sample 022aa2";
-export const LONG =
-  "synthetic sample synthetic sample synthetic sample synthetic sample synthetic sample 01fda4";
+import { LONG, SHORT } from "../../lib/terminal-sample.ts";
 
 interface TerminalExecutable {
   readonly directory: string;

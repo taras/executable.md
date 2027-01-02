@@ -27,6 +27,7 @@ import { readdir as readTree, symlink } from "node:fs/promises";
 import type { ProcessResult } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
 import { useNpmWorkspace } from "./npm-output.ts";
+import { LONG, SHORT, TERMINAL_MEASUREMENT } from "../lib/terminal-sample.ts";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -579,8 +580,8 @@ describe("npm CLI package", { sanitizeOps: false, sanitizeResources: false }, ()
       path.join(consumer, "smoke.mjs"),
       [
         'import { close, createInput, createTerm, fit, open, text } from "../packages/cli/npm/esm/generated/tty/mod.js";',
-        'const short = "synthetic sample synthetic sample synthetic sample 022aa2";',
-        'const long = "synthetic sample synthetic sample synthetic sample synthetic sample synthetic sample 01fda4";',
+        `const short = ${JSON.stringify(SHORT)};`,
+        `const long = ${JSON.stringify(LONG)};`,
         "const term = await createTerm({ width: 186, height: 40 });",
         "const natural = { layout: { width: fit(), height: fit() } };",
         'const result = term.render([open("root", { layout: { width: fit(), height: fit(), direction: "ttb" } }), open("short", natural), text(short), close(), open("long", natural), text(long), close(), close()]);',
@@ -592,7 +593,7 @@ describe("npm CLI package", { sanitizeOps: false, sanitizeResources: false }, ()
     );
     const smoke = yield* exec("node", { arguments: ["smoke.mjs"], cwd: consumer }).join();
     expect({ code: smoke.code, stderr: smoke.stderr }).toEqual({ code: 0, stderr: "" });
-    expect(JSON.parse(smoke.stdout)).toEqual({ errors: 0, short: 57, long: 91, key: "keydown" });
+    expect(JSON.parse(smoke.stdout)).toEqual(TERMINAL_MEASUREMENT);
 
     // A consumer of the supplied declarations typechecks against them, and so
     // do the CLI's own emitted declarations that import them. These two stay

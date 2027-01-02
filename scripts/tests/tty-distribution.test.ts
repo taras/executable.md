@@ -25,8 +25,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { copyPreparedCandidate } from "./candidate-copy.ts";
 import { compileArguments } from "../lib/compile.ts";
+import { LONG, SHORT } from "../lib/terminal-sample.ts";
 import { compiledTtyNotice } from "./support/compiled-tty-notice.ts";
-import { compiledTtyReplay, LONG, SHORT } from "./support/compiled-tty-replay.ts";
+import { compiledTtyReplay } from "./support/compiled-tty-replay.ts";
 
 const REPO = new URL("../../", import.meta.url);
 const RUNTIME = "packages/cli/generated/tty";
