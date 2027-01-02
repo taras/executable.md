@@ -1154,6 +1154,12 @@ The same operation reads the prepared `node_modules/effection` link before and
 after a Markdown suite. A link that changed or disappeared fails the file with
 a message naming both targets; a file that already failed keeps its own status.
 
+`scripts/tests/main-health.test.ts` runs `scripts/main-health.ts` and
+`scripts/retry-main-health.ts` under Bun when the test host is Bun. The entries
+and fake `gh` use the test's own executable, behind the same failing `deno` and `node`.
+The Deno and Node shards run the entries through `deno run --frozen` with
+restricted permissions.
+
 A malformed runtime, index, or count is refused before any test process starts.
 
 A numeric failure does not prevent the files assigned after it: the shard
