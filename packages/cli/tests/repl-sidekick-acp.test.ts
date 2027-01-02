@@ -9,7 +9,12 @@ import { runSidekickCommand } from "../src/sidekick-acp/command.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
-import { cliCommand, cliShellCommand, shellQuote } from "@executablemd/test-support/launch";
+import {
+  cliCommand,
+  cliRuntime,
+  cliShellCommand,
+  shellQuote,
+} from "@executablemd/test-support/launch";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec, ProcessApi, Stdio } from "@effectionx/process";
 import { selectJson } from "@executablemd/core/host";
@@ -2416,7 +2421,10 @@ if(process.env.CONTROL==='bare')reply({stopReason:'end_turn'});
     yield* writeTextFile(agent, source);
     for (const control of ["bare", "timeout"]) {
       yield* scoped(function* () {
-        const command = "node " + shellQuote(agent);
+        const command =
+          (cliRuntime() === "bun" ? shellQuote(process.execPath) : "node") +
+          " " +
+          shellQuote(agent);
         console.log(
           JSON.stringify({
             kind: "controlled-embedded-input",
