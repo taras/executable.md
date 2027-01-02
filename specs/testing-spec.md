@@ -1353,13 +1353,15 @@ together with the row's machine, as the [release process
 spec](release-process-spec.md#the-standalone-bun-build) states. The pin selects
 what CI runs and does not limit the versions a feature supports.
 
-Main Health's `report`, `retry`, `after-retry` and `publish-triage` jobs run with
-Bun 1.5.0 and neither Deno nor Node set up. Each installs the locked workspace
-with [`scripts/setup-bun-deps.ts`](release-process-spec.md#the-native-dependency-phase),
-which refuses any other Bun, in a step that is handed no token. It then runs its
-one script with `--no-install` and `--no-env-file`. The `triage` job uses Deno
-and Node: `deno task setup` prepares its checkout, the Deno entrypoint runs
-`scripts/ci-triage/Triage.md`, and npm installs the optional Codex CLI.
+Main Health's five jobs run with Bun 1.5.0 and neither Deno nor Node set up.
+`report`, `retry`, `after-retry` and `publish-triage` each install the locked
+workspace with [`scripts/setup-bun-deps.ts`](release-process-spec.md#the-native-dependency-phase),
+which refuses any other Bun, in a step that is handed no token. Each then runs
+one script with `--no-install` and `--no-env-file`. `triage` prepares its fresh
+checkout with [`scripts/setup-bun.ts`](release-process-spec.md#preparing-a-separate-bun-checkout-and-building-offline),
+then runs `scripts/ci-triage/Triage.md` through the Bun source entry. It installs
+the optional pinned Codex CLI in a temporary directory with Bun and launches
+its JavaScript entry with Bun, so its `node` shebang does not select Node.
 
 The `smoke` job builds `dist/xmd` and runs seven suites outside all three
 shard matrices. Four cover component form dispatch, Plan, plugins and test

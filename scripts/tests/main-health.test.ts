@@ -580,7 +580,7 @@ describe("the Main Health workflow", () => {
     const source = yield* readTextFile(workflow);
 
     expect(source).not.toContain("--no-lock");
-    expect(source).toContain("deno run --allow-all --cached-only --frozen");
+    expect(source).toContain("bun --no-install --no-env-file scripts/setup-bun.ts");
   });
 });
 

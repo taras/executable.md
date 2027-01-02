@@ -2985,9 +2985,8 @@ describe("the verify tasks", () => {
 });
 
 /**
- * Four Main Health jobs run one script each with Bun. `triage` uses Deno and
- * Node: it runs an XMD document on a `deno task setup` checkout and installs
- * the optional Codex CLI with npm.
+ * Four Main Health jobs run one script each with Bun. The triage job prepares
+ * its source checkout and optional Codex CLI with Bun too.
  */
 describe("the runtime each Main Health job provisions", () => {
   const ENTRIES: Record<string, string> = {
@@ -2997,14 +2996,14 @@ describe("the runtime each Main Health job provisions", () => {
     "publish-triage": "scripts/publish-main-health-triage.ts",
   };
 
-  it("is the pinned Bun in exactly four jobs, which run nothing else", function* () {
+  it("is the pinned Bun in every job, with four single-script jobs", function* () {
     const jobs = yield* workflow(MAIN_HEALTH_WORKFLOW);
     const onBun = Object.entries(jobs).filter(([, { steps }]) =>
       steps.some(({ uses, run }) => uses?.includes("setup-bun") || /\bbun\b/.test(run ?? "")),
     );
 
     expect(Object.keys(jobs).sort()).toEqual([...Object.keys(ENTRIES), "triage"].sort());
-    expect(onBun.map(([id]) => id).sort()).toEqual(Object.keys(ENTRIES).sort());
+    expect(onBun.map(([id]) => id).sort()).toEqual(Object.keys(jobs).sort());
     for (const [id, script] of Object.entries(ENTRIES)) {
       const [checkout, ...rest] = matrixJob(jobs, id).steps;
       expect({ id, uses: checkout.uses?.split("@")[0] }).toEqual({ id, uses: "actions/checkout" });
@@ -3032,24 +3031,32 @@ describe("the runtime each Main Health job provisions", () => {
     }
   });
 
-  it("stays Deno and Node in the triage job", function* () {
+  it("prepares and runs triage with Bun, including its optional Codex CLI", function* () {
     const { steps } = matrixJob(yield* workflow(MAIN_HEALTH_WORKFLOW), "triage");
     const provisioned = steps.flatMap(({ uses, with: inputs }) =>
       /setup-|pnpm\//.test(uses ?? "") ? [{ uses: uses?.split("@")[0], inputs }] : [],
     );
 
     expect(provisioned).toEqual([
-      { uses: "denoland/setup-deno", inputs: { "deno-version": "v2.9.6" } },
-      { uses: "actions/setup-node", inputs: { "node-version": "22.23.4" } },
-      { uses: "pnpm/action-setup", inputs: undefined },
+      { uses: "oven-sh/setup-bun", inputs: { "bun-version": "1.5.0" } },
     ]);
-    const commands = steps.map(({ run }) => run ?? "").join("\n");
-    expect(commands).toContain("bash scripts/ci-prefetch.sh\ndeno task setup\n");
-    expect(commands).toContain('npm install --prefix "$RUNNER_TEMP/ci-triage-codex"');
-    expect(commands).toContain(
-      "deno run --allow-all --cached-only --frozen --node-modules-dir=none \\\n" +
-        "  packages/cli/src/deno.ts run --include scripts/ci-triage/components",
+    const prepare = steps.find((step) => step.name === "Prepare the trusted checkout");
+    expect(prepare?.run).toBe("bun --no-install --no-env-file scripts/setup-bun.ts");
+    expect(prepare?.continueOnError).toBeUndefined();
+    const codex = steps.find((step) => step.name === "Prepare the optional Codex CLI");
+    expect(codex?.continueOnError).toBe(true);
+    expect(codex?.run).toContain("bun install --cwd");
+    expect(codex?.run).toContain("@openai/codex@0.172.0");
+    expect(codex?.run).toContain("exec bun --no-install --no-env-file");
+    const analyze = steps.find((step) => step.name === "Collect and analyze the selected attempt");
+    expect(analyze?.env?.TRIAGE_CODEX_BIN).toBe("${{ runner.temp }}/ci-triage-codex/codex-bun");
+    expect(analyze?.run).toContain(
+      "bun --no-install --no-env-file packages/cli/src/bun.ts \\\n" +
+        "  run --include scripts/ci-triage/components",
     );
+    expect(analyze?.continueOnError).toBeUndefined();
+    const commands = steps.map(({ run }) => run ?? "").join("\n");
+    expect(commands).not.toMatch(/\b(?:deno|npm|pnpm) (?:task|run|install)\b/);
   });
 });
 
