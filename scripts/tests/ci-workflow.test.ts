@@ -946,6 +946,8 @@ describe("the standalone Bun job", () => {
     const digests = Object.values(DENO_BUILT_ASSETS).map((asset) => asset.sha256);
     expect(digests.every((digest) => /^[0-9a-f]{64}$/.test(digest))).toBe(true);
     expect(new Set(digests).size).toBe(targets.length);
+    const sizes = Object.values(DENO_BUILT_ASSETS).map((asset) => asset.bytes);
+    expect(sizes.every((bytes) => Number.isSafeInteger(bytes) && bytes > 0)).toBe(true);
   });
 
   /**

@@ -8,9 +8,11 @@
  * `xmd run` and a turn whose answer has not come. Both builds derive the session
  * themselves, from one home, workspace and name.
  *
- * The packaged Claude adapter is real and needs Node and npm on PATH. The CLI it
- * launches is scripted and records the conversation every process began or
- * resumed, which is what says a turn continued the session.
+ * They answer for Claude differently. The release installs and runs the packaged
+ * adapter, which is what needs Node and npm on PATH; the candidate runs the worker
+ * it carries, under the coordinate that adapter was released with. Both launch one
+ * compiled, scripted CLI, which records the conversation every process began or
+ * resumed: that is what says a turn continued the session.
  */
 
 import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
@@ -18,7 +20,7 @@ import { expect } from "@executablemd/test-support/expect";
 import { shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
-import { exec } from "@effectionx/process";
+import { exec, Stdio } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
 import { ensure, race, scoped, sleep, until } from "effection";
 import type { Operation } from "effection";
@@ -57,7 +59,8 @@ interface Machine {
   turn(build: Build, text: string): Operation<ProcessResult>;
   /**
    * Run `body` while a turn `build` started stays unanswered, then kill that
-   * process and wait for it and the CLI it launched to be gone.
+   * process alone and wait for it and everything it launched to be gone. A
+   * failure on the way kills all of them, and waits the same.
    */
   whileHeld<T>(build: Build, turns: number, body: () => Operation<T>): Operation<T>;
   provider(): Operation<ProviderEvent[]>;
@@ -91,6 +94,55 @@ function running(pid: number): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Every process below `root`, which has to be running still: POSIX gives an
+ * orphan another parent.
+ *
+ * Read from the machine's table because the adapter leads a process group of its
+ * own, so the owner's group does not reach it. Windows keeps naming a parent that
+ * has exited, and may give its id to a later process; only a child no older than
+ * the process holding that id is one it launched.
+ */
+function* descendants(root: number): Operation<number[]> {
+  const [program, args] =
+    process.platform === "win32"
+      ? ([
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate.Ticks }",
+          ],
+        ] as const)
+      : (["ps", ["-A", "-o", "pid=", "-o", "ppid="]] as const);
+  const { stdout } = yield* scoped(function* () {
+    // The table is this suite's own question, not output to report.
+    yield* Stdio.around({
+      // deno-lint-ignore require-yield
+      *stdout() {},
+    });
+    return yield* exec(program, { arguments: [...args] }).expect();
+  });
+  const table = stdout.split("\n").flatMap((line) => {
+    const [pid, parent, started = ""] = line.trim().split(/\s+/);
+    return pid && parent ? [{ pid: Number(pid), parent: Number(parent), started }] : [];
+  });
+  const found = table.filter((one) => one.pid === root);
+  if (found.length === 0) {
+    throw new Error(`process ${root} is not running, so what it launched cannot be listed`);
+  }
+  // Grows as it is read, so each process found is searched below in its turn.
+  for (const parent of found) {
+    found.push(
+      ...table.filter(
+        (one) => one.parent === parent.pid && one.started >= parent.started && !found.includes(one),
+      ),
+    );
+  }
+  return found.slice(1).map((one) => one.pid);
 }
 
 /** Poll `check` until it holds, or fail with what `explain` saw. */
@@ -183,13 +235,45 @@ function* useMachine(builds: Record<Build, string>, claude: string): Operation<M
       return yield* launch(build, yield* turnArgs(text)).join();
     },
     *whileHeld(build, turns, body) {
-      const result = yield* scoped(function* () {
+      return yield* scoped(function* () {
         yield* writeTextFile(hold, "");
         const owner = yield* launch(build, yield* turnArgs("held turn"));
-        yield* ensure(function* () {
-          kill(owner.pid);
+        let launched: number[] | undefined;
+        let gone = false;
+
+        function* allGone(): Operation<void> {
           yield* owner.join();
+          const left = () => (launched ?? []).filter(running);
+          yield* eventually(
+            SETTLE_MS,
+            // deno-lint-ignore require-yield
+            function* () {
+              return left().length === 0;
+            },
+            // deno-lint-ignore require-yield
+            function* () {
+              return `processes ${left().join(", ")} outlived the killed ${build} owner`;
+            },
+          );
+          gone = true;
+        }
+
+        yield* ensure(function* () {
+          if (gone) {
+            return;
+          }
+          for (const pid of [owner.pid, ...(launched ?? [])]) {
+            kill(pid);
+          }
+          yield* allGone();
         });
+        // Runs before the cleanup above, which kills whether or not this succeeds.
+        yield* ensure(function* () {
+          if (launched === undefined && running(owner.pid)) {
+            launched = yield* descendants(owner.pid);
+          }
+        });
+
         yield* race([
           eventually(
             REACH_MS,
@@ -208,28 +292,16 @@ function* useMachine(builds: Record<Build, string>, claude: string): Operation<M
         const value = yield* body();
         // What held the session to here is this process, still alive.
         expect(running(owner.pid)).toBe(true);
+        launched = yield* descendants(owner.pid);
+        const cli = (yield* provider()).filter((one) => one.event === "started").at(-1)?.pid;
+        expect(launched).toContain(cli);
+
+        // Only the owner is killed: what it launched ends once its input does.
+        kill(owner.pid);
+        yield* allGone();
+        yield* rm(hold);
         return value;
       });
-      // The CLI outlives the killed process only until its input ends.
-      const started = (yield* provider()).filter((one) => one.event === "started");
-      const pid = started.at(-1)?.pid;
-      if (pid === undefined) {
-        throw new Error("the scripted CLI recorded no process for the held turn");
-      }
-      yield* eventually(
-        SETTLE_MS,
-        // deno-lint-ignore require-yield
-        function* () {
-          return !running(pid);
-        },
-        // deno-lint-ignore require-yield
-        function* () {
-          kill(pid);
-          return `the scripted CLI ${pid} outlived the killed ${build} owner`;
-        },
-      );
-      yield* rm(hold);
-      return result;
     },
     *route() {
       return yield* readTextFile(join(sessions, "routes", `${yield* digest()}.json`));
@@ -331,6 +403,10 @@ describe(`session ownership between published v${DENO_BUILT_VERSION} and standal
 
       // The lock died with its owner; what the owner left unfinished did not.
       yield* refused(other, "unrecovered turn", "session ownership requires recovery");
+      const wrong = revision === "0".repeat(64) ? "1".repeat(64) : "0".repeat(64);
+      const stale = yield* recover(other, digest, wrong);
+      expect(stale.code).toBe(1);
+      expect(JSON.parse(stale.stderr).code).toBe("stale-expectation");
       expect((yield* inspect(other, digest)).recordRevision).toBe(revision);
       const recovered = yield* recover(other, digest, revision);
       expect([recovered.code, recovered.stderr]).toEqual([0, ""]);
