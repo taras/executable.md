@@ -18,7 +18,7 @@
  * agent sessions it owns through the kernel's lock have suites of their own,
  * `bun-session-ownership.test.ts` and `bun-sidekick-sessions.test.ts`.
  *
- * The REPL row needs a POSIX terminal, so on Windows this suite runs no terminal
+ * The REPL rows need a POSIX terminal, so on Windows this suite runs no terminal
  * engine. The two settlement rows ask whether an invocation that owns
  * subprocesses ever fails to return. They read process groups and process state
  * to answer, and hold the executable by its own handle so that a run wedged in
@@ -51,8 +51,20 @@ import { timebox } from "@effectionx/timebox";
 import { ensure, scoped, sleep, until, withResolvers } from "effection";
 import type { Operation } from "effection";
 
+import {
+  replFilesJourney,
+  replGitJourney,
+  replRepositoryJourney,
+} from "../../packages/cli/tests/support/repl-files-journey.ts";
+import type { ReplCommand } from "../../packages/cli/tests/support/repl-files-journey.ts";
+import {
+  replIssuesAdoptionJourney,
+  replIssuesJourney,
+} from "../../packages/cli/tests/support/repl-issues-journey.ts";
 import { replManagedReplayJourney } from "../../packages/cli/tests/support/repl-managed-replay-journey.ts";
 import { replMountsJourney } from "../../packages/cli/tests/support/repl-mounts-journey.ts";
+import { replPullRequestJourney } from "../../packages/cli/tests/support/repl-pull-request-journey.ts";
+import { replPushJourney } from "../../packages/cli/tests/support/repl-push-journey.ts";
 import type { Json } from "../../packages/web/src/json.ts";
 import { livePage } from "../../packages/web/src/live-page.ts";
 import { renderBody } from "../../packages/web/src/markdown.ts";
@@ -62,6 +74,7 @@ import { FormResponder, submitForm } from "../../packages/web/src/responder.ts";
 import { portRefuses } from "../../packages/web/tests/server-support.ts";
 import { expectPackagedPlan } from "./packaged-plan-catalog.ts";
 import { compiledFormDispatchCases } from "./component-form-dispatch-cases.ts";
+import { failingTestDiagnostics } from "./support/compiled-test-diagnostics.ts";
 import { bridgeProgram, compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
 import { readWorkspaceManifests } from "../setup-bun-deps.ts";
@@ -192,7 +205,11 @@ interface Elsewhere {
   readonly cache: string;
   /** Bun's own settings, for a run that reaches neither npm nor this machine's cache. */
   readonly packages: Record<string, string>;
-  run(args: readonly string[], extra?: Record<string, string>): Operation<ProcessResult>;
+  run(
+    args: readonly string[],
+    extra?: Record<string, string>,
+    cwd?: string,
+  ): Operation<ProcessResult>;
 }
 
 function* build(assets?: readonly string[]): Operation<string> {
@@ -212,11 +229,11 @@ function* useElsewhere(binary: string): Operation<Elsewhere> {
     directory,
     cache,
     packages,
-    *run(args, extra = {}) {
+    *run(args, extra = {}, cwd = directory) {
       const attempt = yield* timebox(TIMEOUT, () =>
         exec(shellQuote(binary), {
           arguments: [...args],
-          cwd: directory,
+          cwd,
           env: { ...environment(directory), ...packages, ...extra },
         }).join(),
       );
@@ -1552,7 +1569,39 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     },
   );
 
+  it("reports a failing Markdown test's progress and saves its root and child journals", function* () {
+    const xmd = yield* useElsewhere(binary);
+    yield* failingTestDiagnostics((args, options) => xmd.run(args, options.env, options.cwd));
+  });
+
   const itInTerminal = WINDOWS ? it.skip : it;
+
+  // Each journey `scripts/tests/repl-*-compiled.test.ts` drives through the Deno
+  // binary. They put a Git of their own first on the inherited PATH, so only the
+  // package settings are assigned here.
+  for (const [name, journey] of [
+    ["files an issue once and answers it again on reopening", replIssuesJourney],
+    ["adopts an accepted issue create it never learned of", replIssuesAdoptionJourney],
+    ["publishes a branch once and answers it again on reopening", replPushJourney],
+    ["opens a pull request once and answers its evidence again", replPullRequestJourney],
+    ["retains completed file work at the printed location", replFilesJourney],
+    [
+      "retains file work in a managed Repository",
+      (repl) => replRepositoryJourney(repl, "repository"),
+    ],
+    ["retains file work in a managed Worktree", (repl) => replRepositoryJourney(repl, "worktree")],
+    ["retains a commit made in the ambient checkout", (repl) => replGitJourney(repl, "ambient")],
+    ["retains a commit made in a managed Worktree", (repl) => replGitJourney(repl, "worktree")],
+  ] satisfies [string, (repl: ReplCommand) => Operation<void>][]) {
+    itInTerminal(name, function* () {
+      const { cache, packages } = yield* useElsewhere(binary);
+      const settings = Object.entries(packages).map(
+        ([setting, value]) => `${setting}=${shellQuote(value)}`,
+      );
+      yield* journey((args) => [...settings, ...[binary, ...args].map(shellQuote)].join(" "));
+      expect(yield* until(readdir(cache))).toEqual([]);
+    });
+  }
 
   itInTerminal("continues a managed Git entry without replaying completed work", function* () {
     yield* replManagedReplayJourney((args) => [binary, ...args].map(shellQuote).join(" "));
