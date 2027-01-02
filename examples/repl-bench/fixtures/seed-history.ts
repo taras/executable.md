@@ -1,6 +1,8 @@
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { useHostFiles } from "@executablemd/runtime";
-import { denoReplEntry } from "../../../packages/cli/src/deno-repositories.ts";
+import { cliRuntime } from "@executablemd/test-support/launch";
+import { nativeReplEntry } from "../../../packages/cli/src/deno-repositories.ts";
+import { testManagedGitLockOptions } from "../../../packages/git/tests/support/managed-lock.ts";
 import { main } from "effection";
 import { join, sep } from "node:path";
 import process from "node:process";
@@ -13,7 +15,7 @@ import { privateDataEnvironment } from "../lib/protocol.ts";
 
 // Prepare the completed prefix before reopening the private production terminal.
 await main(function* () {
-  const [home, location, count] = Deno.args;
+  const [home, location, count] = process.argv.slice(2);
   const route = decodeLocation(location);
   if (!route.ok) {
     throw route.error;
@@ -54,13 +56,14 @@ await main(function* () {
   }
   yield* useHostFiles();
   const { session, execution } = yield* useHarness(undefined, {
-    entryHost: denoReplEntry(
+    entryHost: nativeReplEntry(
       {
-        runtime: "source",
+        runtime: cliRuntime() === "bun" ? "bun-source" : "source",
         platform: process.platform === "win32" ? "windows" : "unix",
-        execPath: Deno.execPath(),
+        execPath: process.execPath,
       },
       join(home, "repositories"),
+      testManagedGitLockOptions().lockOpener,
     ),
   });
   for (let number = 1; number <= rounds; number++) {

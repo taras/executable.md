@@ -50,7 +50,7 @@ Deno.test("driver reports the final CLI hint and ignores the cold restore comman
       }
       yield* scoped(function* () {
         const { launch } = yield* prepareRun(cwd, viewport, [location], {
-          build: { checkout: root },
+          build: { checkout: root, runtime: "deno" },
           home,
         });
         yield* Stdio.around(

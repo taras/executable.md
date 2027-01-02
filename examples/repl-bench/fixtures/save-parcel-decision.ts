@@ -1,3 +1,4 @@
+import { appendFile } from "node:fs/promises";
 import { main, until } from "effection";
 import { join, sep } from "node:path";
 import process from "node:process";
@@ -13,7 +14,7 @@ import { REPL_DIRECTORY } from "../../../packages/cli/src/repl/storage.ts";
 import { privateDataEnvironment } from "../lib/protocol.ts";
 
 await main(function* () {
-  const [home, location] = Deno.args;
+  const [home, location] = process.argv.slice(2);
   const route = decodeLocation(location);
   if (!route.ok) {
     throw route.error;
@@ -42,5 +43,5 @@ await main(function* () {
     basis: "retained-clean-ownership",
     target: request.conversation,
   });
-  yield* until(Deno.writeTextFile(sidekick, decision, { append: true }));
+  yield* until(appendFile(sidekick, decision));
 });

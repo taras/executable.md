@@ -1,4 +1,6 @@
 <Cwd as="checkout" />
+<ReplBench.PeerRun as="peerRun" />
+<Let as="command" value={peerRun + " ./peer.cjs"} />
 <File path="packages/cli/tests/fixtures/sidekick-config-peer.cjs" as="peer" />
 <Each in={[[72,20],[120,30],[160,36]]} let="size">
   <Test name={"Model settings at " + size.join("x")} timeout="90s">
@@ -6,7 +8,7 @@
     <TempDir>
       <File path="peer.cjs">{agent}</File>
       <XMD.Build checkout={checkout}>
-        <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent="node ./peer.cjs" waitTimeout="7s">
+        <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent={command} waitTimeout="7s">
           <Repl.Focus.Message />
           <Terminal.Type text="kept" />
           <Terminal.WaitForText text="Sidekick" row={2} as="tab" />
@@ -39,7 +41,7 @@
           <Terminal.WaitForText text="Refresh" present={false} />
           <Terminal.Click at={open} />
           <Terminal.WaitForText text="Balanced" />
-          <Each in={Array.from("node ./peer.cjs")} let="letter">
+          <Each in={Array.from(command)} let="letter">
             <Terminal.Key key="Backspace" />
           </Each>
           <Terminal.WaitForText text="Balanced" present={false} />
@@ -98,7 +100,7 @@
           <Terminal.WaitForText text="Start Sidekick" />
         </XMD.Repl>
         <File path="provider-mode">no-models</File>
-        <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent="node ./peer.cjs" waitTimeout="7s">
+        <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent={command} waitTimeout="7s">
           <Repl.Focus.Message />
           <Terminal.WaitForText text="peer.cjs" as="button" />
           <Terminal.Click at={button} />

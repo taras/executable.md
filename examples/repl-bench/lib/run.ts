@@ -1,8 +1,9 @@
 import { ensureDir, exists, writeTextFile } from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
 import { gitRoot, resolveGitRevision } from "@executablemd/git/api";
-import { API } from "@executablemd/runtime";
+import { API, command as xmdCommand } from "@executablemd/runtime";
 import { scoped, until } from "effection";
+import type { Operation } from "effection";
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -24,9 +25,44 @@ export function* createRunDirectory() {
 // Deno's progress output can erase cells the REPL's incremental renderer still
 // considers painted, even when all dependencies are cached.
 const sourceDenoFlags = ["--quiet", "--cached-only", "--frozen", "--node-modules-dir=none"];
-const cliEntry = "packages/cli/src/deno.ts";
+const cliEntries = { bun: "packages/cli/src/bun.ts", deno: "packages/cli/src/deno.ts" };
 
-export function denoCommand(args: string[], checkout = root, entry = cliEntry): string[] {
+export type SourceRuntime = keyof typeof cliEntries;
+
+/** What runs a checkout's source: Bun when this XMD runs from source on Bun, otherwise Deno. */
+export function* sourceRuntime(strict = false): Operation<SourceRuntime> {
+  const entry = (yield* xmdCommand([])).at(-1);
+  if (strict && !entry?.endsWith(`/${cliEntries.bun}`) && !entry?.endsWith(`/${cliEntries.deno}`)) {
+    throw new Error("<ReplBench.SourceRun> needs XMD running from its Bun or Deno source entry");
+  }
+  return entry?.endsWith(`/${cliEntries.bun}`) ? "bun" : "deno";
+}
+
+/** The shell words that run a tooling checkout module on the source runtime running this XMD. */
+export function* sourceRun(): Operation<string> {
+  const runtime = yield* sourceRuntime(true);
+  if (runtime === "bun") {
+    return "bun --no-install --no-env-file";
+  }
+  return `deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "${join(root, "deno.json")}"`;
+}
+
+/** What runs a controlled agent peer: Bun when this XMD runs from source on Bun, otherwise Node. */
+export function* peerCommand(): Operation<string[]> {
+  const runtime = yield* sourceRuntime();
+  return runtime === "bun" ? ["bun", "--no-install", "--no-env-file"] : ["node"];
+}
+
+/** `peerCommand` as the leading words of a `sidekick-agent` command. */
+export function* peerRun(): Operation<string> {
+  return (yield* peerCommand()).join(" ");
+}
+
+export function bunCommand(args: string[], checkout = root, entry = cliEntries.bun): string[] {
+  return ["bun", "--no-install", "--no-env-file", join(checkout, entry), ...args];
+}
+
+export function denoCommand(args: string[], checkout = root, entry = cliEntries.deno): string[] {
   return [
     "deno",
     "run",
@@ -69,6 +105,7 @@ function* readWorktree(checkout: string) {
 export interface PreparedBuild {
   readonly checkout: string;
   readonly expectedRevision?: string;
+  readonly runtime: SourceRuntime;
 }
 
 export function* checkoutState(checkout: string, expectedRevision?: string) {
@@ -124,7 +161,8 @@ export function* prepareRun(
       ? undefined
       : yield* checkoutState(checkout, options.build?.expectedRevision);
   const { id, directory } = yield* createRunDirectory();
-  let command = options.command ?? denoCommand(["repl", ...args], checkout);
+  const sourceCommand = options.build?.runtime === "bun" ? bunCommand : denoCommand;
+  let command = options.command ?? sourceCommand(["repl", ...args], checkout);
   const [executable, verb, permissions] = command;
   const isDenoSource = executable !== undefined && verb === "run" && permissions === "--allow-all";
   const denoDir = isDenoSource ? yield* denoCache(executable, checkout ?? root) : undefined;
@@ -135,7 +173,9 @@ export function* prepareRun(
   const revision = actual?.revision ?? null;
   const launch: Launch = {
     ...size,
-    ...(checkout === undefined ? {} : { entry: join(checkout, cliEntry), worktree: checkout }),
+    ...(checkout === undefined || options.build === undefined
+      ? {}
+      : { entry: join(checkout, cliEntries[options.build.runtime]), worktree: checkout }),
     command,
     denoDir,
     directory,

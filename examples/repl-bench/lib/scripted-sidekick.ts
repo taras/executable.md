@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { basename, dirname, join } from "node:path";
 import { exists } from "@effectionx/fs";
 import { requestFile } from "./provider-requests.ts";
-import { denoCommand, root } from "./run.ts";
+import { bunCommand, denoCommand, peerCommand, root, sourceRuntime } from "./run.ts";
 
 const AGENT = "scripted";
 const Worker = createContext<{ name: string; command: string[] }>(
@@ -32,7 +32,7 @@ export default Plugin({
             yield* Worker.set({
               name: "bench-session-peer",
               command: [
-                "node",
+                ...(yield* peerCommand()),
                 fileURLToPath(new URL("../fixtures/reopen-sidekick.cjs", import.meta.url)),
                 "session-peer",
               ],
@@ -49,13 +49,15 @@ export default Plugin({
           if (!home) {
             throw new Error("Missing private Bench home");
           }
+          const runtime = yield* sourceRuntime();
+          const sourceCommand = runtime === "bun" ? bunCommand : denoCommand;
           const worker = (yield* exists(join(home, requestFile)))
-            ? denoCommand(
+            ? sourceCommand(
                 [scenario.route, home],
                 root,
-                "examples/repl-bench/lib/provider-requests-worker-deno.ts",
+                `examples/repl-bench/lib/provider-requests-worker-${runtime}.ts`,
               )
-            : denoCommand(["test-agent", "--connect", scenario.route]);
+            : sourceCommand(["test-agent", "--connect", scenario.route]);
           yield* Worker.set({ name: AGENT, command: worker });
         },
         *sidekick() {

@@ -1,4 +1,5 @@
 <Cwd as="checkout" />
+<ReplBench.PeerRun as="peerRun" />
 <Each in={[true, false]} let="follow">
   <Test name={"The provider sees the Round receipt only where the loop sends it (" + follow + ")"} timeout="90s">
     <TempDir>
@@ -92,7 +93,7 @@
     <XMD.Build checkout={checkout}>
       <AssertThrows message={/ReplBench.SidekickProvider.Record requires a Bench scenario or bench-session-peer/}>
         <ReplBench.SidekickProvider.Record>
-          <XMD.Repl sidekick-agent="node ./unobserved.cjs">
+          <XMD.Repl sidekick-agent={peerRun + " ./unobserved.cjs"}>
             <ReplBench.SidekickProvider.Requests method="session/prompt" as="messages" />
           </XMD.Repl>
         </ReplBench.SidekickProvider.Record>
