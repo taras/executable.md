@@ -44,6 +44,8 @@ const VALUE_DOC = [
   "<Return value={{ ok: true }} />",
 ].join("\n");
 
+const itOnBun = cliRuntime() === "bun" ? it : it.skip;
+
 /** A directory holding the given files, removed when the test ends. */
 function* useWorkspace(files: Record<string, string>): Operation<string> {
   const root = yield* until(mkdtemp(join(tmpdir(), "xmd-inline-cli-")));
@@ -306,6 +308,26 @@ describe(
           ...(withGitHub
             ? ["--github-base-url", "https://ghe.invalid/api/v3"]
             : ["--plugin=./probe.mjs", "--probe", "present"]),
+          "-e",
+          "value",
+        ],
+        { cwd: root },
+      ).join();
+      expect(result.code).toBe(1);
+      expect(result.stderr.trim().split("\n")).toContain(
+        "unrecognized option for xmd repl: --eval — inline documents are exclusive to xmd run",
+      );
+    });
+
+    itOnBun("IE21: Bun's GitHub option preserves the inline source refusal", function* () {
+      const root = yield* useWorkspace({});
+      const result = yield* runCli(
+        [
+          "repl",
+          "--attach",
+          "00000000-0000-4000-8000-000000000001",
+          "--github-base-url",
+          "https://ghe.invalid/api/v3",
           "-e",
           "value",
         ],
