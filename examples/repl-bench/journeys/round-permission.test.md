@@ -112,12 +112,13 @@
 <Each in={[[160,36],[120,30],[72,20]]} let="size">
   <Test name={"Every view says a Round waits for permission, and adds no row for it, at " + size.join("x")} timeout="120s">
     <Cwd as="checkout" />
+    <ReplBench.PeerRun as="peerRun" />
     <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
     <TempDir>
       <Let as="numbers" value={size[1] - 1} />
       <Let as="place" value={{row:size[1]-1,column:size[0]-8}} />
       <File path="permission-sidekick.cjs">{sidekickPeer}</File>
-      <ReplBench columns={size[0]} rows={size[1]} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" sidekick-loop={checkout + "/examples/repl-bench/fixtures/reply-only-loop.md"} entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
+      <ReplBench columns={size[0]} rows={size[1]} waitTimeout="20s" sidekick-agent={peerRun + " ./permission-sidekick.cjs"} sidekick-loop={checkout + "/examples/repl-bench/fixtures/reply-only-loop.md"} entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
         <Repl.Focus.Message />
         <ReplBench.Type text="Run the held audit round." />
         <ReplBench.Key key="Enter" />

@@ -3,7 +3,8 @@
   <File path="examples/repl-bench/fixtures/reopen-sidekick.cjs" as="peer" />
   <TempDir>
     <File path="agent.cjs">{peer}</File>
-    <Let as="agent" value="node ./agent.cjs older-feedback" />
+    <ReplBench.PeerRun as="peerRun" />
+    <Let as="agent" value={peerRun + " ./agent.cjs older-feedback"} />
     <ReplBench.SourceRun as="sourceRun" />
     <XMD.Build checkout={checkout}>
       <Terminal columns={160} rows={36}>

@@ -506,18 +506,20 @@ scripted scenarios resolve there. The [isolation journey](journeys/isolation.tes
 verifies that one failure leaves the other terminal usable.
 
 To run a document on Bun, start it from the Bun source entry. The nested REPL,
-an `XMD.Build` checkout and the scripted Sidekick then run on Bun too:
+an `XMD.Build` checkout, the scripted Sidekick and the controlled agent peers
+then run on Bun too:
 
 ```text
 bun --no-install --no-env-file packages/cli/src/bun.ts test \
   examples/repl-bench/journeys/isolation.test.md
 ```
 
-[`bun-launch.test.ts`](tests/bun-launch.test.ts) runs eleven journeys this way,
-including the seven that prepare saved history from a shell block, and
+[`bun-launch.test.ts`](tests/bun-launch.test.ts) runs sixteen journeys this way,
+including the seven that prepare saved history from a shell block and the eight
+that launch a controlled agent peer, and
 [`bun-teardown.test.ts`](tests/bun-teardown.test.ts) runs the intentional
-failures. Both refuse any Deno launch and check that each REPL, fixture command
-and plugin-launched Sidekick worker has exited.
+failures. Both refuse any Deno or Node launch found on `PATH` and check that each
+REPL, fixture command, agent peer and plugin-launched Sidekick worker has exited.
 
 A journey that runs a fixture module from a shell block takes its command from
 `<ReplBench.SourceRun as="sourceRun" />`, so the module runs on the journey's own
@@ -528,6 +530,14 @@ runtime:
 {sourceRun} "{checkout}/examples/repl-bench/fixtures/reopen-parcels.ts" "{home}" "{location}"
 ```
 ````
+
+A journey that launches its own agent peer starts that command with
+`<ReplBench.PeerRun as="peerRun" />`. The peer then runs on Bun from the Bun
+source entry and on Node otherwise:
+
+```xml
+<XMD.Repl sidekick-agent={peerRun + " ./peer.cjs"}>
+```
 
 Run the [TypeScript tests](tests) to check composer recognition and verify
 that the REPL and scripted Sidekick exit after the intentional failures in
@@ -579,6 +589,7 @@ retained session again to verify that the current viewport supplies the size.
 | `XMD.Build` | `checkout` selects a prepared source checkout for nested launches. It runs on Bun when the current XMD host is the Bun source entry, and on Deno otherwise. Relative paths resolve from this element’s contextual directory. `expectedRevision` takes a full commit ID. A pinned launch verifies the worktree root, preparation, revision, and clean state before launch and after the child stops. Untracked files count as changes. Evidence goes to the tooling checkout. |
 | `XMD.Repl` | A paired invocation runs its body once after the REPL is usable. The child starts in the invocation's contextual cwd and uses the nearest Terminal's current dimensions. Without an enclosing `XMD.Build`, it uses the current XMD host's command. A standalone bench supplies its own Terminal, with optional `columns` and `rows`. |
 | `ReplBench.TypingLatency` | Runs the [paired typing comparison](#compare-mounted-typing-latency) inside a `<Test>` or a development REPL entry. `baseline` and `candidate` name prepared worktree roots, and `baselineRevision` and `candidateRevision` pin them to full commit SHAs. Paths, including `report`, resolve from the contextual directory. Writes the JSON report to `report`. `as` binds the report. |
+| `ReplBench.PeerRun` | `as` binds the leading words of a `sidekick-agent` command that runs a controlled agent peer, on Bun from the Bun source entry and on Node from any other XMD host. |
 | `ReplBench.SourceRun` | `as` binds the shell words that run a TypeScript module of the tooling checkout, on Bun from the Bun source entry and on Deno from the Deno source entry. Any other XMD host is refused. |
 | `XMD.Repl.Revision` | `as` binds the observed commit, or null when the launch uses the current XMD host’s command. |
 | `XMD.Repl.SidekickPrompt` | Sends `text` over ACP and waits until the exchange joins, including any automatic entry feedback. On completion, `as` binds the exchange with `ending.joined`, `ending.outcome` and `output`. A failed or cancelled exchange fails this step. |

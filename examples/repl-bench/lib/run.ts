@@ -47,6 +47,17 @@ export function* sourceRun(): Operation<string> {
   throw new Error("<ReplBench.SourceRun> needs XMD running from its Bun or Deno source entry");
 }
 
+/** What runs a controlled agent peer: Bun when this XMD runs from source on Bun, otherwise Node. */
+export function* peerCommand(): Operation<string[]> {
+  const runtime = yield* sourceRuntime();
+  return runtime === "bun" ? ["bun", "--no-install", "--no-env-file"] : ["node"];
+}
+
+/** `peerCommand` as the leading words of a `sidekick-agent` command. */
+export function* peerRun(): Operation<string> {
+  return (yield* peerCommand()).join(" ");
+}
+
 export function bunCommand(args: string[], checkout = root, entry = cliEntries.bun): string[] {
   return ["bun", "--no-install", "--no-env-file", join(checkout, entry), ...args];
 }

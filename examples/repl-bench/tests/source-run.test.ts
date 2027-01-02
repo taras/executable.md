@@ -4,17 +4,21 @@ import { scoped } from "effection";
 import type { Operation } from "effection";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { root, sourceRun } from "../lib/run.ts";
+import { peerRun, root, sourceRun } from "../lib/run.ts";
 
-function runFrom(...command: string[]): Operation<string> {
+function hostedBy(command: string[], read: () => Operation<string>): Operation<string> {
   return scoped(function* () {
     yield* API.Env.around({
       *command() {
         return command;
       },
     });
-    return yield* sourceRun();
+    return yield* read();
   });
+}
+
+function runFrom(...command: string[]): Operation<string> {
+  return hostedBy(command, sourceRun);
 }
 
 describe("ReplBench.SourceRun", () => {
@@ -38,6 +42,21 @@ describe("ReplBench.SourceRun", () => {
         message = String(error);
       }
       assert.match(message, /needs XMD running from its Bun or Deno source entry/);
+    }
+  });
+});
+
+describe("ReplBench.PeerRun", () => {
+  it("names Bun from the Bun source entry and Node from every other host", function* () {
+    assert.equal(
+      yield* hostedBy(["/opt/bun", join(root, "packages/cli/src/bun.ts")], peerRun),
+      "bun --no-install --no-env-file",
+    );
+    for (const command of [
+      ["/opt/deno", "run", "--allow-all", join(root, "packages/cli/src/deno.ts")],
+      ["/opt/xmd"],
+    ]) {
+      assert.equal(yield* hostedBy(command, peerRun), "node");
     }
   });
 });

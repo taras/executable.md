@@ -1,4 +1,5 @@
 <Cwd as="checkout" />
+<ReplBench.PeerRun as="peerRun" />
 
 <Test name="A supplied copy of the default loop explores, corrects, returns a Round and stops as the default does" timeout="150s">
   <TempDir>
@@ -8,7 +9,7 @@
         cp "{checkout}/packages/cli/src/documents/sidekick/loop.md" copy.md
         ```
 
-        <XMD.Repl columns={160} rows={36} sidekick-agent={"node " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop={kind === "supplied" ? "./copy.md" : undefined} waitTimeout="15s" expectExit={true} as="closed">
+        <XMD.Repl columns={160} rows={36} sidekick-agent={peerRun + " " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop={kind === "supplied" ? "./copy.md" : undefined} waitTimeout="15s" expectExit={true} as="closed">
           <Terminal.WaitForText text="↻ Loop" />
           <Terminal.WaitForText text="✎" present={false} />
 
@@ -103,7 +104,7 @@
     </Let>
     <File path="gated.md">{gated}</File>
     <File path="queue-release">release</File>
-    <XMD.Repl columns={160} rows={36} sidekick-agent={"node " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop="./gated.md" waitTimeout="15s" expectExit={true} as="closed">
+    <XMD.Repl columns={160} rows={36} sidekick-agent={peerRun + " " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop="./gated.md" waitTimeout="15s" expectExit={true} as="closed">
       <Repl.Focus.Message />
       <Terminal.Type text="Start the held checkout round." />
       <Terminal.Key key="Enter" />
@@ -128,7 +129,7 @@
     <AssertEquals actual={closed.exitCode} expected={0} />
 
     <File path="approved">yes</File>
-    <XMD.Repl columns={160} rows={36} resume={closed.resume} sidekick-agent={"node " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop="./gated.md" waitTimeout="15s" expectExit={true} as="reopened">
+    <XMD.Repl columns={160} rows={36} resume={closed.resume} sidekick-agent={peerRun + " " + JSON.stringify(checkout + "/examples/repl-bench/fixtures/loop-sidekick.cjs")} sidekick-loop="./gated.md" waitTimeout="15s" expectExit={true} as="reopened">
       <Repl.Focus.Message />
       <Terminal.WaitForText text="Round 1 · ✓ completed" />
       <Terminal.Type text="Start the held checkout round." />
