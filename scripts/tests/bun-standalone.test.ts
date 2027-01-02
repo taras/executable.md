@@ -1722,7 +1722,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
 
   itInTerminal("reopens a settled entry whose texts once shared one width, exactly", function* () {
     const xmd = yield* useCompiled(binary);
-    yield* compiledTtyReplay(xmd, TIMEOUT);
+    yield* compiledTtyReplay(xmd, { actionMs: TIMEOUT, exitMs: 30_000 });
   });
 });
 

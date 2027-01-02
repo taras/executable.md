@@ -147,7 +147,7 @@ describe("the prepared terminal runtime in the canonical host binary", () => {
     const home = yield* useTempDirectory("xmd-tty-binary-pty-");
     yield* compiledTtyReplay(
       { directory: home, line: (args) => [binary, ...args].map(shellQuote).join(" ") },
-      60_000,
+      { actionMs: 60_000, exitMs: 60_000 },
     );
   });
 });
