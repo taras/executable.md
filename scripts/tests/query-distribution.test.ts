@@ -21,6 +21,10 @@
  * `node_modules` beside it, and — for the compiled binary — no executable on
  * `PATH` at all, because an engine that shelled out to a `yq` on the machine
  * would otherwise pass this.
+ *
+ * The document and its expected lines are `scripts/lib/query-probe.ts`, which
+ * also asks source Bun, the standalone Bun executable and the Bun-built
+ * tarballs. `specs/testing-spec.md` maps each assertion here to its Bun evidence.
  */
 
 import { describe, it } from "@executablemd/test-support/bdd";
@@ -37,6 +41,7 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile } from "../lib/compile.ts";
+import { QUERY_DOCUMENT, QUERY_INPUT, QUERY_OUTPUT, queryLines } from "../lib/query-probe.ts";
 import { useNpmWorkspace } from "./npm-output.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -44,49 +49,11 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 /** dnt's install and type-check dominate the closure build. */
 const TIMEOUT = 900_000;
 
-/** The one document every distribution runs. */
-const DOCUMENT = [
-  '<File path="input.json" as="text" />',
-  "",
-  `<Query value={text} yq='from_json | [.checks[] | select(.ok == false) | .name]' as="failing" />`,
-  "",
-  '<Glob include={["input.json"]} as="paths" />',
-  "",
-  `<Query value={paths} yq='[.[] | {"path": .}]' as="listed" />`,
-  "",
-  "JSON:<Json value={failing} />",
-  "",
-  "YAML:<Yaml value={failing} />",
-  "",
-  'OBJ:<Query value={listed} yq=".[0]" />',
-  "",
-  'FALSE:<Query value={text} yq="from_json | .checks[0].ok | not" />',
-  "",
-  'NULL:<Query value={text} yq="from_json | .missing" />',
-  "",
-  'EMPTY:<Query value={text} yq="[from_json | .missing[]?]" />',
-  "",
-].join("\n");
-
-/** Its input, with a next marker nothing is allowed to follow. */
-const INPUT = JSON.stringify(
-  {
-    service: "api",
-    checks: [
-      { name: "boot", ok: true },
-      { name: "ping", ok: false },
-    ],
-    next: "cursor-2",
-  },
-  null,
-  2,
-);
-
 /** A directory holding the fixture and nothing else. */
 function* useDocument(): Operation<string> {
   const dir = yield* useTempDirectory("xmd-query-dist-");
-  yield* writeTextFile(path.join(dir, "input.json"), INPUT);
-  yield* writeTextFile(path.join(dir, "doc.md"), DOCUMENT);
+  yield* writeTextFile(path.join(dir, "input.json"), QUERY_INPUT);
+  yield* writeTextFile(path.join(dir, "doc.md"), QUERY_DOCUMENT);
   return dir;
 }
 
@@ -116,14 +83,6 @@ function reading(result: ProcessResult): string {
   }
   expect(result.stdout).not.toContain("ERROR");
   return result.stdout.trim();
-}
-
-/** Every selected value and both renderings, as one comparable text. */
-function selections(output: string): string[] {
-  return output
-    .split("\n")
-    .map((line) => line.trimEnd())
-    .filter((line) => line !== "");
 }
 
 function digest(bytes: Uint8Array): string {
@@ -210,18 +169,7 @@ describe(
       );
 
       // The selected values, both renderings and each unbound type.
-      expect(selections(deno)).toEqual([
-        "JSON:[",
-        '  "ping"',
-        "]",
-        "YAML:- ping",
-        "OBJ:{",
-        '  "path": "input.json"',
-        "}",
-        "FALSE:false",
-        "NULL:null",
-        "EMPTY:[]",
-      ]);
+      expect(queryLines(deno)).toEqual(QUERY_OUTPUT);
       // The page it was given, and no next page: the marker is in the file and
       // nothing followed it.
       expect(deno).not.toContain("cursor-2");
@@ -254,8 +202,8 @@ describe(
         yield* run("bun", bunArgv, dir),
       );
 
-      expect(selections(node)).toEqual(selections(deno));
-      expect(selections(bun)).toEqual(selections(deno));
+      expect(queryLines(node)).toEqual(queryLines(deno));
+      expect(queryLines(bun)).toEqual(queryLines(deno));
       expect(evidence.launches.map((launch) => launch.exit)).toEqual([0, 0, 0]);
       report(evidence);
     });
@@ -294,18 +242,7 @@ describe(
         yield* run(binary, ["run", "doc.md"], dir, { HOME: scratch, PATH: "" }),
       );
 
-      expect(selections(compiled)).toEqual([
-        "JSON:[",
-        '  "ping"',
-        "]",
-        "YAML:- ping",
-        "OBJ:{",
-        '  "path": "input.json"',
-        "}",
-        "FALSE:false",
-        "NULL:null",
-        "EMPTY:[]",
-      ]);
+      expect(queryLines(compiled)).toEqual(QUERY_OUTPUT);
 
       // The same bytes afterwards: the hash above names what actually ran.
       const after = yield* until(readFile(binary));
@@ -483,19 +420,8 @@ describe(
         yield* run("bun", [bin, "run", "doc.md"], dir),
       );
 
-      expect(selections(node)).toEqual([
-        "JSON:[",
-        '  "ping"',
-        "]",
-        "YAML:- ping",
-        "OBJ:{",
-        '  "path": "input.json"',
-        "}",
-        "FALSE:false",
-        "NULL:null",
-        "EMPTY:[]",
-      ]);
-      expect(selections(bun)).toEqual(selections(node));
+      expect(queryLines(node)).toEqual(QUERY_OUTPUT);
+      expect(queryLines(bun)).toEqual(queryLines(node));
 
       // Every artifact this build produced is named by its own hash, and the
       // two launches are recorded, before the owned scratch is released.
