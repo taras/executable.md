@@ -14,6 +14,7 @@
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { cliRuntime } from "@executablemd/test-support/launch";
 import {
   allSettled,
   ensure,
@@ -54,7 +55,7 @@ const SESSION_MATERIALIZATION_META = "executablemd.session-materialization/v1";
 const ROUTED = "routed";
 
 /**
- * A fake ACP agent, as a Node script.
+ * A fake ACP agent, as a runtime-selected script.
  *
  * `XMD_TM_SCRIPT` is a JSON array of what it does when a prompt arrives, in
  * order: `accept` sends the acceptance marker, `chatter` sends an ordinary
@@ -69,7 +70,7 @@ const ROUTED = "routed";
  * Every `session/new` answers with a fresh identity, so a run that resumed a
  * previous arrangement instead of creating one is visible as the old id.
  */
-const AGENT_SOURCE = `#!/usr/bin/env node
+const AGENT_SOURCE = `#!/usr/bin/env ${cliRuntime() === "bun" ? "bun" : "node"}
 const script = JSON.parse(process.env.XMD_TM_SCRIPT || '["accept","text"]');
 let created = 0;
 let sessionId = null;

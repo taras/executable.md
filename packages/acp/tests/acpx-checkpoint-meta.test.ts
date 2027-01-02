@@ -19,6 +19,7 @@
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { cliRuntime } from "@executablemd/test-support/launch";
 import { all, ensure, spawn, until } from "effection";
 import type { Operation } from "effection";
 import { ensureDir, rm, writeTextFile } from "@effectionx/fs";
@@ -37,7 +38,7 @@ import type {
 import { checkpointFromResult } from "../src/checkpoint.ts";
 
 /**
- * A fake ACP agent, as a Node script.
+ * A fake ACP agent, as a runtime-selected script.
  *
  * It answers the three requests a turn needs and refuses everything else the
  * way an agent without that capability would. Its prompt response carries
@@ -49,7 +50,7 @@ import { checkpointFromResult } from "../src/checkpoint.ts";
  * Each turn is its own child, so the barrier is a directory on disk — the only
  * thing these processes share.
  */
-const AGENT_SOURCE = `#!/usr/bin/env node
+const AGENT_SOURCE = `#!/usr/bin/env ${cliRuntime() === "bun" ? "bun" : "node"}
 const fs = require("node:fs");
 const path = require("node:path");
 

@@ -11,6 +11,7 @@
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { cliRuntime } from "@executablemd/test-support/launch";
 import { createChannel, ensure, spawn, until } from "effection";
 import type { Operation } from "effection";
 import { ensureDir, rm, writeTextFile } from "@effectionx/fs";
@@ -36,7 +37,7 @@ import type {
  * false` withholds the first-turn acceptance update a materializing session waits
  * for; `foreign` updates arrive after `updates`, under another session's id.
  */
-const AGENT_SOURCE = `#!/usr/bin/env node
+const AGENT_SOURCE = `#!/usr/bin/env ${cliRuntime() === "bun" ? "bun" : "node"}
 const script = JSON.parse(process.env.XMD_RU_SCRIPT ?? "[]");
 let prompts = 0;
 
