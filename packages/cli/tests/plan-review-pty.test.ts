@@ -10,10 +10,16 @@
 import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { cliShellCommand, runShell, shellQuote } from "@executablemd/test-support/launch";
+import {
+  cliRuntime,
+  cliShellCommand,
+  runShell,
+  shellQuote,
+} from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import type { Operation } from "effection";
 import { join } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { ended } from "./support/repl-files-journey.ts";
 import { allocate, focusing, type Pty, showing } from "./support/pty.ts";
@@ -49,7 +55,9 @@ function* useWorld(): Operation<World> {
   const home = yield* useTempDirectory("xmd-plan-pty-");
   const [reply, prompts] = [join(home, "reply.md"), join(home, "prompts")];
   yield* writeTextFile(reply, PLAN);
-  const agent = ["node", PEER, reply, prompts].map((word) => JSON.stringify(word)).join(" ");
+  const agent = [cliRuntime() === "bun" ? process.execPath : "node", PEER, reply, prompts]
+    .map((word) => JSON.stringify(word))
+    .join(" ");
   const plan = cliShellCommand(["plan", "Write a greeting.", "--default-agent", agent]);
   const run = (documentPath: string) =>
     cliShellCommand(["run", documentPath, "--default-agent", agent]);

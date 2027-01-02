@@ -9,7 +9,12 @@ import { runSidekickCommand } from "../src/sidekick-acp/command.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
-import { cliCommand, cliShellCommand, shellQuote } from "@executablemd/test-support/launch";
+import {
+  cliCommand,
+  cliRuntime,
+  cliShellCommand,
+  shellQuote,
+} from "@executablemd/test-support/launch";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec, ProcessApi, Stdio } from "@effectionx/process";
 import { selectJson } from "@executablemd/core/host";
@@ -644,15 +649,16 @@ describe("minimal live Sidekick ACP attachment", () => {
         "exec",
         text,
       ];
+      const runtime = cliRuntime() === "bun" ? shellQuote(process.execPath) : "node";
       console.log(
         JSON.stringify({
           kind: "released-client-argv",
-          command: "node",
+          command: runtime,
           arguments: args,
           home: one.home,
         }),
       );
-      const result = yield* exec("node", {
+      const result = yield* exec(runtime, {
         arguments: args,
         cwd: one.held.workspace,
         env: { HOME: one.home, PATH: process.env.PATH ?? "", DENO_DIR: process.env.DENO_DIR ?? "" },
@@ -2416,7 +2422,10 @@ if(process.env.CONTROL==='bare')reply({stopReason:'end_turn'});
     yield* writeTextFile(agent, source);
     for (const control of ["bare", "timeout"]) {
       yield* scoped(function* () {
-        const command = "node " + shellQuote(agent);
+        const command =
+          (cliRuntime() === "bun" ? shellQuote(process.execPath) : "node") +
+          " " +
+          shellQuote(agent);
         console.log(
           JSON.stringify({
             kind: "controlled-embedded-input",
