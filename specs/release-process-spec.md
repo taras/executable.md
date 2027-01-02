@@ -1269,6 +1269,23 @@ two-member `agentArgv`, continuation of a legacy string-only record without
 `agentArgv`, live Deno-owner contention refusal, and explicit current-revision
 recovery after the owner dies.
 
+`scripts/tests/bun-previous-release-ownership.test.ts` meets the executable people
+already have: v0.16.0, a published release Deno compiled. Every row downloads its own
+target's published asset, and `scripts/lib/deno-built-release.ts` pins the length
+and SHA-256 of all five, so the release's `checksums.txt` is not what admits the
+bytes. The two executables share one disposable home and reach one session through
+`xmd run`, with no terminal, and each derives its key itself. One build creates the
+session and then holds a turn open. The other inspects the same record; neither
+can force its recovery, and a turn from the other is refused. Once the owner is
+killed, the other still refuses a turn until it recovers that exact revision. Both
+then continue the same provider conversation on its original route. Each build
+takes each part. The packaged Claude adapter is real and needs Node and npm on
+`PATH`; the CLI it launches is a Bun-compiled double.
+
+This suite says nothing about the Deno host at the revision under test, which
+`bun-session-ownership.test.ts` covers. Its peer stays at v0.16.0 while the release
+rehearsal's previous release moves forward.
+
 `scripts/tests/bun-sidekick-sessions.test.ts` moves a real chat on every macOS and
 Linux row. It moves a retained Claude and a retained Codex Sidekick
 chat from Deno to the executable and back in real terminals. With a Claude turn

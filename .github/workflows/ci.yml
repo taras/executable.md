@@ -933,10 +933,10 @@ jobs:
   # each release target runs on. Building for a target proves nothing about
   # running there, so every row builds and runs natively.
   #
-  # The four suites run here and in no `test-bun` shard. The second one's subject
-  # is a lock probe; the last two drive the standalone `xmd` itself, which takes
+  # The five suites run here and in no `test-bun` shard. The second one's subject
+  # is a lock probe; the last three drive the standalone `xmd` itself, which takes
   # that lock for agent sessions and for nothing else. The last one works through
-  # POSIX terminals and signals, so Windows runs the other three.
+  # POSIX terminals and signals, so Windows runs the other four.
   standalone-bun:
     needs: [standalone-bun-inputs]
     strategy:
@@ -1030,6 +1030,12 @@ jobs:
       - name: Session ownership between Deno and the standalone xmd
         if: ${{ !cancelled() && steps.host.outcome == 'success' }}
         run: bun test --timeout=300000 ./scripts/tests/bun-session-ownership.test.ts
+
+      # Downloads the row's published asset and refuses any bytes but the ones
+      # `scripts/lib/deno-built-release.ts` pins.
+      - name: Session ownership between the published Deno-built xmd and the standalone one
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        run: bun test --timeout=300000 ./scripts/tests/bun-previous-release-ownership.test.ts
 
       - name: One retained Sidekick chat between Deno and the standalone xmd
         if: ${{ !cancelled() && steps.host.outcome == 'success' && runner.os != 'Windows' }}

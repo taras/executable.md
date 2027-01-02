@@ -14,6 +14,7 @@ import ts from "typescript";
 
 import { resolveTestTarget } from "../../packages/cli/src/test-target.ts";
 import { journeyShard, journeysCommand, listBenchJourneys } from "../lib/bench-journeys.ts";
+import { DENO_BUILT_ASSETS } from "../lib/deno-built-release.ts";
 import { INSTALL_STEP } from "../lib/main-health.ts";
 import { applicableTestFiles } from "../lib/test-files.ts";
 import { partitionTests } from "../lib/test-shards.ts";
@@ -194,6 +195,7 @@ const STANDALONE_BUN_SUITES = [
   "scripts/tests/bun-standalone.test.ts",
   "scripts/tests/advisory-lock.test.ts",
   "scripts/tests/bun-session-ownership.test.ts",
+  "scripts/tests/bun-previous-release-ownership.test.ts",
   "scripts/tests/bun-sidekick-sessions.test.ts",
 ];
 
@@ -1192,7 +1194,7 @@ describe("the standalone Bun job", () => {
     const reached = "!cancelled() && steps.host.outcome == 'success'";
     expect(runs.map((step) => step.if)).toEqual([
       ...Array.from({ length: 4 }, () => undefined),
-      ...Array.from({ length: 6 }, () => `\${{ ${reached} }}`),
+      ...Array.from({ length: 7 }, () => `\${{ ${reached} }}`),
       `\${{ ${reached} && runner.os != 'Windows' }}`,
       `\${{ ${reached} && runner.os != 'Windows' }}`,
       `\${{ ${reached} && runner.os == 'Windows' }}`,
@@ -1200,6 +1202,33 @@ describe("the standalone Bun job", () => {
     ]);
     // The Windows image would otherwise rewrite the Markdown the build embeds.
     expect(steps[0]?.run).toBe("git config --global core.autocrlf false");
+  });
+
+  /**
+   * The Deno-built executable people already have is only ever met here, so a row
+   * that lost this step, or a target whose asset nothing pins, would go unnoticed.
+   */
+  it("requires session ownership against the published Deno build on every target", function* () {
+    const parsed = yield* workflow();
+    const standalone = matrixJob(parsed, JOB);
+    const suite = "scripts/tests/bun-previous-release-ownership.test.ts";
+    const running = Object.entries(parsed).flatMap(([id, { steps }]) =>
+      steps.filter((step) => step.run?.includes(suite)).map((step) => ({ id, step })),
+    );
+    expect(running.map(({ id }) => id)).toEqual([JOB]);
+    const { step } = running[0]!;
+
+    expect(step.run).toBe(`bun test --timeout=300000 ./${suite}`);
+    expect(step.if).toBe("${{ !cancelled() && steps.host.outcome == 'success' }}");
+    expect(step.continueOnError).toBeUndefined();
+    expect(standalone.if).toBeUndefined();
+    expect(matrixJob(parsed, "green").needs).toContain(JOB);
+
+    const targets = rows(standalone, JOB).map((row) => row.target);
+    expect(Object.keys(DENO_BUILT_ASSETS).sort()).toEqual([...targets].sort());
+    const digests = Object.values(DENO_BUILT_ASSETS).map((asset) => asset.sha256);
+    expect(digests.every((digest) => /^[0-9a-f]{64}$/.test(digest))).toBe(true);
+    expect(new Set(digests).size).toBe(targets.length);
   });
 
   /**
