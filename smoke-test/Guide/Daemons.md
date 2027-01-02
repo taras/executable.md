@@ -10,7 +10,7 @@ concurrency terminates the daemon with no manual cleanup. Attached services use
 
 <Test name="A daemon stays alive until its scope closes">
 ```bash daemon exec
-node -e "setInterval(() => {}, 1000)"
+"${XMD_SMOKE_PEER:-node}" -e "setInterval(() => {}, 1000)"
 ```
 <Let as="daemonResponse">
 ```bash exec

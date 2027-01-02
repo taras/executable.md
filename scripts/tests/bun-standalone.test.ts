@@ -35,7 +35,7 @@
 
 import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { runCli, shellQuote } from "@executablemd/test-support/launch";
+import { bundleTestModule, runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { spawn as spawnChild, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -76,11 +76,29 @@ import { expectPackagedPlan } from "./packaged-plan-catalog.ts";
 import { compiledFormDispatchCases } from "./component-form-dispatch-cases.ts";
 import { compiledPlanCases } from "./support/compiled-plan-cases.ts";
 import { compiledPluginCases } from "./support/compiled-plugin-cases.ts";
+import {
+  agentJourney,
+  attachedServicesJourney,
+  builtInsJourney,
+  documentTargetsJourney,
+  guideJourney,
+  inlineDocumentJourney,
+  secretDetectionJourney,
+  valueRootJourney,
+} from "./support/compiled-document-journeys.ts";
+import {
+  failFastJourney,
+  fetchJourney,
+  loadedCopyJourney,
+  progressiveOutputJourney,
+  repositoryCompositionJourney,
+} from "../lib/compiled-smoke-journeys.ts";
 import { failingTestDiagnostics } from "./support/compiled-test-diagnostics.ts";
-import { isolatedEnvironment as environment, isolatedHome } from "./support/compiled-xmd.ts";
-import type { CompiledXmd } from "./support/compiled-xmd.ts";
+import { isolatedEnvironment as environment, isolatedHome } from "../lib/compiled-xmd.ts";
+import type { CompiledXmd } from "../lib/compiled-xmd.ts";
 import { bridgeProgram, compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
+import { documentationProbe } from "../lib/documentation-probe.ts";
 import { readWorkspaceManifests } from "../setup-bun-deps.ts";
 import { embeddedAdapterIdentities } from "../../packages/acp/embedded-adapters.ts";
 import { verifyBunCredentialLauncher } from "../../packages/cli/tests/support/bun-credential-launcher.ts";
@@ -237,10 +255,10 @@ function* useCompiled(binary: string): Operation<CompiledXmd> {
   return {
     directory: xmd.directory,
     binary,
-    run: (args, { env, timeout } = {}) => xmd.run(args, env, undefined, timeout),
-    source: (args, { env, timeout } = {}) =>
+    run: (args, { cwd, env, timeout } = {}) => xmd.run(args, env, cwd, timeout),
+    source: (args, { cwd = xmd.directory, env, timeout } = {}) =>
       runCli([...args], {
-        cwd: xmd.directory,
+        cwd,
         env: { ...isolatedHome(xmd.directory), ...xmd.packages, ...env },
         timeout,
       }).join(),
@@ -652,6 +670,67 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
 
   compiledPlanCases(() => useCompiled(binary));
   compiledPluginCases(() => useCompiled(binary));
+
+  // The journeys `scripts/smoke-*.ts` runs against the Deno binary. The three
+  // whose documents run `bash` name the system's commands by POSIX paths.
+  itOnPosix("forwards a command's output while the run is still going", function* () {
+    yield* progressiveOutputJourney(yield* useCompiled(binary));
+  });
+
+  itOnPosix("ends the document and the process when a command fails", function* () {
+    yield* failFastJourney(yield* useCompiled(binary));
+  });
+
+  itOnPosix("holds a managed checkout against a second run, then publishes", function* () {
+    yield* repositoryCompositionJourney(yield* useCompiled(binary));
+  });
+
+  it("reads the declaration a separately loaded core made", function* () {
+    yield* loadedCopyJourney(yield* useCompiled(binary), bundleTestModule);
+  });
+
+  it("requests once through <Fetch> and binds the detached response", function* () {
+    yield* fetchJourney(yield* useCompiled(binary));
+  });
+
+  // The documents the `smoke` job's own steps run with the Deno binary. The four
+  // suites run `sh` or `bash` blocks.
+  itOnPosix("passes every chapter of the smoke-test guide", function* () {
+    yield* guideJourney(yield* useCompiled(binary));
+  });
+
+  itOnPosix("connects two attached services and stops both", function* () {
+    yield* attachedServicesJourney(yield* useCompiled(binary));
+  });
+
+  itOnPosix("passes core's own documents with no search path", function* () {
+    yield* builtInsJourney(yield* useCompiled(binary));
+  });
+
+  itOnPosix("reaches its own test agent from xmd run through ACPX", function* () {
+    yield* agentJourney(yield* useCompiled(binary));
+  });
+
+  it("runs an inline document and leaves nothing behind", function* () {
+    yield* inlineDocumentJourney(yield* useCompiled(binary));
+  });
+
+  it("refuses a credential unless secret detection is turned off", function* () {
+    yield* secretDetectionJourney(yield* useCompiled(binary));
+  });
+
+  it("prints a value root's JSON result", function* () {
+    yield* valueRootJourney(yield* useCompiled(binary));
+  });
+
+  it("describes a document's targets and runs only the one selected", function* () {
+    yield* documentTargetsJourney(yield* useCompiled(binary));
+  });
+
+  it("answers the documentation probe a release runs", function* () {
+    const xmd = yield* useCompiled(binary);
+    yield* documentationProbe((args, cwd) => xmd.run(args, { cwd }));
+  });
 
   it("renders eval blocks as the source entrypoint does, installing nothing", function* () {
     const xmd = yield* useElsewhere(binary);

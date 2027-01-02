@@ -6,7 +6,7 @@
  */
 
 import { runCli, shellQuote } from "@executablemd/test-support/launch";
-import { useTempDirectory } from "@executablemd/test-support/temp";
+import { useTempDirectory } from "./temp-directory.ts";
 import { exists } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
@@ -16,10 +16,12 @@ import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-const BINARY = fileURLToPath(new URL("../../../dist/xmd", import.meta.url));
+const BINARY = fileURLToPath(new URL("../../dist/xmd", import.meta.url));
 const TIMEOUT = 120_000;
 
 interface CompiledRunOptions {
+  /** Where this run starts, when that is not `directory`. */
+  readonly cwd?: string;
   /** Variables on top of what the suite gives every run. */
   readonly env?: Record<string, string>;
   /** Milliseconds before the run is abandoned, when the suite's own bound is too short. */
@@ -96,11 +98,11 @@ export function* useDistXmd(): Operation<CompiledXmd> {
   return {
     directory,
     binary: BINARY,
-    *run(args, { env, timeout = TIMEOUT } = {}) {
+    *run(args, { cwd = directory, env, timeout = TIMEOUT } = {}) {
       const attempt = yield* timebox(timeout, () =>
         exec(shellQuote(BINARY), {
           arguments: [...args],
-          cwd: directory,
+          cwd,
           env: { ...environment, ...env },
         }).join(),
       );
@@ -109,10 +111,10 @@ export function* useDistXmd(): Operation<CompiledXmd> {
       }
       return attempt.value;
     },
-    *source(args, { env, timeout = TIMEOUT } = {}) {
+    *source(args, { cwd = directory, env, timeout = TIMEOUT } = {}) {
       const cache = yield* preparedDenoCache();
       return yield* runCli([...args], {
-        cwd: directory,
+        cwd,
         env: { ...isolatedHome(directory), DENO_DIR: cache, ...env },
         timeout,
       }).join();

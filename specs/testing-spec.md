@@ -1364,7 +1364,14 @@ issue journeys, push, pull request, files, both Repository placements and both
 Git placements. Every row runs the failing Markdown test whose progress and
 journals `test-diagnostics-compiled.test.ts` checks, and the cases
 `plan-component-compiled.test.ts` and `plugin-compiled.test.ts` register for
-`dist/xmd`; the one that runs `xmd plan` in a terminal is skipped on Windows. One row of
+`dist/xmd`; the one that runs `xmd plan` in a terminal is skipped on Windows. The
+suite also runs the journeys the `smoke` job's `scripts/smoke-foreground.ts`,
+`smoke-loaded-copy.ts`, `smoke-fetch.ts` and `smoke-run-composition.ts` run, from
+`scripts/lib/compiled-smoke-journeys.ts`. Every row runs the separately
+loaded core and `<Fetch>`. Progressive output, fail-fast and repository
+composition run `bash` blocks with the system's commands, so they run on the
+POSIX rows. The suite also runs the documents the `smoke` job's own steps run, as
+[the table below](#direct-smoke-steps-on-standalone-bun) maps them. One row of
 `bun-standalone.test.ts` runs only on the Windows x64 row, because only that
 host can get it wrong: it installs Codex the way npm does, as a `.cmd` shim and
 the extensionless file beside it, in a directory on `PATH` holding a space and
@@ -1458,6 +1465,46 @@ evidence from that artifact, and a run that predates lanes from its single
 `repl-bench-<host>-attempt-<attempt>`. `green` requires the job on both events,
 and its matrix result is a success only when every lane on every host
 succeeded.
+
+#### Direct smoke steps on standalone Bun
+
+These `smoke` steps name `dist/xmd` or a probe script directly. Each has an
+equivalent in `bun-standalone.test.ts`, from
+`scripts/tests/support/compiled-document-journeys.ts` unless the table names
+another source. The Deno steps still run.
+
+| `smoke` step | Standalone Bun equivalent | Rows |
+| --- | --- | --- |
+| Smoke test the compiled binary | `guideJourney` | POSIX |
+| Smoke test attached-service ping-pong | `attachedServicesJourney` | POSIX |
+| Smoke test the built-ins with no search path | `builtInsJourney` | POSIX |
+| Smoke test an inline document | `inlineDocumentJourney` | all |
+| Smoke test the secret-detection opt-out | `secretDetectionJourney` | all |
+| Smoke test a value root's JSON result | `valueRootJourney` | all |
+| Smoke test document targets | `documentTargetsJourney` | all |
+| Smoke test the compiled binary as a test agent | the worker relaunch case in `bun-standalone.test.ts` | all |
+| Smoke test `xmd run` through ACPX | `agentJourney` | POSIX |
+| Smoke test the packaged component documentation | `scripts/lib/documentation-probe.ts`, which `scripts/smoke-documentation.ts` also runs | all |
+
+The four POSIX suites run `sh` or `bash` blocks. They start in the checkout with
+the same arguments as the Deno steps, because their documents name checkout paths
+and their components import the checkout's packages. The guide and the attached
+services also start a peer. The Deno smoke steps use Node; the Bun cases pass
+their Bun executable and put refusing `node` and `deno` shims first on `PATH`.
+The other suites receive only the system's commands. Every suite must
+report passed tests and no failures, so an empty run fails. After the attached
+services settle, a new connection to each one's port must be refused.
+
+The inline, value-root and target documents run from a copy of `smoke-test/` in
+a temporary directory. The inline journey compares that directory's listing
+before and after its runs. The secret journey also requires that a refused
+credential reach neither output channel.
+
+Two steps have no equivalent among these. `smoke-claude-adapter.ts` checks the
+adapter archive the Deno binary materializes and runs with Node, which the Bun
+executable replaces with a worker of its own. `smoke-prompt-usage.ts` checks the
+usage a Claude turn retains through that adapter, and that a run without
+`--journal` leaves nothing behind.
 
 ### Remeasurement and calibration
 

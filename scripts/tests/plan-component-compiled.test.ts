@@ -6,6 +6,6 @@
  */
 
 import { compiledPlanCases } from "./support/compiled-plan-cases.ts";
-import { useDistXmd } from "./support/compiled-xmd.ts";
+import { useDistXmd } from "../lib/compiled-xmd.ts";
 
 compiledPlanCases(useDistXmd);

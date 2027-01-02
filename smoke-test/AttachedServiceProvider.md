@@ -4,7 +4,7 @@ meta:
 ---
 
 ```bash service=server exec
-node packages/cli/tests/fixtures/attached-service.mjs normal smoke
+"${XMD_SMOKE_PEER:-node}" packages/cli/tests/fixtures/attached-service.mjs normal smoke
 ```
 
 ```js persist ephemeral eval

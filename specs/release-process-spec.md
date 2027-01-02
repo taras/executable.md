@@ -728,6 +728,9 @@ resolving from the module graph, requesting through the contextual Fetch
 adapter, and binding a detached response, against a loopback server the script
 owns — `scripts/smoke-run-composition.ts` for repository composition, and
 `scripts/smoke-documentation.ts` for packaged component documentation.
+The first four run their assertions from
+`scripts/lib/compiled-smoke-journeys.ts`, which the standalone Bun
+suite (§10) runs against its own executable.
 `scripts/tests/ci-workflow.test.ts` holds the job to naming them, so removing a
 script is not a proof silently withdrawn.
 
@@ -1091,7 +1094,14 @@ through their manifests.
 `scripts/tests/bun-standalone.test.ts` builds it and runs it from a temporary
 directory: eval blocks against the source entrypoint, packaged documents and
 documentation, the compiled Plan and Plugin cases (§9), a build with the
-documents left out, help, formatting, a Plugin, a worker relaunch, a failing Markdown test with its progress and saved journals,
+documents left out, help, formatting, a Plugin, a worker relaunch, a failing Markdown test with its progress and saved journals, a
+declaration made by a separately loaded core, one `<Fetch>` against a loopback
+server, [the documentation smoke's checks](#the-documentation-smoke), the
+[documents the `smoke` job runs
+directly](testing-spec.md#direct-smoke-steps-on-standalone-bun), and on POSIX a
+command's output arriving while it runs, a failed command
+ending the run, and repository composition with its contended and released
+checkout lock and a push to a local origin,
 reopened REPL sessions covering mounts, files, issues, pushes, pull requests,
 managed Repositories and local Git, and two Codex documents in one named
 session that the executable answers for itself against a compiled script of the
@@ -1266,9 +1276,11 @@ directory nor `--include` can answer for the product's own documentation:
   not distinguish the two;
 - `<Syntax names={["Elicit", "File"]} />` renders both packaged descriptions.
 
-It runs in two places against one script. `ci.yml`'s `smoke` job runs it against
-the `dist/xmd` the README's Build target produced, so a dropped include fails a
-pull request. The release build runs it against every candidate, right after
+Its checks live in `scripts/lib/documentation-probe.ts` and are asked in three
+places. `ci.yml`'s `smoke` job runs the script against the `dist/xmd` the README's
+Build target produced, and every `standalone-bun` row asks the same of the Bun
+executable it builds, so an include dropped from either build fails a pull
+request. The release build runs it against every candidate, right after
 that candidate is built and **before** it is uploaded (§15): each target builds
 on its own native runner, so each binary can be asked whether its packaged
 assets are there, and one that cannot document its own components never reaches
