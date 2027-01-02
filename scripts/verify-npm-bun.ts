@@ -2,14 +2,20 @@
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
+import * as sourceAgentApi from "@executablemd/agent/api";
+import * as sourceAgentHost from "@executablemd/agent/host";
 import { main, until } from "effection";
 import type { Operation } from "effection";
+import { deepStrictEqual } from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readdir, realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { publishableMembers } from "./lib/publishable-members.ts";
+import { z } from "zod";
+import { publishableMembers, SCOPE } from "./lib/publishable-members.ts";
+import type { PublishableMember } from "./lib/publishable-members.ts";
 import { queryProbe } from "./lib/query-probe.ts";
 import { useTempDirectory } from "./lib/temp-directory.ts";
 
@@ -23,6 +29,36 @@ if (typeof execute !== "function" || typeof API !== "object" || API === null) {
 throw new Error("Installed packages did not expose the consumer API");
 }
 `;
+
+const AGENT_CONSUMER = `
+import * as api from "@executablemd/agent/api";
+import * as host from "@executablemd/agent/host";
+
+console.log(JSON.stringify({ api: Object.keys(api).sort(), host: Object.keys(host).sort() }));
+`;
+
+/** The components `<Plan>` is built from, which no document may write. */
+const PLAN_CAPABILITIES = [
+  "PlanInputs",
+  "PlanWriter",
+  "PlanProgress",
+  "CheckDraft",
+  "AdmitPlan",
+  "ClassifyPlanResponse",
+  "PlanInformation",
+];
+
+const Ranges = z.record(z.string(), z.string()).default({});
+const Manifest = z.object({
+  exports: z.unknown().optional(),
+  dependencies: Ranges,
+  peerDependencies: Ranges,
+  optionalDependencies: Ranges,
+  devDependencies: Ranges,
+});
+const Catalog = z.object({
+  categories: z.array(z.object({ entries: z.array(z.looseObject({ name: z.string() })) })),
+});
 
 function bun(cwd: string, args: string[], env?: Record<string, string>): Operation<ProcessResult> {
   const executable = "'" + process.execPath.replaceAll("'", "'\\''") + "'";
@@ -41,6 +77,117 @@ function* runBun(cwd: string, args: string[], env?: Record<string, string>): Ope
     );
   }
   return result.stdout.trim();
+}
+
+function* readManifest(path: string | URL): Operation<z.infer<typeof Manifest>> {
+  return Manifest.parse(JSON.parse(yield* readTextFile(path)));
+}
+
+/** Every range a manifest states, in whichever field. */
+function declaredRanges(manifest: z.infer<typeof Manifest>): [name: string, range: string][] {
+  return [
+    manifest.dependencies,
+    manifest.peerDependencies,
+    manifest.optionalDependencies,
+    manifest.devDependencies,
+  ].flatMap((ranges) => Object.entries(ranges));
+}
+
+/**
+ * Each installed manifest carries its source's dependencies and is publishable.
+ *
+ * The consumer overrides every sibling with its tarball, so installation
+ * succeeds whatever ranges these manifests declare.
+ */
+function* verifyManifests(
+  consumer: string,
+  version: string,
+  members: PublishableMember[],
+): Operation<void> {
+  const release = `^${version}`;
+  let siblings = 0;
+  for (const { dir, name } of members) {
+    const source = yield* readManifest(new URL(`${dir}/package.json`, ROOT));
+    const installed = yield* readManifest(join(consumer, "node_modules", name, "package.json"));
+    for (const [dependency, range] of Object.entries(source.dependencies)) {
+      const expected = range.startsWith("workspace:") ? release : range;
+      const actual = installed.dependencies[dependency];
+      if (actual !== expected) {
+        throw new Error(`Installed ${name} must declare ${dependency} ${expected}, not ${actual}`);
+      }
+    }
+    for (const [dependency, range] of declaredRanges(installed)) {
+      const sibling = dependency.startsWith(SCOPE);
+      if (/^(?:workspace|file|link):/.test(range) || (sibling && range !== release)) {
+        throw new Error(`Installed ${name} declares unpublishable ${dependency} ${range}`);
+      }
+      siblings += sibling ? 1 : 0;
+    }
+  }
+  if (siblings === 0) {
+    throw new Error("No installed package declares a workspace sibling");
+  }
+}
+
+/** The Agent package publishes both entrypoints whole, and core does not depend on it. */
+function* verifyAgent(consumer: string, env: Record<string, string>): Operation<void> {
+  const packages = join(consumer, "node_modules/@executablemd");
+  const core = declaredRanges(yield* readManifest(join(packages, "core/package.json")));
+  const names = core.map(([name]) => name);
+  // Without its runtime dependency, core would lack Agent by declaring nothing.
+  if (!names.includes("@executablemd/runtime")) {
+    throw new Error("Installed core must depend on @executablemd/runtime");
+  }
+  if (names.some((name) => name.startsWith("@executablemd/agent"))) {
+    throw new Error("Installed core must not depend on @executablemd/agent");
+  }
+
+  const agent = yield* readManifest(join(packages, "agent/package.json"));
+  deepStrictEqual(Object.keys(Object(agent.exports)).toSorted(), ["./api", "./host"]);
+  yield* writeTextFile(join(consumer, "agent-entries.ts"), AGENT_CONSUMER);
+  const published = JSON.parse(yield* runBun(consumer, ["--no-install", "agent-entries.ts"], env));
+  deepStrictEqual(published, {
+    api: Object.keys(sourceAgentApi).toSorted(),
+    host: Object.keys(sourceAgentHost).toSorted(),
+  });
+}
+
+/** The installed CLI offers `<Plan>` from the source tree's exact bytes, and none of its parts. */
+function* verifyPlan(entry: string, env: Record<string, string>): Operation<void> {
+  const source = yield* readTextFile(new URL("packages/cli/src/documents/Plan.md", ROOT));
+  const elsewhere = yield* useTempDirectory("xmd-plan-");
+  const output = yield* runBun(
+    elsewhere,
+    ["--no-install", entry, "syntax", "--json", "--include", elsewhere],
+    { ...env, PATH: elsewhere },
+  );
+  const { categories } = Catalog.parse(JSON.parse(output));
+  const components = categories.flatMap(({ entries }) => entries);
+  const plans = components
+    .filter(({ name }) => name === "Plan")
+    .map(({ sourceKind, origin, forms, returnMode }) => ({
+      sourceKind,
+      origin,
+      forms,
+      returnMode,
+    }));
+  deepStrictEqual(plans, [
+    {
+      sourceKind: "declared-markdown",
+      origin: {
+        kind: "declared-markdown",
+        origin: "@executablemd/cli/Plan.md",
+        digest: createHash("sha256").update(source, "utf8").digest("hex"),
+      },
+      forms: ["paired"],
+      returnMode: "text",
+    },
+  ]);
+  const names = components.map(({ name }) => name);
+  const exposed = PLAN_CAPABILITIES.filter((name) => names.includes(name));
+  if (exposed.length > 0) {
+    throw new Error(`Installed xmd offers private Plan capabilities: ${exposed.join(", ")}`);
+  }
 }
 
 /** The installed core declares, resolves and imports the query engine the workspace pins. */
@@ -99,6 +246,7 @@ function* verify(version: string, tarballs: string): Operation<void> {
       throw new Error(`Installed package must be ${name}@${version}`);
     }
   }
+  yield* verifyManifests(consumer, version, members);
 
   yield* writeTextFile(join(consumer, "consumer.ts"), CONSUMER);
   const fence = String.fromCharCode(96).repeat(3);
@@ -131,6 +279,7 @@ function* verify(version: string, tarballs: string): Operation<void> {
     env,
   );
   yield* runBun(consumer, ["--no-install", "consumer.ts"], env);
+  yield* verifyAgent(consumer, env);
 
   const cli = ["--no-install", "--bun", "run", "xmd"];
   if ((yield* runBun(consumer, [...cli, "--version"], env)) !== version) {
@@ -150,6 +299,7 @@ function* verify(version: string, tarballs: string): Operation<void> {
   yield* queryProbe((args, cwd) =>
     bun(cwd, ["--no-install", entry, ...args], { ...env, PATH: cwd }),
   );
+  yield* verifyPlan(entry, env);
   const help = yield* runBun(consumer, [...cli, "syntax", "Plan"], env);
   if (!help.includes("### `<Plan>`") || !help.includes("Generate program text from a prompt.")) {
     throw new Error("Installed xmd did not describe its packaged Plan component");

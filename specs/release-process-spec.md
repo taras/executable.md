@@ -949,8 +949,20 @@ bun --no-install --no-env-file scripts/verify-npm-bun.ts 0.16.0 /path/to/new-dir
 The verifier requires the exact workspace package set and installs it with
 local overrides. It checks the installed names and versions, typechecks and
 runs a consumer of the public exports, then runs the installed CLI to check
-its version, document execution and packaged Plan help. It also proves the query
-engine arrives: the installed core declares the exact version the workspace
+its version, document execution and packaged Plan help.
+
+The overrides let installation succeed whatever ranges the packages declare, so
+the verifier also reads every installed manifest. Each carries the dependencies
+its source declares, names workspace siblings as `^<version>` and contains no
+`workspace:`, `file:` or `link:` range. Core declares no Agent dependency. The
+Agent package exports `./api` and `./host` alone, and a consumer importing them
+by package name receives every name the source entrypoints export.
+
+From a directory outside the consumer, the installed CLI's `syntax --json` lists
+`<Plan>` once, with the SHA-256 of the source tree's `Plan.md`, and lists none of
+the private components it is built from.
+
+The verifier also proves the query engine arrives: the installed core declares the exact version the workspace
 pins, resolves that version and keeps the dynamic import that loads it. The
 installed CLI then runs [the query
 document](testing-spec.md#the-query-document-on-bun) from a directory holding
