@@ -1252,68 +1252,109 @@ dependencies` step before its focused `deno install --entrypoint --frozen
 packages/runtime/tests/host-files.test.ts`. The focused install and the later
 probe graph cache each run once.
 
-GitHub can schedule all 50 Linux runtime shards at workflow admission by
-default. The static jobs `test-deno`, `test-node` and `test-bun` have no
-dependencies. Their planned counterparts append `-planned` to each ID and
-wait only for `runtime-plan`. Both families use the same check names, such
-as `test-deno (1/22)`, and the same `fail-fast: false` matrices of 22 Deno,
-14 Node and 14 Bun shards. Each hosted shard repeats its runtime's preparation,
-passes its index and count only to `Test` and uploads failure journals on
-failure or cancellation.
+GitHub schedules all 50 Linux runtime shards at workflow admission. The jobs
+`test-deno`, `test-node` and `test-bun` have no dependencies and run
+`fail-fast: false` matrices of 22 Deno, 14 Node and 14 Bun shards under check
+names such as `test-deno (1/22)`. Each shard is one runtime batch, keyed
+`deno-1` through `deno-22`, `node-1` through `node-14` and `bun-1` through
+`bun-14`. A batch that runs on GitHub repeats its runtime's preparation, passes
+its index and count only to `Test` and uploads failure journals on failure or
+cancellation. Bun shard 1 also runs the source CLI worker-relaunch smoke, and a
+failed smoke fails that shard.
 
-Only the first attempt can run the hosted planner. It requires repository
-1175970750, actor 74687, `XMD_LOCAL_CI=true`, a nonempty `XMD_LOCAL_SHARDS`
-and either a push to `refs/heads/main` or a PR targeting `main` from that
-repository and authored by that owner. Otherwise the static jobs run and
-the planner, planned jobs and verifier skip without taking runners.
+#### Shared runtime batches
 
-For a candidate PR the planner reads its direct base. A stack branch, empty
-base or failed lookup keeps all work hosted. A selection names one to four
-distinct shards separated by commas, such as `bun-1,deno-22,node-13`.
-Indices start at 1 and end at the runtime's shard count. Whitespace, leading
-zeros, duplicates, `all` or any invalid key invalidate the whole list.
-One plan supplies the sorted comma-separated `local_jobs` and the matching
-numeric shard exclusions for each runtime. An empty selection gives three
-empty exclusion lists. A failed planner fails the attempt.
+Each runtime job owns its batch's one accepted result. Four optional local
+slots of the private broker may run queued batches; the job either accepts
+that batch's exact private result or runs the batch itself.
 
-After a successful plan the three planned jobs and `runtime-results` start
-independently. With an empty selection the verifier reports `Hosted runtime
-shards` and all 50 shards run on GitHub. Otherwise GitHub runs the complement
-(at least 46 shards). The broker independently validates the selection and
-partition against the reviewed workflow and uses a distinct disposable
-runner for each selected shard. Bun shard 1 runs the source CLI worker-relaunch
-smoke once, including when delegated. A failed smoke fails that shard.
+After checkout and before any preparation, the step `Accept a private runtime
+batch` runs one Python helper that uses no action. The job token holds only
+`contents: read` and `statuses: read`, and only this step receives it. The
+helper writes exactly one `mode` output:
 
-`Verify private runtime shards for <sha> <local_jobs>` requires owner 74687
-to attest success for every selected shard on the tested SHA under
-`xmd-runtime/<run ID>/<attempt>`. Ten unanswered polls fail verification.
-Pending acknowledges the request and allows waiting up to the five-hour
-bound. Failure, error, cancellation or missing proof fails verification.
-Private failures retain their journals in the private run.
+| Mode | Job behavior |
+| --- | --- |
+| `cloud` | `Begin cloud runtime batch` runs, then every preparation, typecheck, test and smoke step |
+| `private-success` | Every later step skips and the job succeeds |
+| `private-failure` | The helper fails the job and no cloud step runs |
 
-The required `green` check always logs and checks all 18 dependency results
-from `needs`. Exactly one complete runtime pattern passes.
+No later step reads statuses, so the mode never changes once chosen. The
+broker withdraws its reservation when it observes `Begin cloud runtime batch`
+start.
 
-| Static jobs | Planner | Planned jobs | Verifier |
-| --- | --- | --- | --- |
-| All succeed | Skips | All skip | Skips |
-| All skip | Succeeds | All succeed | Succeeds |
+The helper selects `cloud` without a request unless the run is a first attempt
+of repository 1175970750 by actor 74687 with `XMD_LOCAL_CI=true`, and the event
+is a push to `refs/heads/main` or a PR targeting `main` from that repository and
+authored by that owner. The broker alone checks a PR's direct base and exact
+source, so a stacked PR reads statuses but is never reserved. Every job of
+a later attempt runs on GitHub; a failed-job retry keeps the results of the jobs
+it does not rerun.
 
-`main-green` must succeed on PRs and may skip on pushes. `composability`
-must succeed on pushes and `ci-main-red-fix` PRs and may skip on other PRs.
-All eight remaining jobs must succeed. Missing results, unexpected skips,
-mixed families, failures, timeouts and cancellations fail the check.
+##### Owner records
 
-A full rerun takes the static route. A failed-job retry can retain successes
-and planner outputs even when `needs` reports a skipped planner. Either
-complete pattern can pass. Static jobs ignore the plan. Re-evaluated planned
-matrices and the verifier select `private_ci: [false]` before reading any
-old output, and the matrices exclude nothing. No retry requests private
-work or waits for private status. When the verifier reruns, it checks all
-pages of that attempt's jobs for exactly one live or successful row per
-expected hosted shard name. It ignores skipped placeholders and unrelated
-jobs. The matrix results still prove completion. If coverage is uncertain,
-rerun all jobs or disable delegation and start a fresh event.
+The broker writes commit statuses on the tested SHA as creator 74687, under the
+context `xmd-assist/v1/<run ID>/<attempt>/<batch>` and with the public run URL
+as target. The description is compact JSON of at most 140 characters holding
+exactly these fields, in this order:
+
+| Field | Value |
+| --- | --- |
+| `v` | `1` |
+| `c` | the reservation ID, 32 lowercase hexadecimal characters |
+| `e` | the broker epoch, 16 lowercase hexadecimal characters |
+| `k` | `claim`, `success`, `failure` or `release` |
+| `p` | the positive private run ID or `null`: `null` for `claim`, required for `success` and `failure` |
+
+The state is `pending` for `claim`, `failure` for `failure`, and `success` for
+`success` and `release`. The helper ignores records from other creators and
+deduplicates byte-identical replays. It selects `cloud` with a diagnostic when
+no `claim` record exists, when a matching owner record is malformed, has
+another version or disagrees in state or target, and when the context holds
+more than one reservation ID or epoch, more than one distinct terminal record,
+or a terminal without a `claim`.
+
+With exactly one `claim`, a terminal decides at any age within its run and
+attempt: `success` and `failure` select their modes, and `release` selects
+`cloud` and names any private run that did not succeed.
+
+##### Waiting on a live reservation
+
+A `claim` without a terminal waits while the broker is alive. The broker keeps
+one heartbeat on the public commit `63948e79c6bccf020240d5dce0330fcbc659e2b5`
+under `xmd-assist/v1/alive/<UTC YYYYMMDDHH>`, with state `success`, the
+repository URL as target and the description `{"v":1,"e":"<epoch>"}`. The
+helper reads one page of 100 statuses from that commit and takes the newest
+valid owner heartbeat whose hour matches its `created_at`. The reservation stays
+live while that heartbeat carries its epoch and is at most 180 seconds old by
+the response's `Date` header. Another epoch, an older or future heartbeat, or
+none selects `cloud`.
+
+The helper reads again every 120 seconds. It selects `cloud` once the
+reservation has stayed pending for 55 minutes from the first server response,
+measured by the server's `Date` and bounded by its own elapsed time, and
+whenever a response's `Date` precedes an earlier one.
+
+##### Reads and quota
+
+Each request has a 15-second timeout and is never retried: an error, a
+secondary limit or a timeout selects `cloud`. Status history is read 100 per
+page, following `Link` `rel="next"` through at most three pages; a fourth page
+selects `cloud`. Before every status or heartbeat read the helper reads
+`/rate_limit` and continues only while core `remaining` exceeds
+`max(400, ceil(limit / 2))`. A read whose rate headers reach that reserve
+permits no further read, although the history it completed still decides. The
+reserve protects other CI work on a best-effort basis: concurrent jobs can pass
+the check together.
+
+#### The required check
+
+The required `green` check always logs and checks all 13 dependency results
+from `needs`. The three runtime matrices and the eight remaining jobs must
+succeed. `main-green` must succeed on PRs and may skip on pushes.
+`composability` must succeed on pushes and `ci-main-red-fix` PRs and may skip
+on other PRs. Missing results, unexpected skips, failures, timeouts and
+cancellations fail the check.
 
 The required `lint` job typechecks the complete source and test graph that
 `tsconfig.node.json` selects, before it runs lint, formatting and the dead-code
@@ -1336,8 +1377,8 @@ bun --no-install --no-env-file packages/cli/src/bun.ts \
 ```
 
 Every CI job that sets up Bun pins 1.5.0, the first version that lets the
-entrypoint answer an eval block's imports. `lint`, both families of Deno and
-Bun jobs, `filesystem-contract` and `composability` confirm that version after
+entrypoint answer an eval block's imports. `lint`, the Deno and Bun runtime
+jobs, `filesystem-contract` and `composability` confirm that version after
 their last preparation command and before the first check, test or proof that
 uses it. A different version fails the job.
 `repl-bench` confirms it inside its preparation step, because its acceptance and
