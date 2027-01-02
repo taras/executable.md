@@ -505,6 +505,19 @@ declared in `examples/repl-bench/xmd.json`. Run from the worktree root so the
 scripted scenarios resolve there. The [isolation journey](journeys/isolation.test.md)
 verifies that one failure leaves the other terminal usable.
 
+To run a document on Bun, start it from the Bun source entry. The nested REPL,
+an `XMD.Build` checkout and the scripted Sidekick then run on Bun too:
+
+```text
+bun --no-install --no-env-file packages/cli/src/bun.ts test \
+  examples/repl-bench/journeys/isolation.test.md
+```
+
+[`bun-launch.test.ts`](tests/bun-launch.test.ts) runs four journeys this way, and
+[`bun-teardown.test.ts`](tests/bun-teardown.test.ts) runs the intentional
+failures. Both refuse any Deno launch and check that each REPL and
+plugin-launched Sidekick worker has exited.
+
 Run the [TypeScript tests](tests) to check composer recognition and verify
 that the REPL and scripted Sidekick exit after the intentional failures in
 [`timeout-controls.md`](journeys/timeout-controls.md).
@@ -518,6 +531,8 @@ These suites also run under Bun:
 ```text
 bun test --timeout=300000 \
   ./examples/repl-bench/tests/benchmark-result.test.ts \
+  ./examples/repl-bench/tests/bun-launch.test.ts \
+  ./examples/repl-bench/tests/bun-teardown.test.ts \
   ./examples/repl-bench/tests/driver-mounted.test.ts \
   ./examples/repl-bench/tests/entry.test.ts \
   ./examples/repl-bench/tests/screen.test.ts \
@@ -549,7 +564,7 @@ retained session again to verify that the current viewport supplies the size.
 | Component | Contract |
 | --- | --- |
 | `Terminal` | A paired invocation establishes a viewport with the supplied `columns` and `rows`. Its body uses that viewport for sequential launches. A nested Terminal has its own viewport and launch. |
-| `XMD.Build` | `checkout` selects a prepared source checkout for nested launches. Relative paths resolve from this element’s contextual directory. `expectedRevision` takes a full commit ID. A pinned launch verifies the worktree root, preparation, revision, and clean state before launch and after the child stops. Untracked files count as changes. Evidence goes to the tooling checkout. |
+| `XMD.Build` | `checkout` selects a prepared source checkout for nested launches. It runs on Bun when the current XMD host is the Bun source entry, and on Deno otherwise. Relative paths resolve from this element’s contextual directory. `expectedRevision` takes a full commit ID. A pinned launch verifies the worktree root, preparation, revision, and clean state before launch and after the child stops. Untracked files count as changes. Evidence goes to the tooling checkout. |
 | `XMD.Repl` | A paired invocation runs its body once after the REPL is usable. The child starts in the invocation's contextual cwd and uses the nearest Terminal's current dimensions. Without an enclosing `XMD.Build`, it uses the current XMD host's command. A standalone bench supplies its own Terminal, with optional `columns` and `rows`. |
 | `ReplBench.TypingLatency` | Runs the [paired typing comparison](#compare-mounted-typing-latency) inside a `<Test>` or a development REPL entry. `baseline` and `candidate` name prepared worktree roots, and `baselineRevision` and `candidateRevision` pin them to full commit SHAs. Paths, including `report`, resolve from the contextual directory. Writes the JSON report to `report`. `as` binds the report. |
 | `XMD.Repl.Revision` | `as` binds the observed commit, or null when the launch uses the current XMD host’s command. |
