@@ -2294,6 +2294,14 @@ describe("the dedicated ReplBench job", () => {
       "examples/repl-bench/tests/bun-launch.test.ts",
       "examples/repl-bench/tests/bun-teardown.test.ts",
     ];
+    const portableTools = [
+      "examples/repl-bench/tests/benchmark-result.test.ts",
+      "examples/repl-bench/tests/entry.test.ts",
+      "examples/repl-bench/tests/screen.test.ts",
+      "examples/repl-bench/tests/sidekick-messages.test.ts",
+      "examples/repl-bench/tests/typing-latency-report.test.ts",
+      "examples/repl-bench/tests/wheel-pattern.test.ts",
+    ];
 
     expect(tools?.run).toContain("deno test ");
     expect(tools?.run?.trim().endsWith("examples/repl-bench/tests")).toBe(true);
@@ -2302,7 +2310,12 @@ describe("the dedicated ReplBench job", () => {
       benchStep(bench, BUN_STEP)
         .run.trim()
         .split(/[\s\\]+/),
-    ).toEqual(["bun", "test", "--timeout=300000", ...bunTests.map((file) => `./${file}`)]);
+    ).toEqual([
+      "bun",
+      "test",
+      "--timeout=300000",
+      ...[...bunTests, ...portableTools].map((file) => `./${file}`),
+    ]);
     expect(profile?.run).toContain("deno test ");
     expect(profile?.run?.trim().endsWith("examples/xmd-profile/tests")).toBe(true);
     expect(product.shell).toBe("bash");

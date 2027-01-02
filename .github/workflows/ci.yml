@@ -468,7 +468,13 @@ jobs:
         run: |
           bun test --timeout=300000 \
             ./examples/repl-bench/tests/bun-launch.test.ts \
-            ./examples/repl-bench/tests/bun-teardown.test.ts
+            ./examples/repl-bench/tests/bun-teardown.test.ts \
+            ./examples/repl-bench/tests/benchmark-result.test.ts \
+            ./examples/repl-bench/tests/entry.test.ts \
+            ./examples/repl-bench/tests/screen.test.ts \
+            ./examples/repl-bench/tests/sidekick-messages.test.ts \
+            ./examples/repl-bench/tests/typing-latency-report.test.ts \
+            ./examples/repl-bench/tests/wheel-pattern.test.ts
 
       # The lane names its part of the partition. The script keeps the journeys
       # directory target and selects this part's documents by literal path.
