@@ -689,13 +689,14 @@ Host preparation is `deno task deps`, which owns `node_modules/`, the cached
 module graphs, and the prepared generated modules (§11–§14). Every job that
 builds, packages or publishes the workspace through Deno runs it first:
 
-- **`ci.yml`'s `test-deno` job**, before typechecking, workflow-generation
-  checks, and running the Deno shards.
-- **`ci.yml`'s `test-node` job**, before `pnpm install` rather than after:
+- **`ci.yml`'s `test-deno` and `test-deno-planned` jobs**, before typechecking,
+  workflow-generation checks and running the Deno shards.
+- **`ci.yml`'s `test-node` and `test-node-planned` jobs**, before `pnpm install`.
   `deno task deps` prepares the generated modules and rewrites `node_modules`
   into Deno's layout, so pnpm's install runs after it to establish the Node
   layout.
-- **`ci.yml`'s `test-bun` job**, before `bun install` and the Bun shards.
+- **`ci.yml`'s `test-bun` and `test-bun-planned` jobs**, before `bun install` and
+  the Bun shards.
 - **`ci.yml`'s `standalone-bun-inputs` job**, whose generated modules every
   `standalone-bun` row compiles into the standalone Bun executable (§10).
 - **`ci.yml`'s `jsr` job**, so the dry run validates the prepared workspace that
