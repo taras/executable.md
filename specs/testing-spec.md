@@ -1154,6 +1154,13 @@ The same operation reads the prepared `node_modules/effection` link before and
 after a Markdown suite. A link that changed or disappeared fails the file with
 a message naming both targets; a file that already failed keeps its own status.
 
+`packages/cli/tests/repl-unfinished-entry.test.ts` runs its repository-owner
+witness in the test process under Deno and Bun. Bun uses its production managed
+Git lock. While an entry holds a managed slot, a second holder is refused; once
+that entry's Stop has joined, the slot can be taken again. Node supplies no
+repository provider, so its shard runs the same witness in one joined
+`deno test` child.
+
 A malformed runtime, index, or count is refused before any test process starts.
 
 A numeric failure does not prevent the files assigned after it: the shard
