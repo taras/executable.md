@@ -1,5 +1,6 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { cliRuntime, hostShellPath } from "@executablemd/test-support/launch";
 import {
   createSignal,
   race,
@@ -35,12 +36,15 @@ import {
 } from "../src/service-host.ts";
 import { createServer } from "node:http";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 
 const TOKEN = "12".repeat(32);
-const fixture = new URL("./fixtures/attached-service.mjs", import.meta.url).pathname;
+const fixture = fileURLToPath(new URL("./fixtures/attached-service.mjs", import.meta.url));
 
 function command(mode: string, nonce = "nonce"): string {
-  return `node ${JSON.stringify(fixture)} ${mode} ${nonce}`;
+  const bun = hostShellPath(process.execPath);
+  const runtime = cliRuntime() === "bun" ? bun : "node";
+  return `${runtime} ${hostShellPath(fixture)} ${mode} ${nonce}`;
 }
 
 function adapter(stdout: string[], stderr: string[]) {
@@ -147,6 +151,27 @@ function* useTeardownFailure(failure: Error): Operation<void> {
 }
 
 describe("attached service host adapter", () => {
+  const itOnBun = cliRuntime() === "bun" ? it : it.skip;
+  itOnBun("runs its controlled service on Bun with no other runtime on PATH", function* () {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    yield* scoped(function* () {
+      yield* installHostService({
+        ...adapter(stdout, stderr),
+        environment: () => ({ ...inheritedEnvironment(process.env), PATH: "" }),
+      });
+      const service = yield* startService({ command: command("normal", "bun-only") });
+      const response = yield* until(
+        globalThis
+          .fetch(`http://${service.endpoint.hostname}:${service.endpoint.port}`)
+          .then((result) => result.text()),
+      );
+      expect(response).toBe("service:bun-only");
+    });
+    expect(fixturePids(stderr)).toHaveLength(1);
+    yield* expectGone(fixturePids(stderr));
+  });
+
   it("forwards split ordinary bytes immediately and suppresses split handshake records", function* () {
     const forwarded: number[] = [];
     const endpoints: Array<{ hostname: string; port: number }> = [];

@@ -1,5 +1,6 @@
 import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { captureTestJournal } from "@executablemd/test-support/failure-journal";
+import { cliRuntime, hostShellPath } from "@executablemd/test-support/launch";
 
 import { expect } from "@executablemd/test-support/expect";
 import { when } from "@effectionx/converge";
@@ -8,6 +9,7 @@ import { timebox } from "@effectionx/timebox";
 import { race, resource, scoped, sleep, type Operation } from "effection";
 import { createServer } from "node:http";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { collect, execute, InvocationTeardownError, useTempFileCompiler } from "@executablemd/core";
 import { SERVICE_HOSTNAME, ServiceUnexpectedExitError } from "@executablemd/runtime";
@@ -16,10 +18,12 @@ import { inheritedEnvironment, installHostService } from "../src/service-host.ts
 
 const OWNER = "packages/cli/tests/service-document.test.ts";
 
-const fixture = new URL("./fixtures/attached-service.mjs", import.meta.url).pathname;
+const fixture = fileURLToPath(new URL("./fixtures/attached-service.mjs", import.meta.url));
 
 function command(mode: string, nonce: string): string {
-  return `node ${JSON.stringify(fixture)} ${mode} ${nonce}`;
+  const bun = hostShellPath(process.execPath);
+  const runtime = cliRuntime() === "bun" ? bun : "node";
+  return `${runtime} ${hostShellPath(fixture)} ${mode} ${nonce}`;
 }
 
 const SAMPLE = `---
