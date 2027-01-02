@@ -123,17 +123,20 @@ export function cliShellCommand(args: string[]): string {
 }
 
 /**
- * One shell word, quoted for the host shell — a path a composed line names goes
- * through here too.
+ * One word for the process package's POSIX-style command parser, which it uses
+ * for shell:false even on Windows. A path a composed POSIX line names also goes
+ * through here.
  *
  * So does a program's path given to `exec`, which splits its first argument as a
  * POSIX shell would: at a space, and dropping a Windows path's separators.
  */
 export function shellQuote(word: string): string {
-  if (process.platform === "win32") {
-    return `"${word.replaceAll('"', '""')}"`;
-  }
   return `'${word.replaceAll("'", `'\\''`)}'`;
+}
+
+/** Quote a filesystem path for a real host shell, including cmd.exe on Windows. */
+export function hostShellPath(path: string, platform = process.platform): string {
+  return platform === "win32" ? `"${path}"` : shellQuote(path);
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { cliRuntime, shellQuote } from "@executablemd/test-support/launch";
+import { cliRuntime, hostShellPath } from "@executablemd/test-support/launch";
 import {
   createSignal,
   race,
@@ -41,9 +41,9 @@ const TOKEN = "12".repeat(32);
 const fixture = new URL("./fixtures/attached-service.mjs", import.meta.url).pathname;
 
 function command(mode: string, nonce = "nonce"): string {
-  const bun = shellQuote(process.execPath);
+  const bun = hostShellPath(process.execPath);
   const runtime = cliRuntime() === "bun" ? bun : "node";
-  return `${runtime} ${JSON.stringify(fixture)} ${mode} ${nonce}`;
+  return `${runtime} ${hostShellPath(fixture)} ${mode} ${nonce}`;
 }
 
 function adapter(stdout: string[], stderr: string[]) {

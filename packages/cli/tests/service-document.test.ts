@@ -1,6 +1,6 @@
 import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { captureTestJournal } from "@executablemd/test-support/failure-journal";
-import { cliRuntime, shellQuote } from "@executablemd/test-support/launch";
+import { cliRuntime, hostShellPath } from "@executablemd/test-support/launch";
 
 import { expect } from "@executablemd/test-support/expect";
 import { when } from "@effectionx/converge";
@@ -20,9 +20,9 @@ const OWNER = "packages/cli/tests/service-document.test.ts";
 const fixture = new URL("./fixtures/attached-service.mjs", import.meta.url).pathname;
 
 function command(mode: string, nonce: string): string {
-  const bun = shellQuote(process.execPath);
+  const bun = hostShellPath(process.execPath);
   const runtime = cliRuntime() === "bun" ? bun : "node";
-  return `${runtime} ${JSON.stringify(fixture)} ${mode} ${nonce}`;
+  return `${runtime} ${hostShellPath(fixture)} ${mode} ${nonce}`;
 }
 
 const SAMPLE = `---
