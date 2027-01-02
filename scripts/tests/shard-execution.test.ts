@@ -18,7 +18,7 @@ import { sleep, spawn } from "effection";
 import type { Operation } from "effection";
 import { ensureDir, exists, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
-import { cliRuntime, runtimeModuleBase } from "@executablemd/test-support/launch";
+import { cliRuntime, runtimeModuleBase, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { chmod } from "node:fs/promises";
 import process from "node:process";
@@ -414,7 +414,7 @@ function* driver(
 ): Operation<{ code?: number; stderr: string }> {
   const entry = fileURLToPath(new URL("scripts/runtime-tests.ts", REPOSITORY));
   const [command, ...prefix] = runtimeModuleBase(entry, true);
-  const result = yield* exec(command, {
+  const result = yield* exec(shellQuote(command), {
     arguments: [...prefix, RUNTIME, selection],
     cwd: fileURLToPath(REPOSITORY),
     env: {
