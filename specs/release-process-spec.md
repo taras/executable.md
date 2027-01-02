@@ -961,6 +961,14 @@ document](testing-spec.md#the-query-document-on-bun) from a directory holding
 nothing else, with no `yq` on `PATH`. Only installation uses the registry to
 resolve external dependencies.
 
+`ci.yml` runs both commands on the Linux x64 row of `standalone-bun`, on pull
+requests to `main` and on pushes to it. The row clones `GITHUB_SHA` into runner
+temp, prepares that clone with `scripts/setup-bun.ts`, packs the version the
+clone's CLI manifest declares and verifies those tarballs. Its own checkout
+cannot pack them: it runs only [the dependency
+phase](#the-native-dependency-phase) and records no prepared state. CI uploads
+none of these tarballs, and no release uses them.
+
 The rehearsal workflow uploads the verified tarballs as `bun-npm-rehearsal`, and
 those are the artifacts a tagged release publishes (§3). Each is named for the
 package it carries: the published name without its leading `@`, its `/`
@@ -1081,6 +1089,9 @@ supplied Linux modules.
 The Windows row launches the proof from PowerShell, as it does the standalone
 cancellation suite. The cancellation check requires the temporary
 process-control helper directory to be removed.
+After the proof, the Linux x64 row [packs and verifies the npm
+tarballs](#npm-tarballs-for-a-bun-rehearsal) within 20 minutes, in a disposable
+checkout of their own.
 
 It embeds `EMBEDDED_ASSETS`, so both builds carry one list. Bun bundles every
 module into one, which would give each the same `import.meta.url` and send every

@@ -172,6 +172,9 @@ const WINDOWS_BUN_SETUP_PROOF = [
   "exit $LASTEXITCODE",
 ].join("\n");
 
+/** The step that packs the npm tarballs and verifies them installed, on Linux x64 alone. */
+const STANDALONE_BUN_NPM_NAME = "Pack the npm packages with Bun and verify them installed";
+
 /** The verified transfer packet download step for receiving rows of `standalone-bun`. */
 const STANDALONE_BUN_TRANSFER_DOWNLOAD_NAME = "Download verified Bun transfer packet";
 
@@ -1166,7 +1169,7 @@ describe("the standalone Bun job", () => {
     ).toEqual(["1.5.0"]);
 
     const runs = steps.flatMap((step) => (step.run === undefined ? [] : [step]));
-    const setupProofs = runs.slice(-2);
+    const separateCheckouts = runs.slice(-3);
     expect(runs.map((step) => step.run)).toEqual([
       "git config --global core.autocrlf false",
       STANDALONE_BUN_INSTALL,
@@ -1176,10 +1179,16 @@ describe("the standalone Bun job", () => {
       STANDALONE_BUN_TTY,
       STANDALONE_BUN_GHOSTTY,
       ...STANDALONE_BUN_SUITES.map((path) => `bun test --timeout=300000 ./${path}`),
-      ...setupProofs.map((step) => step.run),
+      ...separateCheckouts.map((step) => step.run),
+    ]);
+    expect(separateCheckouts.map((step) => step.name)).toEqual([
+      STANDALONE_BUN_SETUP_PROOF_NAME,
+      `${STANDALONE_BUN_SETUP_PROOF_NAME} on Windows`,
+      STANDALONE_BUN_NPM_NAME,
     ]);
     // Neither a preparation check's failure nor one suite's hides the results after
-    // it, and only the suite that needs a POSIX terminal is left out anywhere.
+    // it. Only the suite that needs a POSIX terminal and the npm tarballs, which
+    // are the same everywhere, are left out of any row.
     const reached = "!cancelled() && steps.host.outcome == 'success'";
     expect(runs.map((step) => step.if)).toEqual([
       ...Array.from({ length: 4 }, () => undefined),
@@ -1187,9 +1196,122 @@ describe("the standalone Bun job", () => {
       `\${{ ${reached} && runner.os != 'Windows' }}`,
       `\${{ ${reached} && runner.os != 'Windows' }}`,
       `\${{ ${reached} && runner.os == 'Windows' }}`,
+      `\${{ ${reached} && matrix.target == 'x86_64-unknown-linux-gnu' }}`,
     ]);
     // The Windows image would otherwise rewrite the Markdown the build embeds.
     expect(steps[0]?.run).toBe("git config --global core.autocrlf false");
+  });
+
+  /**
+   * Runs the npm step's own shell text over a real repository whose `HEAD` has
+   * moved past the revision under test, with a `bun` that records where it ran
+   * and what it was given, and exits 17 on the script named by `failing`.
+   */
+  function* runNpmStep(
+    step: Step,
+    failing = "none",
+  ): Operation<{ code: number | undefined; calls: string[] }> {
+    const temp = yield* useTempDirectory("ci-bun-npm-");
+    const source = join(temp, "source");
+    const bin = join(temp, "bin");
+    const record = join(temp, "calls");
+    const manifest = join(source, "packages/cli/package.json");
+    const env = {
+      PATH: `${bin}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`,
+      HOME: temp,
+      GIT_CONFIG_NOSYSTEM: "1",
+    };
+    function* git(...args: string[]): Operation<string> {
+      const identity = ["-c", "user.name=ci", "-c", "user.email=ci@example.invalid"];
+      return yield* scoped(function* () {
+        yield* Stdio.around({ *stdout() {}, *stderr() {} });
+        const { stdout } = yield* exec("git", {
+          cwd: source,
+          arguments: [...identity, ...args],
+          env,
+        }).expect();
+        return stdout.trim();
+      });
+    }
+
+    yield* ensureDir(bin);
+    yield* ensureDir(join(source, "packages/cli"));
+    yield* writeTextFile(
+      join(bin, "bun"),
+      [
+        "#!/bin/sh",
+        'echo "${PWD##*/}: $*" >> "$CALLS"',
+        'case "$*" in *"$FAILING"*) exit 17 ;; esac',
+        "",
+      ].join("\n"),
+    );
+    yield* exec("chmod", { arguments: ["+x", join(bin, "bun")] }).expect();
+    yield* git("init", "--quiet");
+    yield* writeTextFile(manifest, JSON.stringify({ version: "1.2.3" }));
+    yield* git("add", ".");
+    yield* git("commit", "--quiet", "-m", "under test");
+    const revision = yield* git("rev-parse", "HEAD");
+    yield* writeTextFile(manifest, JSON.stringify({ version: "9.9.9" }));
+    yield* git("commit", "--quiet", "-am", "later");
+
+    const { code } = yield* scoped(function* () {
+      yield* Stdio.around({ *stdout() {}, *stderr() {} });
+      return yield* exec("/bin/bash", {
+        cwd: source,
+        arguments: ["--noprofile", "--norc", "-c", step.run ?? ""],
+        env: {
+          ...env,
+          CALLS: record,
+          FAILING: failing,
+          GITHUB_SHA: revision,
+          GITHUB_WORKSPACE: source,
+          RUNNER_TEMP: temp,
+        },
+      }).join();
+    });
+    const recorded = (yield* exists(record)) ? yield* readTextFile(record) : "";
+    return { code, calls: recorded.replaceAll(temp, "$RUNNER_TEMP").split("\n").slice(0, -1) };
+  }
+
+  /** The rehearsal's verifier, which a pull request reaches nowhere else. */
+  it("packs the revision's npm tarballs on Linux x64 and verifies those same tarballs", function* () {
+    const parsed = yield* workflow();
+    const standalone = matrixJob(parsed, JOB);
+    const verifying = Object.entries(parsed).flatMap(([id, { steps }]) =>
+      steps
+        .filter((step) => step.run?.includes("scripts/verify-npm-bun.ts"))
+        .map((step) => ({ id, step })),
+    );
+    expect(verifying.map(({ id, step }) => [id, step.name])).toEqual([
+      [JOB, STANDALONE_BUN_NPM_NAME],
+    ]);
+    const { step } = verifying[0]!;
+
+    expect(standalone.if).toBeUndefined();
+    expect(matrixJob(parsed, "green").needs).toContain(JOB);
+    expect(
+      rows(standalone, JOB).filter((row) => row.target === "x86_64-unknown-linux-gnu"),
+    ).toHaveLength(1);
+    expect(step.if).toBe(
+      "${{ !cancelled() && steps.host.outcome == 'success' && matrix.target == 'x86_64-unknown-linux-gnu' }}",
+    );
+    expect(step.continueOnError).toBeUndefined();
+    expect(step.timeoutMinutes).toBe(20);
+    expect(step.shell).toBe("bash");
+
+    const bun = "npm-checkout: --no-install --no-env-file scripts/";
+    const calls = [
+      `${bun}setup-bun.ts`,
+      `${bun}build-npm-bun.ts 1.2.3 $RUNNER_TEMP/npm-packages`,
+      `${bun}verify-npm-bun.ts 1.2.3 $RUNNER_TEMP/npm-packages/tarballs`,
+    ];
+    expect(yield* runNpmStep(step)).toEqual({ code: 0, calls });
+    for (const [index, script] of ["setup-bun", "build-npm-bun", "verify-npm-bun"].entries()) {
+      expect(yield* runNpmStep(step, `${script}.ts`)).toEqual({
+        code: 17,
+        calls: calls.slice(0, index + 1),
+      });
+    }
   });
 
   function uploadByName(job: Job, artifactName: string): { step: Step; index: number } {

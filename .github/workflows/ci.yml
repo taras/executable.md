@@ -1075,6 +1075,25 @@ jobs:
           bun --no-install --no-env-file scripts/test-bun-setup.ts --revision $env:GITHUB_SHA --target $env:TARGET --from $packet
           exit $LASTEXITCODE
 
+      # The tarballs are the same on every target, so one row packs them. Packing
+      # needs the complete Bun setup, which this row's own checkout never has: it
+      # holds downloaded modules and records no prepared state.
+      - name: Pack the npm packages with Bun and verify them installed
+        if: ${{ !cancelled() && steps.host.outcome == 'success' && matrix.target == 'x86_64-unknown-linux-gnu' }}
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -euo pipefail
+          checkout="$RUNNER_TEMP/npm-checkout"
+          packed="$RUNNER_TEMP/npm-packages"
+          git clone --quiet --no-hardlinks --no-checkout "$GITHUB_WORKSPACE" "$checkout"
+          git -C "$checkout" checkout --quiet --detach "$GITHUB_SHA"
+          cd "$checkout"
+          version=$(jq -er .version packages/cli/package.json)
+          bun --no-install --no-env-file scripts/setup-bun.ts
+          bun --no-install --no-env-file scripts/build-npm-bun.ts "$version" "$packed"
+          bun --no-install --no-env-file scripts/verify-npm-bun.ts "$version" "$packed/tarballs"
+
   # The same chain `deno task verify:clean` runs locally. It is the regression
   # for #279's ownership claim: a build that installs anything moves the
   # prepared-state fingerprint, prunes pnpm's links, and fails the resolution
