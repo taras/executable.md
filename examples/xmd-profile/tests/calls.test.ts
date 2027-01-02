@@ -1,3 +1,4 @@
+import { describe, it } from "@executablemd/test-support/bdd";
 import assert from "node:assert/strict";
 import { callsByLayer, countCalls, Coverage, renderCalls } from "../lib/calls.ts";
 
@@ -28,28 +29,30 @@ const coverage = Coverage.parse({
   ],
 });
 
-Deno.test("call counts skip module bodies, unrun functions and scripts with no source", () => {
-  const counts = countCalls(coverage);
-  assert.equal(counts.total, 20);
-  assert.deepEqual(counts.functions, [
-    { name: "trap", source: "npm:effection/esm/lib/trap.js", layer: "effection", calls: 10 },
-    { name: "(anonymous)", source: "xmd:core/src/expand.ts", layer: "xmd core", calls: 7 },
-    { name: "expandEach", source: "xmd:core/src/expand.ts", layer: "xmd core", calls: 3 },
-  ]);
-});
+describe("call counts", () => {
+  it("call counts skip module bodies, unrun functions and scripts with no source", function* () {
+    const counts = countCalls(coverage);
+    assert.equal(counts.total, 20);
+    assert.deepEqual(counts.functions, [
+      { name: "trap", source: "npm:effection/esm/lib/trap.js", layer: "effection", calls: 10 },
+      { name: "(anonymous)", source: "xmd:core/src/expand.ts", layer: "xmd core", calls: 7 },
+      { name: "expandEach", source: "xmd:core/src/expand.ts", layer: "xmd core", calls: 3 },
+    ]);
+  });
 
-Deno.test("calls are totalled by layer", () => {
-  assert.deepEqual(callsByLayer(countCalls(coverage)), [
-    { layer: "effection", calls: 10 },
-    { layer: "xmd core", calls: 10 },
-  ]);
-});
+  it("calls are totalled by layer", function* () {
+    assert.deepEqual(callsByLayer(countCalls(coverage)), [
+      { layer: "effection", calls: 10 },
+      { layer: "xmd core", calls: 10 },
+    ]);
+  });
 
-Deno.test("the rendered counts report totals and shares", () => {
-  const text = renderCalls("each.calls.json", countCalls(coverage), 2);
-  assert.match(text, /20 function calls across 3 functions/);
-  assert.match(text, /A count shows how much work was asked for, not how long it took/);
-  assert.match(text, /\| `effection` \| 10 \| 50\.0% \|/);
-  assert.match(text, /\| `\(anonymous\) xmd:core\/src\/expand\.ts` \| 7 \| 35\.0% \|/);
-  assert.doesNotMatch(text, /expandEach/);
+  it("the rendered counts report totals and shares", function* () {
+    const text = renderCalls("each.calls.json", countCalls(coverage), 2);
+    assert.match(text, /20 function calls across 3 functions/);
+    assert.match(text, /A count shows how much work was asked for, not how long it took/);
+    assert.match(text, /\| `effection` \| 10 \| 50\.0% \|/);
+    assert.match(text, /\| `\(anonymous\) xmd:core\/src\/expand\.ts` \| 7 \| 35\.0% \|/);
+    assert.doesNotMatch(text, /expandEach/);
+  });
 });

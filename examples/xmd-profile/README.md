@@ -369,6 +369,7 @@ Give these, and a result can be trusted:
 ## Run the tests
 
 ```sh
+bun test --timeout=300000 ./examples/xmd-profile/tests
 deno test --allow-all --cached-only --frozen --node-modules-dir=none examples/xmd-profile/tests
 deno run --allow-all --cached-only --frozen --node-modules-dir=none \
   packages/cli/src/deno.ts test examples/xmd-profile/journeys
