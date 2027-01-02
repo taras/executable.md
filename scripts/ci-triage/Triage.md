@@ -20,7 +20,7 @@ Keep the journal and report in separate files. The journal records source
 identity and progress, and the report carries evidence citations.
 
 ```sh
-deno task xmd run --include scripts/ci-triage/components --raw --journal triage.jsonl scripts/ci-triage/Triage.md --props-repo owner/repo --props-run 42 --props-attempt 2 --props-sha 0123456789abcdef0123456789abcdef01234567 --props-incident 7 --props-first 1 > report.md
+bun --no-install --no-env-file packages/cli/src/bun.ts run --include scripts/ci-triage/components --raw --journal triage.jsonl scripts/ci-triage/Triage.md --props-repo owner/repo --props-run 42 --props-attempt 2 --props-sha 0123456789abcdef0123456789abcdef01234567 --props-incident 7 --props-first 1 > report.md
 ```
 
 ```js eval
