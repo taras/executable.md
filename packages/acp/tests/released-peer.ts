@@ -4,6 +4,8 @@ import { ensureDir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import process from "node:process";
+import { cliRuntime } from "@executablemd/test-support/launch";
 import { createAcpxSessionStore } from "../src/session-store.ts";
 
 /** A readable adapter reason, as a usage limit reports one. */
@@ -180,8 +182,9 @@ export function* world(trace = false) {
   yield* ensure(() => rm(dir, { recursive: true, force: true }));
   const agent = join(dir, "agent with spaces.cjs");
   yield* writeTextFile(agent, AGENT_SOURCE);
+  const command = cliRuntime() === "bun" ? process.execPath : "node";
   const registry = {
-    resolve: () => ["node", agent, ...(trace ? [dir] : [])],
+    resolve: () => [command, agent, ...(trace ? [dir] : [])],
     list: () => ["scribe"],
   };
   const store = createAcpxSessionStore(dir);

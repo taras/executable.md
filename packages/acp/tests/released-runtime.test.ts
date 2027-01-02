@@ -1,6 +1,7 @@
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/failure-journal";
+import { cliRuntime } from "@executablemd/test-support/launch";
 import {
   scoped,
   allSettled,
@@ -59,6 +60,7 @@ import {
   READABLE_REASON,
   STANDARD_AGENT_SOURCE,
   SYNTHETIC_CREDENTIAL,
+  readPeerMethods,
   world,
 } from "./released-peer.ts";
 import Capture, { props as captureProps } from "./fixtures/capture-component.ts";
@@ -84,6 +86,47 @@ function* runtimeWorld() {
   );
   return { ...current, runtime, handle };
 }
+
+describe("Released peer launch", { sanitizeOps: false, sanitizeResources: false }, () => {
+  it("runs under Bun with no other runtime on PATH, and under Node for the other hosts", function* () {
+    const current = yield* world(true);
+    const bun = cliRuntime() === "bun";
+    const witness = join(current.dir, "peer-runtime");
+    yield* writeTextFile(
+      current.agent,
+      `require("node:fs").writeFileSync(${JSON.stringify(witness)}, ` +
+        `process.versions.bun ? "bun" : process.versions.deno ? "deno" : "node");\n${AGENT_SOURCE}`,
+    );
+    const emptyPath = join(current.dir, "empty-path");
+    yield* ensureDir(emptyPath);
+    const runtime = createAcpRuntime({
+      cwd: current.dir,
+      sessionStore: current.store,
+      agentRegistry: current.registry,
+      permissionMode: "deny-all",
+      nonInteractivePermissions: "deny",
+      ...(bun ? { agentProcessEnv: { PATH: emptyPath } } : {}),
+    });
+    yield* ensure(() => until(runtime.shutdown()));
+    const handle = yield* until(
+      runtime.ensureSession({ sessionKey: "peer-launch", agent: "scribe", mode: "persistent" }),
+    );
+    const turn = runtime.startTurn({ handle, text: "hello", mode: "prompt", requestId: "launch" });
+    let reply = "";
+    for (const event of yield* each(stream(turn.events))) {
+      if (event.type === "text_delta") {
+        reply += event.text;
+      }
+      yield* each.next();
+    }
+    expect((yield* until(turn.result)).status).toBe("completed");
+    expect(reply).toBe("answer:hello");
+    expect(yield* readTextFile(witness)).toBe(bun ? "bun" : "node");
+    expect(
+      (yield* readPeerMethods(join(current.dir, "methods.jsonl"))).map(([method]) => method),
+    ).toEqual(["session/new", "session/prompt"]);
+  });
+});
 
 describe("1895 structured compaction", () => {
   it("keeps completion identity per turn, filters non-completions and preserves reply text", function* () {
