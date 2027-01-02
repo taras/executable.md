@@ -123,17 +123,40 @@ describe("the filesystem contract matrix", () => {
     }
   });
 
-  // Every row must run all four: the source suite under each runtime the
-  // project ships, and the compiled probe. A row that only ran one of them
-  // would report "the contract holds" for a shape it never executed.
-  it("runs the contract under Deno, Node, Bun, and a compiled binary", function* () {
+  // Every row must run all five: the source suite under each runtime the
+  // project ships, and the probe compiled by Deno and by Bun. A row that only
+  // ran one of them would report "the contract holds" for a shape it never
+  // executed.
+  it("runs the contract under Deno, Node, Bun, and both compiled binaries", function* () {
     const commands = (yield* job()).commands.join("\n");
 
     expect(commands).toContain(`deno test --reporter=dot --allow-all --frozen ${SUITE}`);
     expect(commands).toContain(`tsx --tsconfig tsconfig.node.json --test ${SUITE}`);
     expect(commands).toContain(`bun test --timeout=300000 ${SUITE}`);
     expect(commands).toContain(`deno compile`);
-    expect(commands).toContain(PROBE);
+    expect(commands).toContain(`--output dist/files-contract-probe ${PROBE}`);
+    expect(commands).toContain(`bun build --compile ${PROBE}`);
+  });
+
+  // Bun appends `.exe` to the output on Windows. The name differs from the Deno
+  // binary's, so this step can only run what Bun compiled.
+  it("runs the binary Bun compiled, after the Bun layout is installed", function* () {
+    const commands = (yield* job()).commands.map((command) => command.trim());
+    const installed = commands.indexOf("bun install");
+    const compiled = commands.findIndex((command) => command.includes("bun build --compile"));
+
+    expect(installed).toBeGreaterThan(-1);
+    expect(compiled).toBeGreaterThan(installed);
+    expect(commands[compiled]?.split("\n")).toEqual([
+      "set -eu",
+      `bun build --compile ${PROBE} \\`,
+      "  --outfile dist/files-contract-probe-bun",
+      "if [ -f dist/files-contract-probe-bun.exe ]; then",
+      "  ./dist/files-contract-probe-bun.exe",
+      "else",
+      "  ./dist/files-contract-probe-bun",
+      "fi",
+    ]);
   });
 
   // The Deno steps come before either package manager's install, because each
