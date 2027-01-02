@@ -316,7 +316,7 @@ describe(`session ownership between published v${DENO_BUILT_VERSION} and standal
   beforeAll(function* () {
     const directory = yield* useTempDirectory("xmd-release-peer-builds-");
     const release = join(directory, `release${EXE}`);
-    const candidate = join(directory, `candidate${EXE}`);
+    const candidate = process.env.XMD_REHEARSAL_CANDIDATE ?? join(directory, `candidate${EXE}`);
     claude = join(directory, `claude${EXE}`);
 
     yield* writeScratch(release, yield* downloadDenoBuiltRelease(process.platform, process.arch));
@@ -327,7 +327,10 @@ describe(`session ownership between published v${DENO_BUILT_VERSION} and standal
     }).expect();
     expect(version.stdout.trim()).toBe(DENO_BUILT_VERSION);
 
-    yield* compileBun({ output: candidate });
+    if (process.env.XMD_REHEARSAL_CANDIDATE === undefined) {
+      yield* compileBun({ output: candidate });
+    }
+    expect(yield* exists(candidate)).toBe(true);
     // Windows runs no shebang, so every target launches the CLI as an executable.
     yield* exec(shellQuote(process.execPath), {
       arguments: ["--no-install", "build", "--compile", FAKE_CLAUDE, "--outfile", claude],

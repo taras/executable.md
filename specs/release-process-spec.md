@@ -1270,7 +1270,7 @@ two-member `agentArgv`, continuation of a legacy string-only record without
 recovery after the owner dies.
 
 The Bun release rehearsal runs `scripts/tests/bun-previous-release-ownership.test.ts`
-on every native target after building its candidate. It meets the executable people
+on every native target against the exact candidate it built. It meets the executable people
 already have: v0.16.0, a published release Deno compiled. Every row downloads its own
 target's published asset, and `scripts/lib/deno-built-release.ts` pins the length
 and SHA-256 of all five, so the release's `checksums.txt` is not what admits the

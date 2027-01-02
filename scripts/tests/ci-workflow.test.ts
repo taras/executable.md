@@ -1239,6 +1239,9 @@ describe("the standalone Bun job", () => {
     const [step] = rehearsalSteps;
 
     expect(step?.run).toBe(`bun test --timeout=300000 ./${suite}`);
+    expect(step?.env).toEqual({
+      XMD_REHEARSAL_CANDIDATE: "${{ runner.temp }}/rehearsal-native/${{ matrix.artifact }}",
+    });
     expect(step?.if).toBeUndefined();
     expect(step?.continueOnError).toBeUndefined();
     expect(candidate.if).toBeUndefined();
