@@ -953,10 +953,84 @@ bun --no-install --no-env-file scripts/verify-npm-bun.ts 0.16.0 /path/to/new-dir
 The verifier requires the exact workspace package set and installs it with
 local overrides. It checks the installed names and versions, typechecks and
 runs a consumer of the public exports, then runs the installed CLI to check
-its version, document execution and packaged Plan help. It also proves the query
-engine arrives: the installed core declares the exact version the workspace
-pins, resolves that version and keeps the dynamic import that loads it. The
-installed CLI then runs [the query
+its version, document execution and packaged Plan help.
+
+The overrides let installation succeed whatever ranges the packages declare, so
+the verifier also reads every installed manifest. Each carries the dependencies
+its source declares, names workspace siblings as `^<version>` and contains no
+`workspace:`, `file:` or `link:` range. Core declares no Agent dependency. The
+Agent package exports `./api` and `./host` alone, and a consumer importing them
+by package name receives every name the source entrypoints export.
+
+The installed core and runtime packages export `./api` from `esm/api.js`, and a
+consumer importing each by package name receives every name its source
+entrypoint exports. From a directory outside the consumer, the installed CLI
+runs a document with `--plugin` naming a Plugin module by path: the module
+loads, its install runs for the `run` command, and the document renders.
+
+A consumer imports core's `./host/bun`, `./host/deno` and `./host/node` together
+under Bun, and [no component module loader is
+installed](executable-mdx-spec.md#512-function-components). After it installs
+Bun's explicitly, core executes `<Typed />`, a TypeScript component in a
+directory outside both the checkout and the consumer, and renders the text its
+relative helper exports. Every core and durable-streams module the consumer
+imports resolves inside its own `node_modules`.
+
+`@executablemd/git/api` exports the same names as its source entrypoint, from
+`esm/api.js`. Its declarations include `RepositoryApi`, `GitApi`, `GitQueryApi`
+and `RepositoryContextApi`, which a consumer typechecks against, and neither
+`RepositoryCompositionApi` nor `GitCompositionApi`. Four exported constants
+carry the exact identities of the Git host, issue, issue tracker and pull request
+Apis. `Git`, `GitHost`, `GitQuery`, `IssueApi`, `IssueTrackerContext`,
+`PullRequestAPI`, `Repository` and `RepositoryContext` are each a separate copy
+from the source tree's with the same operations. Middleware installed through
+either copy answers a call made through the other, and middleware installed
+through a third Api minted under the exact identity answers both. Middleware
+under the former `executablemd.workflow.composition.git` identity intercepts
+nothing: `Git`'s `push` reaches its own refusal.
+
+The installed CLI carries the whole [prepared terminal
+runtime](#12-prepared-terminal-runtime-executablemdcli): its 21 files and no
+others, byte for byte as prepared, with the declarations under `types/` and the
+runtime modules and notice under `esm/`. The Ghostty notice arrives unchanged
+too. The package declares no external tty dependency and contains no terminal
+producer input. Under Bun, the installed module measures two texts that the
+published engine gave one width as 57 and 91 columns, and decodes `a` as a
+`keydown`. A consumer of the shipped terminal declarations typechecks, as do the
+CLI's own declarations that import them.
+
+From a directory outside the consumer, the installed CLI's `syntax --json` lists
+`<Plan>` once, with the SHA-256 of the source tree's `Plan.md`, and lists none of
+the private components it is built from. It lists the protected `<Syntax>` and
+`<Evaluate>` once each, with their `@executablemd/core` origin, forms, text
+return and descriptions.
+
+Also from outside the consumer, the installed `syntax Prompt` prints exactly what
+the source CLI prints under Bun, which covers the documentation the Agent package
+ships. `plan --run` exits 1, prints nothing to stdout and answers with [its
+migration](plan-command-spec.md#what-the-command-removed). The installed
+`Plan.md`, `plan-command.md` and `upgrade-command.md` have the source tree's
+bytes. `upgrade --status` exits 1 after printing its heading and says that npm
+manages the installation, even under Bun:
+the package's bin is the [npm
+entrypoint](upgrade-command-spec.md#which-installations-can-self-upgrade).
+
+From another such directory, the installed CLI entry runs under Bun as
+`run - --raw`, reading a program from a pipe to end of file. A complete program
+exits 0 and prints its text with no `ERROR`. A program with a stray `<Else>` on
+its third line exits 1, and its diagnostic on stderr names `(<stdin>:3:1)`.
+
+From one more such directory, the installed CLI entry runs two of the source
+tree's scripted documents with `test` under Bun. Each exits 0 and prints no
+`ERROR`. `smoke-test/test-agent` prints both scripted reviews and the approval its
+nested `host="run"` document returns, which the package reaches by relaunching
+itself as the `test-agent` worker. `smoke-test/plan-information` answers a
+read-only information request and prints the approved program. Nothing runs that
+program: the working directory holds no `planned.txt` afterwards.
+
+The verifier also proves the query engine arrives: the installed core declares
+the exact version the workspace pins, resolves that version and keeps the
+dynamic import that loads it. The installed CLI then runs [the query
 document](testing-spec.md#the-query-document-on-bun) from a directory holding
 nothing else, with no `yq` on `PATH`. Only installation uses the registry to
 resolve external dependencies.
