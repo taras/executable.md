@@ -90,6 +90,13 @@ jobs:
       - name: Typecheck
         run: bun --no-install --no-env-file node_modules/typescript/bin/tsc --project tsconfig.node.json --noEmit
 
+      # No other job compares the committed publish workflow with its generator.
+      - name: Publish workflow is generated from manifests
+        run: |
+          bun --no-install --no-env-file packages/cli/src/bun.ts run scripts/gen-publish-workflow.md
+          git diff --exit-code .github/workflows/publish-packages.yml \
+            || { echo "::error::publish-packages.yml is out of date — run 'deno task gen:publish-workflow' and commit the result"; exit 1; }
+
       # `pnpm lint` is oxlint, oxfmt and the repository-wide dead-code check,
       # chained with `&&`, so a finding from any of the three reddens this
       # required job. The dead-code check is a step of this job rather than a
@@ -270,12 +277,6 @@ jobs:
       - name: Typecheck
         run: deno task check
 
-      - name: Publish workflow is generated from manifests
-        run: |
-          deno task gen:publish-workflow
-          git diff --exit-code .github/workflows/publish-packages.yml \
-            || { echo "::error::publish-packages.yml is out of date — run 'deno task gen:publish-workflow' and commit the result"; exit 1; }
-
       - name: Confirm the pinned Bun
         run: test "$(bun --version)" = "1.5.0"
 
@@ -329,12 +330,6 @@ jobs:
 
       - name: Typecheck
         run: deno task check
-
-      - name: Publish workflow is generated from manifests
-        run: |
-          deno task gen:publish-workflow
-          git diff --exit-code .github/workflows/publish-packages.yml \
-            || { echo "::error::publish-packages.yml is out of date — run 'deno task gen:publish-workflow' and commit the result"; exit 1; }
 
       - name: Confirm the pinned Bun
         run: test "$(bun --version)" = "1.5.0"

@@ -1326,6 +1326,15 @@ bun --no-install --no-env-file node_modules/typescript/bin/tsc \
   --project tsconfig.node.json --noEmit
 ```
 
+`lint` is also the only CI job that checks the generated publish workflow. It
+runs the generator through the source CLI under the pinned Bun, then fails if
+`.github/workflows/publish-packages.yml` differs from the committed file:
+
+```text
+bun --no-install --no-env-file packages/cli/src/bun.ts \
+  run scripts/gen-publish-workflow.md
+```
+
 Every CI job that sets up Bun pins 1.5.0, the first version that lets the
 entrypoint answer an eval block's imports. `lint`, both families of Deno and
 Bun jobs, `filesystem-contract` and `composability` confirm that version after
