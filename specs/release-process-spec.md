@@ -1001,8 +1001,9 @@ Also from outside the consumer, the installed `syntax Prompt` prints exactly wha
 the source CLI prints under Bun, which covers the documentation the Agent package
 ships. `plan --run` exits 1, prints nothing to stdout and answers with [its
 migration](plan-command-spec.md#what-the-command-removed). The installed
-`upgrade-command.md` has the source tree's bytes. `upgrade --status` exits 1 after
-printing its heading and says that npm manages the installation, even under Bun:
+`Plan.md`, `plan-command.md` and `upgrade-command.md` have the source tree's
+bytes. `upgrade --status` exits 1 after printing its heading and says that npm
+manages the installation, even under Bun:
 the package's bin is the [npm
 entrypoint](upgrade-command-spec.md#which-installations-can-self-upgrade).
 
@@ -1010,6 +1011,14 @@ From another such directory, the installed CLI entry runs under Bun as
 `run - --raw`, reading a program from a pipe to end of file. A complete program
 exits 0 and prints its text with no `ERROR`. A program with a stray `<Else>` on
 its third line exits 1, and its diagnostic on stderr names `(<stdin>:3:1)`.
+
+From one more such directory, the installed CLI entry runs two of the source
+tree's scripted documents with `test` under Bun. Each exits 0 and prints no
+`ERROR`. `smoke-test/test-agent` prints both scripted reviews and the approval its
+nested `host="run"` document returns, which the package reaches by relaunching
+itself as the `test-agent` worker. `smoke-test/plan-information` answers a
+read-only information request and prints the approved program. Nothing runs that
+program: the working directory holds no `planned.txt` afterwards.
 
 The verifier also proves the query engine arrives: the installed core declares
 the exact version the workspace pins, resolves that version and keeps the
