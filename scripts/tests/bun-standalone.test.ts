@@ -101,6 +101,8 @@ import { bridgeProgram, compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
 import { documentationProbe } from "../lib/documentation-probe.ts";
 import { queryProbe } from "../lib/query-probe.ts";
+import { compiledTtyNotice } from "./support/compiled-tty-notice.ts";
+import { compiledTtyReplay } from "./support/compiled-tty-replay.ts";
 import { readWorkspaceManifests } from "../setup-bun-deps.ts";
 import { embeddedAdapterIdentities } from "../../packages/acp/embedded-adapters.ts";
 import { verifyBunCredentialLauncher } from "../../packages/cli/tests/support/bun-credential-launcher.ts";
@@ -867,6 +869,10 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       (category: { entries: unknown[] }) => category.entries,
     );
     yield* expectPackagedPlan(entries);
+  });
+
+  it("embeds the prepared notices and no terminal producer input", function* () {
+    yield* compiledTtyNotice(binary);
   });
 
   it("names the packaged document a build left out", function* () {
@@ -1712,6 +1718,11 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       [...settings, ...[binary, ...args].map(shellQuote)].join(" "),
     );
     expect(yield* until(readdir(cache))).toEqual([]);
+  });
+
+  itInTerminal("reopens a settled entry whose texts once shared one width, exactly", function* () {
+    const xmd = yield* useCompiled(binary);
+    yield* compiledTtyReplay(xmd, { actionMs: TIMEOUT, exitMs: 30_000 });
   });
 });
 
