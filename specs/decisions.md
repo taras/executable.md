@@ -1844,3 +1844,35 @@ wait package exporting `usePageServer()`, `livePage()`, `FormOpener`,
 - Callers that want a browser interaction supply their own HTML, declared
   same-origin assets, and optional synchronous `validate(value)` hook to
   `usePageServer()` or `livePage()`.
+
+## DEC-041: The published npm CLI runs with Bun
+
+**Status:** Decided
+
+**Date:** 2027-01-02
+
+### Context
+
+The published `@executablemd/cli` package has one `xmd` bin. Keeping that bin
+on Node would retain a second installed CLI host after the Bun migration.
+Running the npm package with Bun also raises a separate ownership question for
+`xmd upgrade`: Bun executes the entrypoint, while npm installs and records the
+package's files.
+
+### Decision
+
+The published npm package's `xmd` bin requires Bun on `PATH` and starts the
+`bun-npm.ts` entrypoint. It does not fall back to Node. The Node source
+entrypoint remains available for its existing source and compatibility tests
+until those tests are retired under the test migration.
+
+`xmd upgrade` refuses to replace an npm installation in place and tells the
+person to update it with npm. The remedy follows the package manager that owns
+the installed files, regardless of the interpreter running the command.
+
+### Consequences
+
+An npm consumer needs Bun to invoke `xmd`. The installed-bin verification runs
+with Node unavailable and checks the actual linked bin. The upgrade refusal
+uses npm wording for both the previous Node bin and the Bun bin; a Bun source
+checkout keeps its separate source remedy.
