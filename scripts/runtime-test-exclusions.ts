@@ -290,7 +290,7 @@ const RELEASE_REHEARSAL: RuntimeExclusion[] = [
 const BUN_SOURCE_LAUNCHER: RuntimeExclusion = {
   path: "packages/cli/tests/repl-bun-launch-reopen-pty.test.ts",
   reason:
-    "executes the reopen command printed by the installed xmd-dev-bun source launcher, which runs the checkout with Bun; the Deno launch profiles are exercised by repl-deno-launch-reopen-pty.test.ts",
+    "executes the reopen command printed by the installed xmd-dev source launcher, which runs the checkout with Bun; the Deno launch profiles are exercised by repl-deno-launch-reopen-pty.test.ts",
   issue: "https://github.com/taras/executable.md/issues/1007",
 };
 

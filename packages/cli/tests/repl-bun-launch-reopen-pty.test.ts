@@ -13,7 +13,7 @@ import { allocate, replOpened } from "./support/pty.ts";
 import { ended } from "./support/repl-files-journey.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const INSTALLER = "examples/install-xmd-dev-bun.md";
+const INSTALLER = "examples/install-xmd-dev.md";
 const REACH_MS = 180_000;
 
 function* exitAndRead(line: string, home: string): Operation<string> {
@@ -38,7 +38,7 @@ function printedCommand(output: string): string {
 }
 
 describe("The installed Bun source launcher reopens the view it printed", () => {
-  it("runs the printed xmd-dev-bun command outside the project and without bun on PATH", function* () {
+  it("runs the printed xmd-dev command outside the project and without bun on PATH", function* () {
     const home = yield* useTempDirectory("xmd-bun-reopen-pty-");
     const installed = yield* runCli(["run", INSTALLER], {
       cwd: ROOT,
@@ -56,7 +56,7 @@ describe("The installed Bun source launcher reopens the view it printed", () => 
     yield* writeTextFile(join(project, "bunfig.toml"), 'preload = ["./refuse.ts"]\n');
     yield* writeTextFile(join(project, "refuse.ts"), "process.exit(70);\n");
 
-    const launcher = join(home, ".local/xmd-dev/bin/xmd-dev-bun");
+    const launcher = join(home, ".local/xmd-dev/bin/xmd-dev");
     const path = `${dirname(process.execPath)}:${process.env.PATH ?? ""}`;
     const printed = printedCommand(
       yield* exitAndRead(

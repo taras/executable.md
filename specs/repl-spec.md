@@ -3416,19 +3416,14 @@ executable path. A bare `xmd` invocation retains the `xmd repl '<location>'`
 form when the first executable on the host's absolute PATH search resolves to
 the running binary. This form uses the caller's PATH when pasted.
 
-The installed `xmd-dev` launcher supplies its absolute invocation path and
-fixed Deno launch profile. It and the repository's `deno task xmd` pass `--quiet`
-to Deno, suppressing Deno's progress writer while the REPL owns the terminal.
-The installation example records the default checkout in the launcher.
-`XMD_DEV_ROOT` selects another checkout. The reopen
-command pins the checkout and Deno executable used for the original launch. The
-repository's `deno task xmd` declares its fixed Deno profile in the task
-definition. Its reopen command preserves the task's runtime flags and
-launch directory. A direct
-Deno invocation whose flags are unknown reports no launch command. Missing or
-inaccessible launcher evidence has the same result.
+The repository's `deno task xmd` passes `--quiet` to Deno, suppressing Deno's
+progress writer while the REPL owns the terminal. It declares its fixed Deno
+profile in the task definition, so its reopen command preserves the task's
+runtime flags and launch directory. A direct Deno invocation whose flags are
+unknown reports no launch command. Missing or inaccessible launcher evidence
+has the same result.
 
-The installed `xmd-dev-bun` launcher runs a checkout's source with the `bun` on
+The installed `xmd-dev` launcher runs a checkout's source with the `bun` on
 PATH. It disables package installation and `.env` loading, and names the
 checkout's `bunfig.toml` by absolute path, so the directory it starts in
 configures neither. The installation example records the default checkout, and
