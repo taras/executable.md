@@ -1,5 +1,5 @@
 /** Verify rehearsal tarballs in a consumer directory outside the checkout. */
-import { readTextFile, writeTextFile } from "@effectionx/fs";
+import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
 import * as sourceAgentApi from "@executablemd/agent/api";
@@ -522,6 +522,42 @@ function* verifyStdin(entry: string, env: Record<string, string>): Operation<voi
   }
 }
 
+/**
+ * The installed CLI relaunches itself as the scripted agent's worker, at the top
+ * level and for a nested run, and carries an information request to an approved
+ * Plan that nothing runs.
+ */
+function* verifyTestAgent(entry: string, env: Record<string, string>): Operation<void> {
+  const elsewhere = yield* useTempDirectory("xmd-test-agent-");
+  function* smoke(name: string, expected: string[], options: string[] = []): Operation<void> {
+    const document = fileURLToPath(new URL(`smoke-test/${name}/README.md`, ROOT));
+    const { code, stdout, stderr } = yield* bun(
+      elsewhere,
+      ["--no-install", entry, "test", document, ...options],
+      { ...env, PATH: elsewhere },
+    );
+    const missing = expected.filter((text) => !stdout.includes(text));
+    if (code !== 0 || missing.length > 0 || stdout.includes("ERROR")) {
+      throw new Error(
+        `Installed xmd test ${name} exited ${code}, missing ${JSON.stringify(missing)}:\n` +
+          stdout +
+          stderr,
+      );
+    }
+  }
+
+  yield* smoke("test-agent", [
+    "The review of **packages/core** at `abc123` passed.",
+    "The review of **packages/core** passed.",
+    "You chose to approve the review.",
+  ]);
+  yield* smoke("plan-information", ["# Approved program", "the approved Plan ran"], ["--raw"]);
+  // The program's own text says it ran. Only the file it would write can say otherwise.
+  if (yield* exists(join(elsewhere, "planned.txt"))) {
+    throw new Error("Installed xmd ran the Plan it was only asked to approve");
+  }
+}
+
 /** The installed core declares, resolves and imports the query engine the workspace pins. */
 function* verifyQueryEngine(consumer: string): Operation<void> {
   const core = yield* until(realpath(join(consumer, "node_modules/@executablemd/core")));
@@ -644,12 +680,15 @@ function* verify(version: string, tarballs: string): Operation<void> {
   yield* verifyNamedPlugin(entry, env);
   yield* verifyCatalog(entry, env);
   yield* verifyDocumentation(entry, env);
-  yield* requireSameBytes(
-    join(installedCli, "esm/src/documents/upgrade-command.md"),
-    new URL("packages/cli/src/documents/upgrade-command.md", ROOT),
-  );
+  for (const document of ["Plan.md", "plan-command.md", "upgrade-command.md"]) {
+    yield* requireSameBytes(
+      join(installedCli, "esm/src/documents", document),
+      new URL(`packages/cli/src/documents/${document}`, ROOT),
+    );
+  }
   yield* verifyRefusals(entry, env);
   yield* verifyStdin(entry, env);
+  yield* verifyTestAgent(entry, env);
   const help = yield* runBun(consumer, [...cli, "syntax", "Plan"], env);
   if (!help.includes("### `<Plan>`") || !help.includes("Generate program text from a prompt.")) {
     throw new Error("Installed xmd did not describe its packaged Plan component");
