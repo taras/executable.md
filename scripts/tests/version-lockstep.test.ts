@@ -433,7 +433,7 @@ describe("checkBunWorkspaceLock", () => {
         ["bin", "xmd"],
         "./src/bun.ts",
         'packages/cli/package.json bin.xmd is "./src/bun.ts", ' +
-          'bun.lock workspaces["packages/cli"].bin.xmd is "./src/node.ts"',
+          'bun.lock workspaces["packages/cli"].bin.xmd is "./src/bun-npm.ts"',
       ],
       [
         AGENT,

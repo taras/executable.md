@@ -261,9 +261,8 @@ function* packMember(
   for (const [command, file] of Object.entries(bins)) {
     const emitted = file.replace(/\.ts$/, ".js");
     const target = join(esm, emitted);
-    const text = yield* readTextFile(target);
-    if (!text.startsWith("#!")) {
-      yield* writeTextFile(target, "#!/usr/bin/env node\n" + text);
+    if (!(yield* readTextFile(target)).startsWith("#!")) {
+      throw new Error(deno.name + " bin " + file + " names no interpreter");
     }
     yield* until(chmod(target, 0o755));
     bin[command] = "./esm/" + emitted.replace(/^\.\//, "");

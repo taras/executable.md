@@ -37,7 +37,7 @@ import type { ProcessResult } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
 import { ensureDir, exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { createHash } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, symlink } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile } from "../lib/compile.ts";
@@ -251,7 +251,7 @@ describe(
       report(evidence);
     });
 
-    it("QD3: the built npm closure declares the engine and runs it under Node and Bun", function* () {
+    it("QD3: the built npm closure declares the engine and runs it under Bun", function* () {
       const dir = yield* useDocument();
       const workspace = yield* useNpmWorkspace();
       const evidence: Evidence = { artifacts: {}, emitted: {}, launches: [] };
@@ -386,7 +386,14 @@ describe(
         throw new Error(`npm install failed\n${installed.stderr}`);
       }
 
-      const bin = path.join(consumer, "node_modules/@executablemd/cli/esm/src/node.js");
+      // The bin npm linked, started by its own first line. Its PATH holds Bun and
+      // no Node, so a bin that named Node would not start.
+      const bin = path.join(consumer, "node_modules/.bin/xmd");
+      const runtime = path.join(scratch, "runtime");
+      yield* ensureDir(runtime);
+      const located = yield* run("bun", ["-e", "console.log(process.execPath)"], dir);
+      yield* until(symlink(located.stdout.trim(), path.join(runtime, "bun")));
+
       const consumed = JSON.parse(
         yield* readTextFile(path.join(consumer, "node_modules/@executablemd/core/package.json")),
       );
@@ -401,35 +408,25 @@ describe(
         ).version,
       );
 
-      const node = record(
-        evidence,
-        "packed npm closure under node",
-        "node",
-        [bin, "run", "doc.md"],
-        dir,
-        yield* runtimeVersion("node", ["--version"], dir),
-        yield* run("node", [bin, "run", "doc.md"], dir),
-      );
       const bun = record(
         evidence,
         "packed npm closure under bun",
-        "bun",
-        [bin, "run", "doc.md"],
+        bin,
+        ["run", "doc.md"],
         dir,
         yield* runtimeVersion("bun", ["--version"], dir),
-        yield* run("bun", [bin, "run", "doc.md"], dir),
+        yield* run(bin, ["run", "doc.md"], dir, { HOME: scratch, PATH: runtime }),
       );
 
-      expect(queryLines(node)).toEqual(QUERY_OUTPUT);
-      expect(queryLines(bun)).toEqual(queryLines(node));
+      expect(queryLines(bun)).toEqual(QUERY_OUTPUT);
 
       // Every artifact this build produced is named by its own hash, and the
-      // two launches are recorded, before the owned scratch is released.
+      // launch is recorded, before the owned scratch is released.
       expect(Object.keys(evidence.artifacts).length).toBe(artifacts.length);
       for (const artifact of Object.values(evidence.artifacts)) {
         expect(artifact.sha256).toMatch(/^[0-9a-f]{64}$/);
       }
-      expect(evidence.launches.map((launch) => launch.exit)).toEqual([0, 0]);
+      expect(evidence.launches.map((launch) => launch.exit)).toEqual([0]);
       report(evidence);
     });
   },

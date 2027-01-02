@@ -75,8 +75,8 @@ nothing.
 | Running `xmd` | macOS or Linux | Windows |
 | --- | --- | --- |
 | Compiled binary | Self-upgrade | Refuse; use the installer or the exact release asset |
-| npm or Node | Refuse; update with npm | Refuse; update with npm |
-| Bun | Refuse; update with Bun | Refuse; update with Bun |
+| npm package, or Node source | Refuse; update with npm | Refuse; update with npm |
+| Bun source | Refuse; update with Bun | Refuse; update with Bun |
 | Deno or repository source | Refuse; update the package version or the checkout | Refuse; update the package version or the checkout |
 
 **The command knows how this `xmd` is running, not how its files arrived.** A
@@ -163,7 +163,7 @@ status: boolean
 allowDowngrade: boolean
 allowPrerelease: boolean
 installation:
-  provenance: compiled | compiled-windows | deno-source | npm-node | bun-source
+  provenance: compiled | compiled-windows | deno-source | npm-node | npm-bun | bun-source
   currentVersion: string
   executablePath: string
   platform: string
@@ -252,8 +252,13 @@ Every runtime-named entrypoint supplies one closed `UpgradeAssembly`:
 | `compiled.ts` (macOS or Linux, published target) | `compiled` | the four phases below |
 | `deno.ts` | `deno-source` | none |
 | `node.ts` | `npm-node` | none |
+| `bun-npm.ts` | `npm-bun` | none |
 | `bun.ts` | `bun-source` | none |
 | `bun-compiled.ts` | `compiled`, or `compiled-windows` on win32, with no release target | none |
+
+`bun-npm.ts` is the module the published npm package's `xmd` bin runs. Bun runs
+it, and npm owns its files, so its refusal names npm. An `npm-bun` copy never
+reports `bun-source`.
 
 No release publishes the standalone Bun executable (release spec §10), so
 `bun-compiled.ts` names no release target on any platform and the document

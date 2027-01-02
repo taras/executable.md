@@ -1563,14 +1563,13 @@ still runs. The table maps what it asserts to the Bun evidence.
 | QD2 | A compiled binary prints them with no checkout and nothing on `PATH` | "selects and renders with the query engine it carries" in `bun-standalone.test.ts` |
 | QD3 | The emitted core declares the pinned `yq.rs` and keeps its dynamic import | `scripts/verify-npm-bun.ts`, which reads the installed core and also requires that version to resolve from it |
 | QD3 | The packed closure, installed elsewhere, prints them under Bun | `scripts/verify-npm-bun.ts` |
-| QD3 | The packed closure prints them under Node | None: Node is the subject |
 | QD3 | dnt restores ACPX's generated declarations byte for byte | None: dnt's rewriting is the subject |
 
 The two suite cases run on every `standalone-bun` row. The verifier runs on
 that job's Linux x64 row, which `green` requires, against the tarballs the row
 packs from the revision under test. It also runs in the [release
 rehearsal](release-process-spec.md#npm-tarballs-for-a-bun-rehearsal), which a tag
-and a manual dispatch start. It starts the installed entry directly, because `bun run` adds the consumer's
+and a manual dispatch start. It starts the installed bin directly, because `bun run` adds the consumer's
 `node_modules/.bin` to `PATH` and `yq.rs` installs a `yq` there.
 
 ### Remeasurement and calibration

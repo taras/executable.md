@@ -1,7 +1,7 @@
 /**
  * What `xmd` runs as on Bun, from source or from a standalone executable.
  *
- * `bun.ts` and `bun-compiled.ts` differ only in what a copy is and how it is
+ * `bun.ts`, `bun-npm.ts` and `bun-compiled.ts` differ only in what a copy is and how it is
  * launched again, so each states those facts and everything else is here.
  */
 

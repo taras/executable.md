@@ -68,6 +68,7 @@ export type UpgradeProvenance =
   | "compiled-windows"
   | "deno-source"
   | "npm-node"
+  | "npm-bun"
   | "bun-source";
 
 /** What one `xmd upgrade` invocation was asked to do. */

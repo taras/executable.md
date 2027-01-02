@@ -11,7 +11,7 @@ props:
       properties:
         provenance:
           type: string
-          enum: [compiled, compiled-windows, deno-source, npm-node, bun-source]
+          enum: [compiled, compiled-windows, deno-source, npm-node, npm-bun, bun-source]
         currentVersion: { type: string }
         executablePath: { type: string }
         platform: { type: string }
@@ -32,6 +32,10 @@ props:
 </Case>
 
 <Case value="npm-node">
+<Fail message="npm manages this xmd installation. Run npm install -g @executablemd/cli@latest, or replace latest with an exact package version. No release was read, and the binary was not changed." />
+</Case>
+
+<Case value="npm-bun">
 <Fail message="npm manages this xmd installation. Run npm install -g @executablemd/cli@latest, or replace latest with an exact package version. No release was read, and the binary was not changed." />
 </Case>
 

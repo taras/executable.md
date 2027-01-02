@@ -1,9 +1,8 @@
 import { usePosixSidekickTransport } from "./sidekick-acp/posix.ts";
 /**
- * Node source and npm-package entrypoint.
+ * Node source entrypoint.
  *
- * This is the module the published `xmd` bin runs, so the invocation it
- * hands back names this file. `execArgv` carries across the relaunch —
+ * The invocation it hands back names this file. `execArgv` carries across the relaunch —
  * a loader the parent needs, the child needs too — except `--inspect`,
  * which would make the worker exit immediately on the debug port the
  * parent already holds.
@@ -34,9 +33,8 @@ const ENTRYPOINT = fileURLToPath(import.meta.url);
 /**
  * What `xmd upgrade` may do here: nothing but explain who owns this copy.
  *
- * This module is what the published `xmd` bin runs, so the files belong to npm
- * and replacing them behind npm's back would leave its record describing a
- * version that is no longer installed.
+ * The remedy is npm's. The published `xmd` bin runs `bun-npm.ts`, which states
+ * a provenance of its own.
  */
 const UPGRADE: UpgradeAssembly = {
   provenance: "npm-node",

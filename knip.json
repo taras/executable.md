@@ -53,7 +53,7 @@
     "packages/*": {
       "entry": [
         "mod.ts",
-        "src/{deno,node,bun,bun-compiled,compiled}.ts",
+        "src/{deno,node,bun,bun-npm,bun-compiled,compiled}.ts",
         "client/main.tsx",
         "tests/**/*.test.ts",
         "tests/**/fixtures/**/*.{ts,tsx,js}",

@@ -675,6 +675,12 @@ describe("Tier UG — the packaged upgrade command document", () => {
           "not changed.",
       ],
       [
+        "npm-bun",
+        "npm manages this xmd installation. Run npm install -g @executablemd/cli@latest, or " +
+          "replace latest with an exact package version. No release was read, and the binary was " +
+          "not changed.",
+      ],
+      [
         "bun-source",
         "Bun manages this xmd installation. Run bun add -g @executablemd/cli@latest, or replace " +
           "latest with an exact package version. No release was read, and the binary was not " +
@@ -1017,6 +1023,7 @@ describe("Tier UG — the packaged upgrade command document", () => {
       "compiled",
       "compiled-windows",
       "deno-source",
+      "npm-bun",
       "npm-node",
     ]);
     expect(hasDefault("<Switch value={props.installation.provenance}>")).toBe(false);

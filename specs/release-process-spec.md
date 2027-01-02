@@ -235,8 +235,8 @@ The bump touches nothing else.
   the tarball before npm sees it. npm publishing is idempotent: it skips an
   already-published version. Library entry points come from the member's
   `deno.json` `exports`; an executable comes from its `package.json` `bin`, so
-  the npm CLI ships `packages/cli/src/node.ts` while JSR gets the Deno
-  entrypoint.
+  the npm CLI ships `packages/cli/src/bun-npm.ts`, which needs Bun on `PATH`,
+  while JSR gets the Deno entrypoint.
 
   **Selection is by the packer's own naming, and identity is checked after it.**
   The artifact carries every publishable member's tarball, named
@@ -290,6 +290,9 @@ absolute `file:<package-dir>/npm` ranges naming the artifacts this same
 invocation produced. The install and the type check therefore resolve every
 sibling from the working tree, which is what a branch changing a shared API
 needs, and no build asks npm for a package from its own release.
+
+dnt starts every bin with a Node interpreter line. The build puts back the line
+the bin's source names, and refuses a bin that names none.
 
 After dnt emits a package, the build restores its supplied `.d.ts` files and
 type-only siblings in directories present in the emitted type graph. These exact
@@ -938,7 +941,9 @@ the complete set in its tarballs/ subdirectory after all packages build and pack
 successfully.
 
 TypeScript runs under Bun and emits ESM and declarations from each member's
-public exports and Node bin entry. The package includes the runtime modules
+public exports and bin entry. A bin's source names its interpreter on its first
+line, and the packer keeps that line and refuses a bin without one: `xmd` names
+Bun, which a POSIX link and a Windows shim both read. The package includes the runtime modules
 behind supplied declarations, the packaged Markdown and notices, and the
 repository license. Workspace dependencies stay external and carry release
 version ranges. Builds use the prepared dependency graph. Packing disables
@@ -953,7 +958,9 @@ bun --no-install --no-env-file scripts/verify-npm-bun.ts 0.16.0 /path/to/new-dir
 The verifier requires the exact workspace package set and installs it with
 local overrides. It checks the installed names and versions, typechecks and
 runs a consumer of the public exports, then runs the installed CLI to check
-its version, document execution and packaged Plan help.
+its version, document execution and packaged Plan help. Every launch of the
+installed CLI starts `node_modules/.bin/xmd` itself, with Bun and no Node on
+`PATH`, so a bin that named Node would not start.
 
 The overrides let installation succeed whatever ranges the packages declare, so
 the verifier also reads every installed manifest. Each carries the dependencies
@@ -1011,17 +1018,21 @@ ships. `plan --run` exits 1, prints nothing to stdout and answers with [its
 migration](plan-command-spec.md#what-the-command-removed). The installed
 `Plan.md`, `plan-command.md` and `upgrade-command.md` have the source tree's
 bytes. `upgrade --status` exits 1 after printing its heading and says that npm
-manages the installation, even under Bun:
-the package's bin is the [npm
+manages the installation: the package's bin is the [npm
 entrypoint](upgrade-command-spec.md#which-installations-can-self-upgrade).
 
-From another such directory, the installed CLI entry runs under Bun as
+From another such directory, the installed CLI runs as
 `run - --raw`, reading a program from a pipe to end of file. A complete program
 exits 0 and prints its text with no `ERROR`. A program with a stray `<Else>` on
 its third line exits 1, and its diagnostic on stderr names `(<stdin>:3:1)`.
 
-From one more such directory, the installed CLI entry runs two of the source
-tree's scripted documents with `test` under Bun. Each exits 0 and prints no
+The installed CLI relaunches through the module its bin links to. A document
+prints that module from the running CLI's own command, and the same bin answers
+one credential request as [the helper Git
+starts](git-spec.md).
+
+From one more such directory, the installed CLI runs two of the source
+tree's scripted documents with `test`. Each exits 0 and prints no
 `ERROR`. `smoke-test/test-agent` prints both scripted reviews and the approval its
 nested `host="run"` document returns, which the package reaches by relaunching
 itself as the `test-agent` worker. `smoke-test/plan-information` answers a
