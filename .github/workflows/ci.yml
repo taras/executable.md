@@ -868,8 +868,7 @@ jobs:
       - name: Host contract as a Bun-compiled binary
         run: |
           set -eu
-          bun build --compile scripts/files-contract-probe.ts \
-            --outfile dist/files-contract-probe-bun
+          bun --no-install --no-env-file scripts/compile-files-probe-bun.ts
           if [ -f dist/files-contract-probe-bun.exe ]; then
             ./dist/files-contract-probe-bun.exe
           else

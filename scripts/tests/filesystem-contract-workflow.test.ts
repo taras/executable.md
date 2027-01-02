@@ -135,7 +135,7 @@ describe("the filesystem contract matrix", () => {
     expect(commands).toContain(`bun test --timeout=300000 ${SUITE}`);
     expect(commands).toContain(`deno compile`);
     expect(commands).toContain(`--output dist/files-contract-probe ${PROBE}`);
-    expect(commands).toContain(`bun build --compile ${PROBE}`);
+    expect(commands).toContain("scripts/compile-files-probe-bun.ts");
   });
 
   // Bun appends `.exe` to the output on Windows. The name differs from the Deno
@@ -143,14 +143,15 @@ describe("the filesystem contract matrix", () => {
   it("runs the binary Bun compiled, after the Bun layout is installed", function* () {
     const commands = (yield* job()).commands.map((command) => command.trim());
     const installed = commands.indexOf("bun install");
-    const compiled = commands.findIndex((command) => command.includes("bun build --compile"));
+    const compiled = commands.findIndex((command) =>
+      command.includes("scripts/compile-files-probe-bun.ts"),
+    );
 
     expect(installed).toBeGreaterThan(-1);
     expect(compiled).toBeGreaterThan(installed);
     expect(commands[compiled]?.split("\n")).toEqual([
       "set -eu",
-      `bun build --compile ${PROBE} \\`,
-      "  --outfile dist/files-contract-probe-bun",
+      "bun --no-install --no-env-file scripts/compile-files-probe-bun.ts",
       "if [ -f dist/files-contract-probe-bun.exe ]; then",
       "  ./dist/files-contract-probe-bun.exe",
       "else",
