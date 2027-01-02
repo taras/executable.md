@@ -8,11 +8,12 @@
  */
 
 import { expect } from "@executablemd/test-support/expect";
-import { ensureDir, readdir } from "@effectionx/fs";
+import { cliRuntime } from "@executablemd/test-support/launch";
+import { ensureDir, readdir, writeTextFile } from "@effectionx/fs";
 import type { ProcessResult } from "@effectionx/process";
 import { until } from "effection";
 import type { Operation } from "effection";
-import { cp } from "node:fs/promises";
+import { chmod, cp } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -30,13 +31,29 @@ const SUITE_TIMEOUT = 240_000;
 
 const SECRETS_DISABLED = "WARNING: secret detection is disabled; credentials may be persisted.";
 
-/** The host's search path, for a document that starts a service with `node`. */
+/** The host's search path, for a document that starts a peer. */
 function hostCommands(): string {
   const path = process.env.PATH;
   if (path === undefined) {
-    throw new Error("the host states no PATH to find the document's own `node` on");
+    throw new Error("the host states no PATH to find the document's peer on");
   }
   return path;
+}
+
+/** Bun smoke documents launch Bun and fail if an old-runtime command is reached. */
+function* peerEnvironment(xmd: CompiledXmd): Operation<Record<string, string>> {
+  const path = hostCommands();
+  if (cliRuntime() !== "bun") {
+    return { PATH: path };
+  }
+  const bin = join(xmd.directory, "peer-bin");
+  yield* ensureDir(bin);
+  for (const name of ["node", "deno"]) {
+    const shim = join(bin, name);
+    yield* writeTextFile(shim, "#!/bin/sh\nexit 97\n");
+    yield* until(chmod(shim, 0o755));
+  }
+  return { PATH: `${bin}:${path}`, XMD_SMOKE_PEER: process.execPath };
 }
 
 /** A copy of `smoke-test/` in a directory holding nothing else. */
@@ -56,11 +73,11 @@ function* expectSuite(
   xmd: CompiledXmd,
   args: readonly string[],
   passed: RegExp,
-  path: string,
+  env: Record<string, string>,
 ): Operation<ProcessResult> {
   const result = yield* xmd.run(["test", ...args, "--reporter=failures"], {
     cwd: ROOT,
-    env: { PATH: path },
+    env,
     timeout: SUITE_TIMEOUT,
   });
   if (result.code !== 0) {
@@ -80,7 +97,7 @@ export function* guideJourney(xmd: CompiledXmd): Operation<void> {
     xmd,
     ["smoke-test/README.md", ...GUIDE_INCLUDES],
     /\b[1-9]\d* passed \| 0 failed/,
-    hostCommands(),
+    yield* peerEnvironment(xmd),
   );
 }
 
@@ -90,7 +107,7 @@ export function* attachedServicesJourney(xmd: CompiledXmd): Operation<void> {
     xmd,
     ["smoke-test/attached-service-ping-pong.test.md", ...GUIDE_INCLUDES],
     /\b1 passed \| 0 failed/,
-    hostCommands(),
+    yield* peerEnvironment(xmd),
   );
   const ports = new Map(
     [...result.stderr.matchAll(/service endpoint:(ping|pong):127\.0\.0\.1:(\d+)/g)].map(
@@ -105,7 +122,9 @@ export function* attachedServicesJourney(xmd: CompiledXmd): Operation<void> {
 
 /** Every document beneath core's source, with no search path for a built-in. */
 export function* builtInsJourney(xmd: CompiledXmd): Operation<void> {
-  yield* expectSuite(xmd, ["packages/core/src"], /\b[1-9]\d* passed \| 0 failed/, COMMANDS);
+  yield* expectSuite(xmd, ["packages/core/src"], /\b[1-9]\d* passed \| 0 failed/, {
+    PATH: COMMANDS,
+  });
 }
 
 /**
@@ -117,7 +136,7 @@ export function* agentJourney(xmd: CompiledXmd): Operation<void> {
     xmd,
     ["smoke-test/agent/README.md", "--include", "smoke-test/agent/components"],
     /\b4 passed \| 0 failed/,
-    COMMANDS,
+    { PATH: COMMANDS },
   );
 }
 

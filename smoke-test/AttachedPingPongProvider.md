@@ -4,11 +4,11 @@ meta:
 ---
 
 ```bash service=ping exec
-node packages/cli/tests/fixtures/attached-service.mjs ping-pong ping
+"${XMD_SMOKE_PEER:-node}" packages/cli/tests/fixtures/attached-service.mjs ping-pong ping
 ```
 
 ```bash service=pong exec
-node packages/cli/tests/fixtures/attached-service.mjs ping-pong pong
+"${XMD_SMOKE_PEER:-node}" packages/cli/tests/fixtures/attached-service.mjs ping-pong pong
 ```
 
 ```js persist ephemeral eval

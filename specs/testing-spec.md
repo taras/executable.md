@@ -1489,8 +1489,9 @@ another source. The Deno steps still run.
 The four POSIX suites run `sh` or `bash` blocks. They start in the checkout with
 the same arguments as the Deno steps, because their documents name checkout paths
 and their components import the checkout's packages. The guide and the attached
-services also start `node`, so those two receive the host's `PATH` and need Node
-on it. The other suites receive only the system's commands. Every suite must
+services also start a peer. The Deno smoke steps use Node; the Bun cases pass
+their Bun executable and put refusing `node` and `deno` shims first on `PATH`.
+The other suites receive only the system's commands. Every suite must
 report passed tests and no failures, so an empty run fails. After the attached
 services settle, a new connection to each one's port must be refused.
 
