@@ -403,7 +403,7 @@ jobs:
         working-directory: repl bench checkout
         run: |
           deno test --reporter=dot --allow-all --cached-only --frozen --node-modules-dir=none \
-            --ignore=examples/repl-bench/tests/driver-exit.test.ts,examples/repl-bench/tests/teardown.test.ts \
+            --ignore=examples/repl-bench/tests/bun-launch.test.ts,examples/repl-bench/tests/bun-teardown.test.ts,examples/repl-bench/tests/driver-exit.test.ts,examples/repl-bench/tests/teardown.test.ts \
             examples/repl-bench/tests
 
       - name: Check XMD Profile tools
@@ -460,6 +460,15 @@ jobs:
           deno test --reporter=dot --allow-all --cached-only --frozen --node-modules-dir=none \
             examples/repl-bench/tests/driver-exit.test.ts \
             examples/repl-bench/tests/teardown.test.ts
+
+      # A different lane from the Deno suites above, so no lane carries both.
+      - name: Check Bun launch and teardown
+        if: matrix.lane == 'journeys-2' && !cancelled() && steps.prepare.outcome == 'success'
+        working-directory: repl bench checkout
+        run: |
+          bun test --timeout=300000 \
+            ./examples/repl-bench/tests/bun-launch.test.ts \
+            ./examples/repl-bench/tests/bun-teardown.test.ts
 
       # The lane names its part of the partition. The script keeps the journeys
       # directory target and selects this part's documents by literal path.

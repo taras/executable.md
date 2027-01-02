@@ -2042,6 +2042,7 @@ describe("the conditional CI jobs", () => {
 const ACCEPTANCE_STEP = "Run product acceptance through a host terminal";
 const JOURNEYS_STEP = "Exercise the REPL through a host terminal";
 const TEARDOWN_STEP = "Check driver exit and teardown";
+const BUN_STEP = "Check Bun launch and teardown";
 const JOURNEY_LANES = ["journeys-1", "journeys-2", "journeys-3", "journeys-4"];
 
 /** The cells the matrix excludes, as the event-dependent expression the workflow declares. */
@@ -2264,7 +2265,8 @@ describe("the dedicated ReplBench job", () => {
       expect(named(event, "sidekick")).toEqual([prepare, ACCEPTANCE_STEP]);
       expect(named(event, "product")).toEqual([prepare, ...tools, ACCEPTANCE_STEP]);
       expect(named(event, "journeys-1")).toEqual([prepare, TEARDOWN_STEP, JOURNEYS_STEP]);
-      for (const lane of JOURNEY_LANES.slice(1)) {
+      expect(named(event, "journeys-2")).toEqual([prepare, BUN_STEP, JOURNEYS_STEP]);
+      for (const lane of JOURNEY_LANES.slice(2)) {
         expect(named(event, lane)).toEqual([prepare, JOURNEYS_STEP]);
       }
 
@@ -2288,10 +2290,19 @@ describe("the dedicated ReplBench job", () => {
       "examples/repl-bench/tests/driver-exit.test.ts",
       "examples/repl-bench/tests/teardown.test.ts",
     ];
+    const bunTests = [
+      "examples/repl-bench/tests/bun-launch.test.ts",
+      "examples/repl-bench/tests/bun-teardown.test.ts",
+    ];
 
     expect(tools?.run).toContain("deno test ");
     expect(tools?.run?.trim().endsWith("examples/repl-bench/tests")).toBe(true);
-    expect(tools?.run).toContain(`--ignore=${nativeTests.join(",")}`);
+    expect(tools?.run).toContain(`--ignore=${[...bunTests, ...nativeTests].join(",")} `);
+    expect(
+      benchStep(bench, BUN_STEP)
+        .run.trim()
+        .split(/[\s\\]+/),
+    ).toEqual(["bun", "test", "--timeout=300000", ...bunTests.map((file) => `./${file}`)]);
     expect(profile?.run).toContain("deno test ");
     expect(profile?.run?.trim().endsWith("examples/xmd-profile/tests")).toBe(true);
     expect(product.shell).toBe("bash");

@@ -1414,13 +1414,14 @@ lane on Ubuntu and macOS. Pull requests run every lane on Ubuntu and the
 and share no checkout, terminal or saved state:
 
 - `sidekick` runs `specs/sidekick.test.md` alone.
-- `product` runs the tool tests and every other `**/*.test.md` document
-  beneath `specs/`, so a new acceptance document joins it without a workflow
-  change.
+- `product` runs the tool tests, except the four suites assigned to journeys
+  lanes below, and every other `**/*.test.md` document beneath `specs/`, so a
+  new acceptance document joins it without a workflow change.
 - `journeys-1` to `journeys-4` each run one part of the ReplBench example
   journeys, [partitioned](#partition) with the lane's own host weights, so each
   document runs in exactly one lane per host. `journeys-1` also runs the driver
-  exit and teardown suites, which run nowhere else.
+  exit and teardown suites under Deno, and `journeys-2` runs the Bun launch and
+  Bun teardown suites under `bun test`. These four suites run nowhere else.
 
 Both acceptance lanes run the `specs` directory target narrowed by
 `--pattern`, so each document runs once per host. The `product` lane escapes
