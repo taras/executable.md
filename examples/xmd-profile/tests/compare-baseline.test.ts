@@ -273,7 +273,10 @@ describe("profile baseline commands", () => {
       ),
       upgraded.stdout,
     );
-    assert.ok(upgraded.stdout.includes("| calls per unit: total | 14 | 15 | 19 |"), upgraded.stdout);
+    assert.ok(
+      upgraded.stdout.includes("| calls per unit: total | 14 | 15 | 19 |"),
+      upgraded.stdout,
+    );
 
     const bound = yield* xmd(root, "1", "test", "bind.test.md");
     assert.equal(bound.code, 0, `${bound.stdout}\n${bound.stderr}`);
