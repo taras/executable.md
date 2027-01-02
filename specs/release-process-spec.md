@@ -962,6 +962,25 @@ its source declares, names workspace siblings as `^<version>` and contains no
 Agent package exports `./api` and `./host` alone, and a consumer importing them
 by package name receives every name the source entrypoints export.
 
+The installed core and runtime packages export `./api` from `esm/api.js`, and a
+consumer importing each by package name receives every name its source
+entrypoint exports. From a directory outside the consumer, the installed CLI
+runs a document with `--plugin` naming a Plugin module by path: the module
+loads, its install runs for the `run` command, and the document renders.
+
+`@executablemd/git/api` exports the same names as its source entrypoint, from
+`esm/api.js`. Its declarations include `RepositoryApi`, `GitApi`, `GitQueryApi`
+and `RepositoryContextApi`, which a consumer typechecks against, and neither
+`RepositoryCompositionApi` nor `GitCompositionApi`. Four exported constants
+carry the exact identities of the Git host, issue, issue tracker and pull request
+Apis. `Git`, `GitHost`, `GitQuery`, `IssueApi`, `IssueTrackerContext`,
+`PullRequestAPI`, `Repository` and `RepositoryContext` are each a separate copy
+from the source tree's with the same operations. Middleware installed through
+either copy answers a call made through the other, and middleware installed
+through a third Api minted under the exact identity answers both. Middleware
+under the former `executablemd.workflow.composition.git` identity intercepts
+nothing: `Git`'s `push` reaches its own refusal.
+
 The installed CLI carries the whole [prepared terminal
 runtime](#12-prepared-terminal-runtime-executablemdcli): its 21 files and no
 others, byte for byte as prepared, with the declarations under `types/` and the
