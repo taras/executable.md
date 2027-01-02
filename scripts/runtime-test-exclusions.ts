@@ -108,12 +108,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/279",
   },
   {
-    path: "scripts/tests/shard-execution.test.ts",
-    reason:
-      "runs a shard against a temporary Deno workspace through real `deno test` children, and kills one mid-run to prove the process group goes with it; Bun's job installs no Deno at all. scripts/tests/runtime-tests.test.ts covers ordering and argument vectors on every runtime, and under Bun it runs the failure and cancellation cases through real `bun test` children",
-    issue: "https://github.com/taras/executable.md/issues/280",
-  },
-  {
     path: "scripts/tests/frozen-entry.test.ts",
     reason:
       "runs `deno task` against a copy of the working tree with Deno.execPath(); the tasks under test are Deno's",
@@ -294,6 +288,12 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
       path: "scripts/tests/measure-test-weights.test.ts",
       reason:
         "runs the measurement command itself through the launches it documents, `deno task weights:measure` and Bun, and it documents none for Node; the portable half — the weights parser, the environment refusal and the measurement operation — is scripts/tests/test-weights.test.ts",
+      issue: "https://github.com/taras/executable.md/issues/280",
+    },
+    {
+      path: "scripts/tests/shard-execution.test.ts",
+      reason:
+        "runs shards of real `deno test` and `bun test` children in a scratch workspace with no node_modules, and has no fixtures for Node's test runner; scripts/tests/runtime-tests.test.ts covers ordering and argument vectors on every runtime",
       issue: "https://github.com/taras/executable.md/issues/280",
     },
     {

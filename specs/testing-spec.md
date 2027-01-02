@@ -1159,6 +1159,14 @@ The same operation reads the prepared `node_modules/effection` link before and
 after a Markdown suite. A link that changed or disappeared fails the file with
 a message naming both targets; a file that already failed keeps its own status.
 
+`scripts/tests/shard-execution.test.ts` runs shards of real children under the
+runtime that runs the suite: `deno test` files under Deno, `bun test` files
+under Bun, and Markdown suites through that runtime's source CLI. Under either
+runtime it shows that later files run after a failure, that the failure's
+diagnostic and a failed suite's journal survive, that halting a shard ends the
+running file's process group, and that the entrypoint refuses an invalid
+selection before it starts a runner. Node excludes the suite.
+
 A malformed runtime, index, or count is refused before any test process starts.
 
 A numeric failure does not prevent the files assigned after it: the shard
@@ -1166,7 +1174,7 @@ continues, retains the first failed file and its status, and exits with that
 status once every assigned file has had its chance. A status without a numeric
 code — a signalled child — is failure. The shard streams the output its
 selected reporter emits. Deno's dot reporter keeps failure details and omits
-test console logs.
+test console logs. Bun's reporter includes them.
 
 Cancellation is distinct from failure. Halting a shard halts the process group
 of the file it is running, releases that file's scratch state and starts no
