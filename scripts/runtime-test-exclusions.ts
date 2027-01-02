@@ -144,12 +144,6 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/414",
   },
   {
-    path: "packages/agent/tests/package-graph.test.ts",
-    reason:
-      "reads each public Core entry's resolved module graph through `deno info --json`, which is Deno's resolver; the namespace, manifest and Core-only execution halves of the same boundary run under all three in package-boundary.test.ts",
-    issue: DERIVED_SCOPE,
-  },
-  {
     path: "scripts/tests/acpx-vendor.test.ts",
     reason:
       "AV9 and AV10 ask `deno info` for the release compile's module graph through process.execPath, so under Node or Bun the probe is not the Deno one and reports nothing about the graph the binary is built from; the portable half — inventory, digests, exact delta, licence and the single relative import — is asserted by the same file's other cases, which the Deno suite runs",
@@ -283,6 +277,13 @@ const BUN_STANDALONE: RuntimeExclusion[] = [
   },
 ];
 
+const BUN_GRAPH: RuntimeExclusion = {
+  path: "packages/agent/tests/package-graph.test.ts",
+  reason:
+    "reads each public Core entry's module graph from `bun build --metafile` through process.execPath, which only a Bun process has; the namespace, manifest and Core-only execution halves of the same boundary run under all three in package-boundary.test.ts",
+  issue: DERIVED_SCOPE,
+};
+
 const RELEASE_REHEARSAL: RuntimeExclusion = {
   path: "scripts/tests/bun-retained-release.test.ts",
   reason:
@@ -291,7 +292,7 @@ const RELEASE_REHEARSAL: RuntimeExclusion = {
 };
 
 export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
-  deno: [...COMPILED_BINARY, ...BUN_STANDALONE, RELEASE_REHEARSAL],
+  deno: [...COMPILED_BINARY, ...BUN_STANDALONE, BUN_GRAPH, RELEASE_REHEARSAL],
   node: [
     ...DENO_ONLY_TOOLING,
     ...NODE_ONLY_REPOSITORY_PROVIDER,
@@ -303,6 +304,7 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
     },
     ...COMPILED_BINARY,
     ...BUN_STANDALONE,
+    BUN_GRAPH,
     RELEASE_REHEARSAL,
   ],
   bun: [...DENO_ONLY_TOOLING, ...COMPILED_BINARY, ...BUN_TARGET_HOSTS, RELEASE_REHEARSAL],

@@ -2,98 +2,141 @@
  * Tier PB, PB1 — no public Core entry's resolved module graph reaches the Agent
  * package.
  *
- * Asked of Deno's resolver through `deno info --json`, so a graph error fails
- * the row rather than hiding an edge. Deno-only for that reason; the rest of
- * Tier PB is runtime-neutral and lives in package-boundary.test.ts.
+ * Two graphs answer together. Bun's bundler resolves what an entry loads,
+ * through npm packages as well as workspace ones, but erases type-only imports
+ * and drops unused ones. The source graph follows every import the repository's
+ * modules write, types included, through TypeScript's resolver. Either one
+ * fails the row when it cannot resolve an import, rather than hiding an edge.
+ *
+ * Bun-only because the bundler is Bun's; the rest of Tier PB is runtime-neutral
+ * and lives in package-boundary.test.ts.
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { scoped } from "effection";
+import { COMPUTED, moduleSpecifiers } from "@executablemd/test-support/host-boundary";
+import { useTempDirectory } from "@executablemd/test-support/temp";
+import { readTextFile, writeTextFile } from "@effectionx/fs";
+import { scoped, until } from "effection";
 import type { Operation } from "effection";
 import { exec, useQuietProcessOutput } from "@executablemd/runtime";
+import { realpath } from "node:fs/promises";
+import { isBuiltin } from "node:module";
 import * as path from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+import { z } from "zod";
 
 const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
-const AGENT_PACKAGE = pathToFileURL(path.join(REPOSITORY, "packages/agent/")).href;
-const OLD_AGENT_SOURCE = pathToFileURL(path.join(REPOSITORY, "packages/core/src/agent/")).href;
+const AGENT_PACKAGE = slashed(path.join(REPOSITORY, "packages/agent/"));
+const OLD_AGENT_SOURCE = slashed(path.join(REPOSITORY, "packages/core/src/agent/"));
 
 /**
- * The Agent package as a registry resolves it: a bare or `npm:`/`jsr:` name,
- * resolved npm and JSR package ids, and a jsr.io module URL. A Core entry that
- * imported a published Agent instead of the workspace copy reaches no local
- * path, so the local prefixes alone would pass it.
+ * The Agent package as a registry resolves it: a bare or `npm:`/`jsr:` name, an
+ * installed copy, and a jsr.io module URL. A Core entry that imported a
+ * published Agent instead of the workspace copy reaches no workspace path, so
+ * the workspace prefixes alone would pass it.
  */
 const REGISTRY_AGENT = /^(?:(?:npm|jsr):\/?)?@executablemd\/agent(?:$|[@/])/;
+const INSTALLED_AGENT = /\/node_modules\/(?:@executablemd\/agent|@jsr\/executablemd__agent)\//;
 const JSR_AGENT_MODULE = "https://jsr.io/@executablemd/agent/";
 
-/** Every public Core entry, by manifest subpath. */
-const CORE_ENTRIES = [
-  "mod.ts",
-  "api.ts",
-  "host.ts",
-  "component-modules/deno.ts",
-  "component-modules/node.ts",
-  "component-modules/bun.ts",
-];
+const Manifest = z.object({ exports: z.record(z.string(), z.string()) });
 
-function record(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null ? Object(value) : {};
+const Metafile = z.object({
+  inputs: z.record(
+    z.string(),
+    z.object({
+      imports: z.array(z.object({ path: z.string(), original: z.string().optional() })),
+    }),
+  ),
+});
+
+const RESOLUTION: ts.CompilerOptions = {
+  module: ts.ModuleKind.Preserve,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  customConditions: ["bun"],
+  allowImportingTsExtensions: true,
+  noEmit: true,
+};
+
+interface Graph {
+  /** Absolute paths of the modules the graph contains. */
+  modules: string[];
+  /** Those paths, and every specifier written to reach one. */
+  names: string[];
 }
 
-/**
- * Everything one entry's resolved graph names, failing on any graph error.
- *
- * Module specifiers, the requested specifiers of their dependencies, redirects
- * in both directions and the resolved npm and JSR package ids — each place a
- * registry spelling of the Agent package could appear.
- */
-function* graphOf(entry: string): Operation<{ modules: string[]; names: string[] }> {
-  // `deno info --json` prints megabytes for one graph; the answer is parsed
-  // here, and a passing run has nothing to show.
-  const info = yield* scoped(function* () {
+function slashed(name: string): string {
+  return name.replaceAll("\\", "/");
+}
+
+function located(name: string): string {
+  return isBuiltin(name) || /^[a-z]{2,}:/.test(name)
+    ? name
+    : slashed(path.resolve(REPOSITORY, name));
+}
+
+/** What Bun's bundler loads for one entry. */
+function* bundledGraph(entry: string): Operation<Graph> {
+  const directory = yield* useTempDirectory("xmd-core-graph-");
+  const metafile = path.join(directory, "graph.json");
+  const result = yield* scoped(function* () {
     yield* useQuietProcessOutput();
     return yield* exec({
-      command: [process.execPath, "info", "--json", "--frozen", "--node-modules-dir=none", entry],
+      command: [
+        process.execPath,
+        "--no-install",
+        "--no-env-file",
+        "build",
+        "--target=bun",
+        "--outdir",
+        path.join(directory, "out"),
+        `--metafile=${metafile}`,
+        entry,
+      ],
       cwd: REPOSITORY,
     });
   });
-  if (info.exitCode !== 0) {
-    throw new Error(`deno info failed for ${entry}:\n${info.stderr}`);
+  if (result.exitCode !== 0) {
+    throw new Error(`bun build failed for ${entry}:\n${result.stderr}`);
   }
-  const parsed = record(JSON.parse(info.stdout));
-  const listed = parsed.modules;
-  if (!Array.isArray(listed) || listed.length === 0) {
-    throw new Error(`deno info reported no modules for ${entry}`);
+  const { inputs } = Metafile.parse(JSON.parse(yield* readTextFile(metafile)));
+  const modules = Object.keys(inputs).map(located);
+  if (!modules.includes(located(entry))) {
+    throw new Error(`bun build reported no module for ${entry}`);
   }
-  const modules: string[] = [];
+  const requested = Object.values(inputs).flatMap(({ imports }) =>
+    imports.flatMap((one) =>
+      one.original === undefined ? [located(one.path)] : [located(one.path), one.original],
+    ),
+  );
+  return { modules, names: [...modules, ...requested] };
+}
+
+/** What one entry and the repository modules beneath it import, types included. */
+function* sourceGraph(entry: string): Operation<Graph> {
+  const modules = new Set([located(entry)]);
   const names: string[] = [];
-  for (const one of listed) {
-    const module = record(one);
-    if (module.error !== undefined) {
-      throw new Error(
-        `${entry} has a graph error at ${String(module.specifier)}: ${String(module.error)}`,
-      );
+  // A Set visits members added while it is iterated, so this walks the closure.
+  for (const module of modules) {
+    if (module.includes("/node_modules/") || !/\.[cm]?tsx?$/.test(module)) {
+      continue;
     }
-    if (typeof module.specifier === "string") {
-      modules.push(module.specifier);
-    }
-    for (const dependency of Array.isArray(module.dependencies) ? module.dependencies : []) {
-      const requested = record(dependency).specifier;
-      if (typeof requested === "string") {
-        names.push(requested);
+    const source = ts.createSourceFile(module, yield* readTextFile(module), ts.ScriptTarget.Latest);
+    for (const specifier of moduleSpecifiers(source)) {
+      if (specifier === COMPUTED || isBuiltin(specifier) || specifier.startsWith("bun:")) {
+        continue;
       }
+      names.push(specifier);
+      const { resolvedModule } = ts.resolveModuleName(specifier, module, RESOLUTION, ts.sys);
+      if (resolvedModule === undefined) {
+        throw new Error(`${module} imports ${specifier}, which does not resolve`);
+      }
+      modules.add(slashed(resolvedModule.resolvedFileName));
     }
   }
-  for (const [from, to] of Object.entries(record(parsed.redirects))) {
-    names.push(from, String(to));
-  }
-  for (const [requested, resolved] of Object.entries(record(parsed.packages))) {
-    names.push(requested, String(resolved));
-  }
-  names.push(...Object.keys(record(parsed.npmPackages)));
-  return { modules, names: [...modules, ...names] };
+  return { modules: [...modules], names: [...modules, ...names] };
 }
 
 function namesAgent(name: string): boolean {
@@ -101,8 +144,18 @@ function namesAgent(name: string): boolean {
     name.startsWith(AGENT_PACKAGE) ||
     name.startsWith(OLD_AGENT_SOURCE) ||
     name.startsWith(JSR_AGENT_MODULE) ||
+    INSTALLED_AGENT.test(name) ||
     REGISTRY_AGENT.test(name)
   );
+}
+
+function* refusal(graph: Operation<Graph>): Operation<string> {
+  try {
+    yield* graph;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  return "the graph was accepted";
 }
 
 describe("Tier PB — Core resolves no Agent package", () => {
@@ -118,6 +171,8 @@ describe("Tier PB — Core resolves no Agent package", () => {
       "jsr:@executablemd/agent@^0.14.1/api",
       "jsr:/@executablemd/agent@0.14.1/host",
       "https://jsr.io/@executablemd/agent/0.14.1/api.ts",
+      "/repo/node_modules/@executablemd/agent/esm/api.js",
+      "/repo/node_modules/@jsr/executablemd__agent/api.js",
     ]) {
       expect([spelling, namesAgent(spelling)]).toEqual([spelling, true]);
     }
@@ -125,21 +180,56 @@ describe("Tier PB — Core resolves no Agent package", () => {
       "@executablemd/agentic",
       "npm:/@executablemd/core@0.14.1/esm/mod.js",
       "https://jsr.io/@executablemd/core/0.14.1/mod.ts",
+      "/repo/node_modules/@executablemd/core/esm/mod.js",
     ]) {
       expect([unrelated, namesAgent(unrelated)]).toEqual([unrelated, false]);
     }
 
-    for (const entry of CORE_ENTRIES) {
-      const graph = yield* graphOf(path.join("packages/core", entry));
-      expect([entry, graph.names.filter(namesAgent)]).toEqual([entry, []]);
-    }
-    // The positive control: the same probe sees the Agent package, and Core
-    // beneath it, where they are actually in the graph.
-    const agent = yield* graphOf("packages/agent/host.ts");
-    expect(agent.names.filter(namesAgent)).toContain(`${AGENT_PACKAGE}src/components.ts`);
-    expect(agent.modules).toContain(
-      pathToFileURL(path.join(REPOSITORY, "packages/core/mod.ts")).href,
+    const core = Manifest.parse(
+      JSON.parse(yield* readTextFile(path.join(REPOSITORY, "packages/core/package.json"))),
     );
-    expect(agent.modules.some((one) => one.startsWith(OLD_AGENT_SOURCE))).toBe(false);
+    const entries = Object.values(core.exports);
+    expect(entries).toContain("./mod.ts");
+    for (const exported of entries) {
+      const entry = path.posix.join("packages/core", exported);
+      const bundled = yield* bundledGraph(entry);
+      expect([entry, bundled.names.filter(namesAgent)]).toEqual([entry, []]);
+      const source = yield* sourceGraph(entry);
+      expect([entry, source.names.filter(namesAgent)]).toEqual([entry, []]);
+    }
+
+    // The positive control: the same probes see the Agent package, and Core
+    // beneath it, where they are actually in the graph.
+    for (const graphOf of [bundledGraph, sourceGraph]) {
+      const agent = yield* graphOf("packages/agent/host.ts");
+      expect(agent.names.filter(namesAgent)).toContain(`${AGENT_PACKAGE}src/components.ts`);
+      expect(agent.modules).toContain(located("packages/core/mod.ts"));
+      expect(agent.modules.some((one) => one.startsWith(OLD_AGENT_SOURCE))).toBe(false);
+    }
+  });
+
+  it("PB1: the source graph follows a type-only import the bundler erases", function* () {
+    // Bun names modules by real path, and a macOS temporary directory is a link.
+    const directory = yield* until(realpath(yield* useTempDirectory("xmd-core-graph-types-")));
+    const entry = path.join(directory, "entry.ts");
+    yield* writeTextFile(entry, 'export type { Reached } from "./types.ts";\nexport {};\n');
+    yield* writeTextFile(
+      path.join(directory, "types.ts"),
+      `export type Reached = import(${JSON.stringify(`${AGENT_PACKAGE}api.ts`)}).AgentSessionUse;\n`,
+    );
+
+    expect((yield* bundledGraph(entry)).names.filter(namesAgent)).toEqual([]);
+    expect((yield* sourceGraph(entry)).names.filter(namesAgent)).toContain(
+      `${AGENT_PACKAGE}src/session-use.ts`,
+    );
+  });
+
+  it("PB1: an import that does not resolve fails the graph", function* () {
+    const directory = yield* useTempDirectory("xmd-core-graph-missing-");
+    const entry = path.join(directory, "entry.ts");
+    yield* writeTextFile(entry, 'import "./missing.ts";\n');
+
+    expect(yield* refusal(bundledGraph(entry))).toContain("bun build failed");
+    expect(yield* refusal(sourceGraph(entry))).toContain("./missing.ts, which does not resolve");
   });
 });

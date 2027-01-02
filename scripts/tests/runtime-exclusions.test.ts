@@ -72,11 +72,12 @@ describe("path normalization", () => {
 });
 
 describe("runtime exclusions", () => {
-  it("keys every supported runtime, and Deno excludes only the standalone builds' suites", function* () {
+  it("keys every supported runtime, and Deno excludes only built-executable and Bun bundler suites", function* () {
     expect(Object.keys(exclusions).sort()).toEqual([...RUNTIMES].sort());
 
     // The shards run source. These tests need the Deno smoke binary, the
-    // standalone Bun build, or both executables from the release rehearsal.
+    // standalone Bun build, both executables from the release rehearsal, or
+    // Bun's own bundler.
     expect(exclusions.deno.map((entry) => entry.path)).toEqual([
       "scripts/tests/component-form-dispatch.test.ts",
       "scripts/tests/plan-component-compiled.test.ts",
@@ -88,6 +89,7 @@ describe("runtime exclusions", () => {
       "scripts/tests/bun-standalone.test.ts",
       "scripts/tests/bun-session-ownership.test.ts",
       "scripts/tests/bun-sidekick-sessions.test.ts",
+      "packages/agent/tests/package-graph.test.ts",
       "scripts/tests/bun-retained-release.test.ts",
     ]);
   });
