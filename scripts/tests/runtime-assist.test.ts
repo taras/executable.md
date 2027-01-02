@@ -273,6 +273,16 @@ describe("the runtime acceptance helper", () => {
       [[record("success", 7), record("release"), record("claim")], "conflicting terminal"],
       [[record("success", 7), record("success", 8), record("claim")], "conflicting terminal"],
     ];
+    // A terminal written for another reservation or another broker epoch never
+    // decides this one, even when it is the only terminal on the context.
+    for (const field of ["c", "e"] as const) {
+      for (const kind of ["success", "failure"]) {
+        const foreign = JSON.parse(String(record(kind, 7).description));
+        foreign[field] = field === "c" ? "f".repeat(32) : "0".repeat(16);
+        const terminal = record(kind, 7, { description: JSON.stringify(foreign) });
+        cases.push([[terminal, record("claim")], "more than one claim identity"]);
+      }
+    }
     for (const [rows, reason] of cases) {
       expectMode(yield* accept({ [STATUSES]: [page(rows)] }), "cloud", reason);
     }

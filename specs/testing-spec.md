@@ -1270,8 +1270,9 @@ that batch's exact private result or runs the batch itself.
 
 After checkout and before any preparation, the step `Accept a private runtime
 batch` runs one Python helper that uses no action. The job token holds only
-`contents: read` and `statuses: read`, and only this step receives it. The
-helper writes exactly one `mode` output:
+`contents: read` and `statuses: read`. Only this step's environment carries
+it as `GH_TOKEN`; checkout still receives it through its default `token`
+input. The helper writes exactly one `mode` output:
 
 | Mode | Job behavior |
 | --- | --- |
