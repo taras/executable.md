@@ -2258,7 +2258,11 @@ describe("the dedicated ReplBench job", () => {
         .filter((step) => step.name !== undefined && appliesTo(step, event, lane))
         .map((step) => step.name);
     const prepare = "Prepare the worktree";
-    const tools = ["Check REPL bench tools", "Check XMD Profile tools"];
+    const tools = [
+      "Check REPL bench tools",
+      "Check XMD Profile tools",
+      "Check XMD Profile tools under Bun",
+    ];
 
     for (const event of ["push", "pull_request"] as const) {
       expect(named(event, "sidekick")).toEqual([prepare, ACCEPTANCE_STEP]);
@@ -2281,6 +2285,7 @@ describe("the dedicated ReplBench job", () => {
     const step = (name: string) => bench.steps.find((candidate) => candidate.name === name);
     const tools = step("Check REPL bench tools");
     const profile = step("Check XMD Profile tools");
+    const profileBun = step("Check XMD Profile tools under Bun");
     const product = acceptanceStep(bench);
     const teardown = benchStep(bench, TEARDOWN_STEP);
     const terminal = benchStep(bench, JOURNEYS_STEP);
@@ -2294,6 +2299,7 @@ describe("the dedicated ReplBench job", () => {
     expect(tools?.run).toContain(`--ignore=${nativeTests.join(",")}`);
     expect(profile?.run).toContain("deno test ");
     expect(profile?.run?.trim().endsWith("examples/xmd-profile/tests")).toBe(true);
+    expect(profileBun?.run).toBe("bun test --timeout=300000 examples/xmd-profile/tests");
     expect(product.shell).toBe("bash");
     expect(product.env?.LANE).toBe("${{ matrix.lane }}");
     expect(product.run).toContain("| tee .bench/product-specs.log");

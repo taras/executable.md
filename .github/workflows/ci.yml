@@ -413,6 +413,11 @@ jobs:
           deno test --reporter=dot --allow-all --cached-only --frozen --node-modules-dir=none \
             examples/xmd-profile/tests
 
+      - name: Check XMD Profile tools under Bun
+        if: matrix.lane == 'product'
+        working-directory: repl bench checkout
+        run: bun test --timeout=300000 examples/xmd-profile/tests
+
       # Both acceptance lanes keep the `specs` directory target and narrow it
       # with patterns, so a new acceptance document joins `product` without an
       # edit here. Each discovered path is escaped into a literal pattern, and

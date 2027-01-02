@@ -939,6 +939,7 @@ The TypeScript paths and the dedicated bench directories
 the files Deno's own test-file pattern finds in the repository. A test file
 outside both would run under no runtime at all, so a regression test checks
 that the sharded corpus and the bench directories form a partition.
+The REPL bench product lane also runs the XMD Profile tool tests under Bun.
 
 A Markdown suite is a regular file at one of these registered paths:
 
