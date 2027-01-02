@@ -231,6 +231,30 @@ function* claude(exchange: Exchange): Operation<void> {
   yield* requireCommand(conversation, "witness");
   const [launched] = yield* recorded(log);
   ok(JSON.stringify(launched).includes(SERVER.command), "Claude was given no MCP server");
+  const argv = z.array(z.string()).parse(launched?.argv);
+  const settingsAt = argv.indexOf("--settings");
+  ok(settingsAt >= 0, "Claude was given no settings");
+  const hookSettings = z
+    .object({
+      hooks: z.object({
+        SessionStart: z.array(
+          z.object({
+            hooks: z.array(z.object({ command: z.string(), args: z.array(z.string()) })),
+          }),
+        ),
+      }),
+    })
+    .parse(JSON.parse(argv[settingsAt + 1]!));
+  const hook = hookSettings.hooks.SessionStart.at(-1)?.hooks[0];
+  ok(hook, "Claude was given no internal SessionStart hook");
+  yield* exec(
+    `printf '%s' '{"session_id":"${SESSION}"}' | ${[hook.command, ...hook.args].map(quote).join(" ")}`,
+    { shell: true, cwd: project, env },
+  ).expect();
+  ok(
+    !(yield* exists(join(root, "preloaded"))),
+    "Claude's SessionStart helper read the project preload",
+  );
 
   yield* conversation.request("session/prompt", {
     sessionId: SESSION,
@@ -244,7 +268,7 @@ function* claude(exchange: Exchange): Operation<void> {
   yield* writeTextFile(log, "");
   yield* exec(`${[command, ...args].map(quote).join(" ")} < /dev/null`, {
     shell: true,
-    cwd: root,
+    cwd: project,
     env,
   }).expect();
   deepStrictEqual(

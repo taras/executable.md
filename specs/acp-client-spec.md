@@ -1945,6 +1945,9 @@ cannot read the configuration it is given, so the launcher names a file of this
 package's own that sets nothing. The installed files are
 copies with one layout, whatever a person's own Bun settings choose: no edit to
 one reaches Bun's shared cache, where a later installation would read it.
+When the Claude archive launches its SessionStart helper or returns a terminal
+sign-in command, that child carries the same Bun isolation flags. A child that
+reads the project's Bun settings cannot confirm a session or complete sign-in.
 
 An installation that fails names the provider and the installer's own error,
 leaves nothing under `~/.xmd/adapters`, and refuses that agent. A later

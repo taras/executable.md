@@ -40,8 +40,8 @@
       "license": "Apache-2.0",
       "contract": "_meta.claudeCode.assistantMessageUuid",
       "materializationContract": "session_info_update _meta[executablemd.session-materialization/v1]",
-      "byteLength": 2006701,
-      "sha256": "e581028c65ca020e71d18e1cbe851d1236812659bdb664b5f6df5543a734926a",
+      "byteLength": 2007213,
+      "sha256": "5e5ba6bb1df365e8d8828ffee46d52e277cd07c4d9c8d82cc8324c480d6f61cb",
       "files": [
         "package/LICENSE",
         "package/README.md",
