@@ -997,8 +997,13 @@ a missing or unknown host, a path that is not a journey document, a `runner`
 other than the host's key, and a Deno version string that names another
 platform. A file without the section is valid.
 
-`deno task weights:measure` is the only command that writes it: it measures,
-then assembles.
+`weights:measure` is the only command that writes it: it measures, then
+assembles. The [dispatched workflow](#ci-topology) runs it as
+`deno task weights:measure`. In a prepared checkout Bun runs the same command,
+with the same arguments, records and refusals, as
+`bun --no-install --no-env-file scripts/measure-test-weights.ts`; without
+`--no-env-file`, Bun would read provenance from a `.env` file. Under both, a
+missing provenance value is refused before any test process starts.
 
 `weights:measure <runtime> <directory>` measures one runtime. It runs each
 applicable file alone, in sorted order, through that runtime's exact one-file
@@ -1154,6 +1159,14 @@ The same operation reads the prepared `node_modules/effection` link before and
 after a Markdown suite. A link that changed or disappeared fails the file with
 a message naming both targets; a file that already failed keeps its own status.
 
+`scripts/tests/shard-execution.test.ts` runs shards of real children under the
+runtime that runs the suite: `deno test` files under Deno, `bun test` files
+under Bun, and Markdown suites through that runtime's source CLI. Under either
+runtime it shows that later files run after a failure, that the failure's
+diagnostic and a failed suite's journal survive, that halting a shard ends the
+running file's process group, and that the entrypoint refuses an invalid
+selection before it starts a runner. Node excludes the suite.
+
 A malformed runtime, index, or count is refused before any test process starts.
 
 A numeric failure does not prevent the files assigned after it: the shard
@@ -1161,7 +1174,7 @@ continues, retains the first failed file and its status, and exits with that
 status once every assigned file has had its chance. A status without a numeric
 code — a signalled child — is failure. The shard streams the output its
 selected reporter emits. Deno's dot reporter keeps failure details and omits
-test console logs.
+test console logs. Bun's reporter includes them.
 
 Cancellation is distinct from failure. Halting a shard halts the process group
 of the file it is running, releases that file's scratch state and starts no
@@ -1358,7 +1371,11 @@ terminals and signals and runs only on macOS and Linux. Two rows of
 `bun-standalone.test.ts` read process groups and process state to establish
 that an invocation settles the subprocesses it owns, so they run on every row
 but Windows. They hold the executable by its own handle, so a run wedged in its
-own shutdown is reported at the row's deadline rather than waited on. One row of
+own shutdown is reported at the row's deadline rather than waited on. The POSIX
+rows also drive the REPL journeys the `smoke` job runs against `dist/xmd`: both
+issue journeys, push, pull request, files, both Repository placements and both
+Git placements. Every row runs the failing Markdown test whose progress and
+journals `test-diagnostics-compiled.test.ts` checks. One row of
 `bun-standalone.test.ts` runs only on the Windows x64 row, because only that
 host can get it wrong: it installs Codex the way npm does, as a `.cmd` shim and
 the extensionless file beside it, in a directory on `PATH` holding a space and

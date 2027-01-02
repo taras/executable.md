@@ -39,7 +39,7 @@ import {
   readTtyRecipe,
   TTY_OUTPUT,
 } from "../lib/prepare-tty.ts";
-import type { TtyInputs } from "../lib/prepare-tty.ts";
+import type { TtyInputs, TtyTools } from "../lib/prepare-tty.ts";
 import type { TtyRecipe } from "../lib/tty-recipe.ts";
 import { FileWrites } from "../lib/staged-write.ts";
 import { PREPARED_INPUTS, PREPARED_MARKER, recordedCopy } from "../lib/prepared.ts";
@@ -80,9 +80,31 @@ function* unchanged(output: URL): Operation<void> {
   expect(yield* readTextFile(join(path, "mod.js"))).toBe(PRIOR);
 }
 
+/** The running producer's tools: Deno's are the default, and Bun runs programs as its own does. */
+function producerTools(): TtyTools | undefined {
+  if (!process.versions.bun) {
+    return undefined;
+  }
+  return {
+    host: compilerHost(),
+    command: (cwd, executable, args) =>
+      runProgram(bunHost(), cwd, {
+        executable,
+        args,
+        cwd,
+        environment: { PATH: process.env.PATH ?? "" },
+      }),
+    // deno-lint-ignore require-yield
+    *generate() {
+      throw new Error("The generator ran, and every case here refuses or halts before it");
+    },
+  };
+}
+
 function prepareInto(output: URL, recipe: TtyRecipe, inputs: TtyInputs): Operation<void> {
   return scoped(function* () {
-    yield* publishTty(output, yield* buildTtyRuntime(REPO, recipe, inputs), recipe);
+    const files = yield* buildTtyRuntime(REPO, recipe, inputs, producerTools());
+    yield* publishTty(output, files, recipe);
   });
 }
 
@@ -209,7 +231,7 @@ describe("tty preparation refuses before replacing a complete output", () => {
       *exec([_command, options], next) {
         // The first tool extracts an archive inside the scratch directory itself.
         scratch = options?.cwd ?? "";
-        return yield* next("node", {
+        return yield* next(process.versions.bun ? process.execPath : "node", {
           cwd: scratch,
           arguments: ["-e", `require("node:net").connect(${address.port}, "127.0.0.1");`],
         });
