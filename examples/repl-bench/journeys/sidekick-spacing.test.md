@@ -100,6 +100,7 @@
 </Each>
 
 <Test name="A long model name gives way to the other controls on their one row" timeout="90s">
+  <ReplBench.PeerRun as="peerRun" />
   <File path="packages/cli/tests/fixtures/sidekick-config-peer.cjs" as="peer" />
   <Let as="model" value="Balanced reasoning for parcel routes, manifests and every depot in the northern region" />
   <Let as="holding" value={'      if (JSON.stringify(params.prompt).includes("Hold the parcel.")) {\n        held = reply;\n        break;\n      }\n      if (JSON.stringify(params.prompt).includes("Ask about the depot.")) {\n        setTimeout(() => {\n        send({ method: "session/update", params: { sessionId: params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "<Elicit as=\\"depot\\"><Form.Select1 name=\\"depot\\" label=\\"depot\\" required><Form.Item label=\\"north\\" value=\\"north\\" /><Form.Item label=\\"south\\" value=\\"south\\" /></Form.Select1>Which depot opens first?</Elicit>" } } } });\n        reply({ stopReason: "end_turn" });\n        }, 3000);\n        break;\n      }\n'} />
@@ -107,7 +108,7 @@
   <TempDir>
     <File path="peer.cjs">{agent}</File>
     <XMD.Build checkout={checkout}>
-      <XMD.Repl columns={160} rows={36} sidekick-agent="node ./peer.cjs" waitTimeout="15s">
+      <XMD.Repl columns={160} rows={36} sidekick-agent={peerRun + " ./peer.cjs"} waitTimeout="15s">
         <Terminal.WaitForText text="peer.cjs" as="opener" />
         <Terminal.Click at={opener} />
         <Terminal.WaitForText text="Balanced reasoning" as="balanced" />

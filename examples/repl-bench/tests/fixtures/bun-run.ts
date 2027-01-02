@@ -21,6 +21,8 @@ interface BunRun {
   workers: string[];
   /** The fixture modules shell blocks ran on Bun, in order. */
   fixtures: string[];
+  /** The controlled agent peers that ran on Bun, in order. */
+  peers: string[];
 }
 
 function* executable(name: string): Operation<string> {
@@ -36,7 +38,7 @@ function assertGone(pid: number, what: string) {
  * Runs one document on the Bun source CLI and proves what it left behind.
  *
  * `bun` on this run's PATH records its process before becoming the real one, and
- * `deno` refuses, so a nested launch on the other runtime cannot pass unseen.
+ * `deno` and `node` refuse, so a nested launch on another runtime cannot pass unseen.
  */
 export function* runOnBun(document: string): Operation<BunRun> {
   const directory = yield* until(realpath(yield* useTempDirectory("xmd-bench-bun-")));
@@ -54,7 +56,10 @@ export function* runOnBun(document: string): Operation<BunRun> {
         "bun",
         `printf '%s %s\\n' "$$" "$*" >> ${shellQuote(started)}\nexec ${shellQuote(bun)} "$@"`,
       ],
-      ["deno", `printf '%s\\n' "$*" >> ${shellQuote(refused)}\nexit 97`],
+      ...["deno", "node"].map((other) => [
+        other,
+        `printf '${other} %s\\n' "$*" >> ${shellQuote(refused)}\nexit 97`,
+      ]),
     ]) {
       const shim = join(bin, name);
       yield* writeTextFile(shim, `#!/bin/sh\n${script}\n`);
@@ -72,12 +77,13 @@ export function* runOnBun(document: string): Operation<BunRun> {
     }).join();
   });
   const log = `${result.stderr}\n${result.stdout}`;
-  const denoArguments = (yield* exists(refused)) ? yield* readTextFile(refused) : "";
-  assert.equal(denoArguments, "", `The Bun run launched Deno\n${log}`);
+  const refusals = (yield* exists(refused)) ? yield* readTextFile(refused) : "";
+  assert.equal(refusals, "", `The Bun run launched another runtime: ${refusals}\n${log}`);
 
   const launches: Launch[] = [];
   const workers: string[] = [];
   const fixtures: string[] = [];
+  const peers: string[] = [];
   for (const line of (yield* readTextFile(started)).trim().split("\n")) {
     const [, pid, command] = line.match(/^(\d+) (.*)$/) ?? [];
     assert.ok(pid && command, `Unreadable launch record: ${line}`);
@@ -88,8 +94,12 @@ export function* runOnBun(document: string): Operation<BunRun> {
     } else if (/ test-agent --connect |\/provider-requests-worker-/.test(command)) {
       workers.push(command);
     } else {
-      const module = command.match(/^--no-install --no-env-file (?:.*?\/)?([\w-]+\.ts) /)?.[1];
-      if (module !== undefined && module !== "bun.ts") {
+      const module = command.match(
+        /^--no-install --no-env-file (?:.*?\/)?([\w-]+\.(?:ts|cjs))(?: |$)/,
+      )?.[1];
+      if (module?.endsWith(".cjs")) {
+        peers.push(module);
+      } else if (module !== undefined && module !== "bun.ts") {
         fixtures.push(module);
       }
     }
@@ -104,5 +114,5 @@ export function* runOnBun(document: string): Operation<BunRun> {
     assert.notEqual(privateHome, home);
     assert.equal(yield* exists(privateHome), false, `${privateHome} outlived its test`);
   }
-  return { code: result.code, log, launches, workers, fixtures };
+  return { code: result.code, log, launches, workers, fixtures, peers };
 }

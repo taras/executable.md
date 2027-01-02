@@ -1420,8 +1420,9 @@ and share no checkout, terminal or saved state:
   document runs in exactly one lane per host. `journeys-1` also runs the driver
   exit and teardown suites under Deno, and `journeys-2` runs the Bun launch and
   Bun teardown suites under `bun test`. These four suites run nowhere else. The
-  Bun launch suite runs eleven journeys again from the Bun source entry,
-  including the seven whose shell blocks run a fixture module, with Deno refused.
+  Bun launch suite runs sixteen journeys again from the Bun source entry,
+  including the seven whose shell blocks run a fixture module and the eight that
+  launch a controlled agent peer, with Deno and Node refused.
 
 Both acceptance lanes run the `specs` directory target narrowed by
 `--pattern`, so each document runs once per host. The `product` lane escapes

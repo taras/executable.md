@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { basename, dirname, join } from "node:path";
 import { exists } from "@effectionx/fs";
 import { requestFile } from "./provider-requests.ts";
-import { bunCommand, denoCommand, root, sourceRuntime } from "./run.ts";
+import { bunCommand, denoCommand, peerCommand, root, sourceRuntime } from "./run.ts";
 
 const AGENT = "scripted";
 const Worker = createContext<{ name: string; command: string[] }>(
@@ -32,7 +32,7 @@ export default Plugin({
             yield* Worker.set({
               name: "bench-session-peer",
               command: [
-                "node",
+                ...(yield* peerCommand()),
                 fileURLToPath(new URL("../fixtures/reopen-sidekick.cjs", import.meta.url)),
                 "session-peer",
               ],

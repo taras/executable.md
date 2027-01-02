@@ -1,5 +1,7 @@
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import process from "node:process";
+import { clearInterval, setInterval } from "node:timers";
 import { createAcpxProvider } from "@executablemd/acp";
 import { registerAgentProvider } from "@executablemd/agent/api";
 import { Plugin } from "@executablemd/core/api";
@@ -43,13 +45,13 @@ const AUDITS = [
 function withdrawal(log: string): Promise<void> {
   return new Promise((resolve) => {
     const poll = setInterval(() => {
-      if (existsSync(join(Deno.cwd(), "withdraw-A"))) {
+      if (existsSync(join(process.cwd(), "withdraw-A"))) {
         clearInterval(poll);
         appendFileSync(log, JSON.stringify({ turn: "audit-A", withdrawn: true }) + "\n");
         resolve();
       }
     }, 50);
-    Deno.unrefTimer(poll);
+    poll.unref();
   });
 }
 
@@ -68,13 +70,13 @@ export default Plugin({
     if (command !== "repl") {
       return undefined;
     }
-    const log = join(Deno.cwd(), "permission-peer.log");
+    const log = join(process.cwd(), "permission-peer.log");
     writeFileSync(log, "");
     const fixture = createFakeAcp();
     for (const audit of AUDITS) {
       fixture.script({
         requestsTool: { command: audit.command, description: audit.description },
-        permissionChoices: existsSync(join(Deno.cwd(), "three-choices"))
+        permissionChoices: existsSync(join(process.cwd(), "three-choices"))
           ? [
               audit.choices[0],
               { optionId: "deny-with-note", name: "Decline with a note", kind: "reject_once" },

@@ -37,6 +37,7 @@ import {
 import { wheelSteps } from "./lib/wheel-pattern.ts";
 import {
   assertPinnedWorktree,
+  peerRun,
   prepareRun,
   root,
   sourceRun,
@@ -911,6 +912,7 @@ export default Plugin({
       yield* registerComponents([
         registration("Terminal", Terminal, dimensions, ["columns", "rows"]),
         registration("ReplBench.SidekickProvider.Record", RecordProviderRequests),
+        registration("ReplBench.PeerRun", peerRun),
         registration("ReplBench.SourceRun", sourceRun),
         registration("XMD.Build", XmdBuild, { checkout: string, expectedRevision: string }, [
           "checkout",

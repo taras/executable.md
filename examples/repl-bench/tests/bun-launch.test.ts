@@ -30,10 +30,25 @@ describe("Bun source launch", () => {
   });
 
   it("records provider requests from a Bun worker", function* () {
-    const { code, log, workers } = yield* runOnBun(`${journeys}/sidekick-messages.test.md`);
+    const { code, log, workers, peers } = yield* runOnBun(`${journeys}/sidekick-messages.test.md`);
     assert.equal(code, 0, log);
     assert.ok(workers.some((command) => command.includes("/provider-requests-worker-bun.ts ")));
+    assert.deepEqual([...new Set(peers)], ["reopen-sidekick.cjs"]);
   });
+
+  for (const [journey, peer] of [
+    ["model-settings", "peer.cjs"],
+    ["round-permission", "permission-sidekick.cjs"],
+    ["sidekick-loop", "loop-sidekick.cjs"],
+    ["sidekick-loop-order", "loop-sidekick.cjs"],
+    ["sidekick-spacing", "peer.cjs"],
+  ]) {
+    it(`runs the controlled agent peer of ${journey} on Bun`, function* () {
+      const { code, log, peers } = yield* runOnBun(`${journeys}/${journey}.test.md`);
+      assert.equal(code, 0, log);
+      assert.deepEqual([...new Set(peers)], [peer]);
+    });
+  }
 
   const prepared: [string, string[]][] = [
     ["failing-follow", ["save-parcel-decision.ts"]],
@@ -44,11 +59,16 @@ describe("Bun source launch", () => {
     ["parcel-sessions", ["seed-history.ts"]],
     ["parcel-round-scenarios", Array.from({ length: 7 }, () => "reopen-parcels.ts")],
   ];
+  const launched: Record<string, string[]> = {
+    "older-feedback": ["agent.cjs"],
+    "history-selection": ["reopen-sidekick.cjs"],
+  };
   for (const [journey, expected] of prepared) {
     it(`prepares the saved history for ${journey} on Bun`, function* () {
-      const { code, log, fixtures } = yield* runOnBun(`${journeys}/${journey}.test.md`);
+      const { code, log, fixtures, peers } = yield* runOnBun(`${journeys}/${journey}.test.md`);
       assert.equal(code, 0, log);
       assert.deepEqual(fixtures, expected);
+      assert.deepEqual([...new Set(peers)], launched[journey] ?? []);
     });
   }
 });
