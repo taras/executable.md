@@ -48,6 +48,60 @@ import * as runtime from "@executablemd/runtime/api";
 console.log(JSON.stringify({ core: Object.keys(core).sort(), runtime: Object.keys(runtime).sort() }));
 `;
 
+/** Imports every host adapter, then installs Bun's own and runs `<Typed />`. */
+const TYPED_CONSUMER = `
+import { collect, execute } from "@executablemd/core";
+import { ComponentModuleLoader } from "@executablemd/core/api";
+import * as bun from "@executablemd/core/host/bun";
+import * as deno from "@executablemd/core/host/deno";
+import * as node from "@executablemd/core/host/node";
+import { InMemoryStream } from "@executablemd/durable-streams";
+import { main } from "effection";
+
+await main(function* () {
+  const imported = (yield* ComponentModuleLoader.get()) === undefined ? "none" : "installed";
+  yield* bun.useBunComponentModuleLoader();
+  const output = yield* collect(
+    yield* execute({
+      path: "<eval>",
+      source: "<Typed />",
+      includes: [process.argv[2]],
+      stream: new InMemoryStream(),
+    }),
+  );
+  console.log(JSON.stringify({
+    imported,
+    installers: [
+      typeof bun.useBunComponentModuleLoader,
+      typeof deno.useDenoComponentModuleLoader,
+      typeof node.useNodeComponentModuleLoader,
+    ],
+    output: output.trim(),
+    modules: [
+      "@executablemd/core",
+      "@executablemd/core/api",
+      "@executablemd/core/host/bun",
+      "@executablemd/core/host/deno",
+      "@executablemd/core/host/node",
+      "@executablemd/durable-streams",
+    ].map((specifier) => import.meta.resolve(specifier)),
+  }));
+});
+`;
+
+const TYPED_HELPER = `
+export const value: string = "npm-typed-component";
+`;
+
+const TYPED_COMPONENT = `
+import { value } from "./helper.ts";
+
+export default function* () {
+  const typed: string = value;
+  return typed;
+}
+`;
+
 const GIT_API_TYPES = ["RepositoryApi", "GitApi", "GitQueryApi", "RepositoryContextApi"];
 const FORMER_GIT_API_TYPES = ["RepositoryCompositionApi", "GitCompositionApi"];
 
@@ -286,6 +340,28 @@ function* verifyPluginApis(consumer: string, env: Record<string, string>): Opera
     core: Object.keys(sourceCoreApi).toSorted(),
     runtime: Object.keys(sourceRuntimeApi).toSorted(),
   });
+}
+
+/** Importing a host adapter installs no component loader; installing Bun's runs `<Typed />`. */
+function* verifyTypedComponent(consumer: string, env: Record<string, string>): Operation<void> {
+  const components = yield* useTempDirectory("xmd-typed-");
+  yield* writeTextFile(join(components, "helper.ts"), TYPED_HELPER);
+  yield* writeTextFile(join(components, "Typed.ts"), TYPED_COMPONENT);
+  yield* writeTextFile(join(consumer, "typed-consumer.ts"), TYPED_CONSUMER);
+  const { modules, ...observed } = JSON.parse(
+    yield* runBun(consumer, ["--no-install", "typed-consumer.ts", components], env),
+  );
+  deepStrictEqual(observed, {
+    imported: "none",
+    installers: ["function", "function", "function"],
+    output: "npm-typed-component",
+  });
+  const packages = join(yield* until(realpath(consumer)), "node_modules");
+  const installed = pathToFileURL(packages + sep).href;
+  const elsewhere = modules.filter((url: string) => !url.startsWith(installed));
+  if (elsewhere.length > 0) {
+    throw new Error(`The typed consumer loaded uninstalled modules: ${elsewhere.join(", ")}`);
+  }
 }
 
 /** The installed Git Apis keep their vocabulary and compose with the source tree's copy. */
@@ -655,6 +731,7 @@ function* verify(version: string, tarballs: string): Operation<void> {
   );
   yield* runBun(consumer, ["--no-install", "consumer.ts"], env);
   yield* verifyPluginApis(consumer, env);
+  yield* verifyTypedComponent(consumer, env);
   yield* verifyGitApi(consumer);
   yield* verifyAgent(consumer, env);
   yield* verifyTerminal(consumer, env);
