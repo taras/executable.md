@@ -14,7 +14,7 @@ import { expect } from "@executablemd/test-support/expect";
 import { until } from "effection";
 import type { Operation } from "effection";
 
-import type { CompiledXmd } from "./compiled-xmd.ts";
+import type { CompiledXmd } from "../../lib/compiled-xmd.ts";
 
 /**
  * Every counter differs, and the per-model tally differs from the turn's own,
