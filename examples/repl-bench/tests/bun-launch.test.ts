@@ -34,4 +34,21 @@ describe("Bun source launch", () => {
     assert.equal(code, 0, log);
     assert.ok(workers.some((command) => command.includes("/provider-requests-worker-bun.ts ")));
   });
+
+  const prepared: [string, string[]][] = [
+    ["failing-follow", ["save-parcel-decision.ts"]],
+    ["round-editor-layout", ["reopen-parcels.ts"]],
+    ["older-feedback", ["seed-history.ts", "redeliver-feedback.ts"]],
+    ["history-selection", ["seed-history.ts", "seed-history.ts", "seed-history.ts"]],
+    ["history-round-reveal", ["reopen-parcels.ts"]],
+    ["parcel-sessions", ["seed-history.ts"]],
+    ["parcel-round-scenarios", Array.from({ length: 7 }, () => "reopen-parcels.ts")],
+  ];
+  for (const [journey, expected] of prepared) {
+    it(`prepares the saved history for ${journey} on Bun`, function* () {
+      const { code, log, fixtures } = yield* runOnBun(`${journeys}/${journey}.test.md`);
+      assert.equal(code, 0, log);
+      assert.deepEqual(fixtures, expected);
+    });
+  }
 });

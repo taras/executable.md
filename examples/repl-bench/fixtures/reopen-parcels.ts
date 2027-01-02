@@ -9,7 +9,7 @@ import { privateDataEnvironment } from "../lib/protocol.ts";
 
 // The first two events are one empty prefix Round. The remaining events are the
 // seven production admissions captured by the parcel-sessions terminal journey.
-const [home, location] = Deno.args;
+const [home, location] = process.argv.slice(2);
 const route = decodeLocation(location);
 if (!route.ok) {
   throw route.error;

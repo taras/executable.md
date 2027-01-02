@@ -14,7 +14,7 @@ import { privateDataEnvironment } from "../lib/protocol.ts";
 
 // Duplicate the exact receipt intent in the closed Bench execution before cold projection.
 await main(function* () {
-  const [home, location, entry] = Deno.args;
+  const [home, location, entry] = process.argv.slice(2);
   const route = decodeLocation(location);
   if (!route.ok) {
     throw route.error;

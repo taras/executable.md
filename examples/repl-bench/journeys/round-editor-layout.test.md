@@ -139,9 +139,10 @@
     </XMD.Repl>
     <Let as="home" value={seed.resume.home} />
     <Let as="location" value={seed.location} />
+    <ReplBench.SourceRun as="sourceRun" />
 
     ```sh exec
-    deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/reopen-parcels.ts" "{home}" "{location}"
+    {sourceRun} "{checkout}/examples/repl-bench/fixtures/reopen-parcels.ts" "{home}" "{location}"
     ```
 
     <XMD.Repl columns={160} rows={36} resume={seed.resume} waitTimeout="20s">
