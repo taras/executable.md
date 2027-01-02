@@ -4408,8 +4408,11 @@ function* durableImportComponent(
   }
 
   // Direct source and the executable namespace describe the same selection.
+  // A selected absolute path keeps its host path on every platform.
   if (selection.path.endsWith(".ts")) {
-    const absolutePath = `${process.cwd()}/${selection.path}`;
+    const absolutePath = isAbsolute(selection.path)
+      ? selection.path
+      : `${process.cwd()}/${selection.path}`;
     const mod = yield* loadModule(selection.content, pathToFileURL(absolutePath).href);
     return validateFunctionComponent(name, mod);
   }

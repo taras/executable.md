@@ -19,7 +19,7 @@ import { applicableTestFiles } from "../lib/test-files.ts";
 import { partitionTests } from "../lib/test-shards.ts";
 import { parseBenchHost, parseTestWeights, weightsFile } from "../lib/test-weights.ts";
 import { RELEASE_TARGETS } from "../lib/release-targets.ts";
-import { exclusions, RUNTIMES } from "../runtime-test-exclusions.ts";
+import { COMPILED_BINARY, RUNTIMES } from "../runtime-test-exclusions.ts";
 import type { Runtime } from "../runtime-test-exclusions.ts";
 
 const ROOT = new URL("../../", import.meta.url);
@@ -477,14 +477,8 @@ describe("the CI smoke job", () => {
           run.split("\n").some((line) => line.trim() === `bun test --timeout=300000 ${retained}`),
       ),
     ).toHaveLength(1);
-    const compiledOnly = exclusions.deno.filter(
-      ({ path }) =>
-        path !== retained &&
-        !STANDALONE_BUN_SUITES.includes(path) &&
-        exclusions.bun.some((entry) => entry.path === path),
-    );
-    expect(compiledOnly).toHaveLength(7);
-    for (const { path } of compiledOnly) {
+    expect(COMPILED_BINARY).toHaveLength(7);
+    for (const { path } of COMPILED_BINARY) {
       const command = `deno test --reporter=dot --allow-all --frozen ${path}`;
       const matches = smoke.steps
         .map((step, index) => ({ step, index }))
