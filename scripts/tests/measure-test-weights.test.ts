@@ -13,7 +13,7 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import matter from "gray-matter";
 import type { Operation } from "effection";
-import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
+import { ensureDir, exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import { cliRuntime, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
@@ -454,6 +454,9 @@ describe("the measurement command", () => {
   });
 });
 
+/** How every job launches the measurement command. */
+const WORKFLOW_LAUNCH = "bun --no-install --no-env-file scripts/measure-test-weights.ts";
+
 describe("the measurement workflow", () => {
   it("runs only when someone dispatches it", function* () {
     const { workflow } = yield* measurement();
@@ -478,7 +481,7 @@ describe("the measurement workflow", () => {
       const commands = job.steps.map((step) => step.run ?? "");
 
       const prepares = commands.findIndex((run) => run.includes("deno task setup"));
-      const measures = commands.findIndex((run) => run.includes("weights:measure"));
+      const measures = commands.findIndex((run) => run.includes(WORKFLOW_LAUNCH));
 
       expect(prepares).toBeGreaterThanOrEqual(0);
       expect(measures).toBeGreaterThan(prepares);
@@ -487,7 +490,7 @@ describe("the measurement workflow", () => {
 
   it("supplies every provenance value the command demands", function* () {
     for (const job of yield* measuringJobs()) {
-      const measures = stepRunning(job, "weights:measure");
+      const measures = stepRunning(job, WORKFLOW_LAUNCH);
       for (const variable of Object.values(PROVENANCE_VARIABLES)) {
         expect({
           variable,
@@ -540,17 +543,17 @@ describe("the measurement workflow", () => {
 
   /**
    * Assembly requires every record to agree on its toolchain, which jobs on
-   * the same wrong Bun would. So every job sets up the pinned
-   * one, whichever runtime it measures.
+   * the same wrong Bun would. So every job sets up the pinned one, whichever
+   * runtime it measures, and assembly runs on it too.
    */
-  it("sets up the pinned Bun once in every measuring job and not in assembly", function* () {
+  it("sets up the pinned Bun once in every job", function* () {
     const jobs = yield* workflowJobs();
     const setups = Object.entries(jobs).flatMap(([id, job]) =>
       job.steps.filter((step) => step.uses?.includes("setup-bun")).map((setup) => ({ id, setup })),
     );
 
     expect(setups).toEqual(
-      ["measure", "measure-journeys"].map((id) => ({
+      ["measure", "measure-journeys", "assemble"].map((id) => ({
         id,
         setup: {
           uses: "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
@@ -562,10 +565,10 @@ describe("the measurement workflow", () => {
     expect(jobs.measure.strategy.matrix).toEqual({ runtime: [...RUNTIMES] });
   });
 
-  it("measures nothing on another Bun, and records the version it checked", function* () {
-    const { measure: measuring, "measure-journeys": journeys } = yield* workflowJobs();
-    for (const job of [measuring, journeys]) {
-      const { run = "", ...step } = stepRunning(job, "weights:measure");
+  it("runs nothing on another Bun, and records the version it checked", function* () {
+    const { measure: measuring, "measure-journeys": journeys, assemble } = yield* workflowJobs();
+    for (const job of [measuring, journeys, assemble]) {
+      const { run = "", ...step } = stepRunning(job, WORKFLOW_LAUNCH);
       for (const { if: condition, continueOnError } of [job, step]) {
         expect({ condition, continueOnError }).toEqual({});
       }
@@ -573,17 +576,25 @@ describe("the measurement workflow", () => {
       expect("WEIGHTS_BUN" in step.env).toBe(false);
       expect(run.match(/WEIGHTS_BUN=.*/g)).toEqual(['WEIGHTS_BUN="$(bun --version)"']);
     }
-    const { run = "" } = stepRunning(measuring, "weights:measure");
-    const { run: journeysRun = "" } = stepRunning(journeys, "weights:measure");
+    const { run = "" } = stepRunning(measuring, WORKFLOW_LAUNCH);
+    const { run: journeysRun = "" } = stepRunning(journeys, WORKFLOW_LAUNCH);
+    const { run: assembleRun = "" } = stepRunning(assemble, WORKFLOW_LAUNCH);
+    // What the command and its test processes see: the three recorded versions,
+    // and the `tsx` the Node corpus is launched through, which only the
+    // checkout's own `node_modules/.bin` supplies.
+    const measured = "deno 2.9.5|v22.23.4|1.5.0|prepared tsx";
     const rows = [
       ...RUNTIMES.map((runtime) => ({
         args: `${runtime}`,
         script: run.replace("${{ matrix.runtime }}", runtime),
+        sees: measured,
       })),
       ...BENCH_HOSTS.map((host) => ({
         args: `journeys ${host}`,
         script: journeysRun.replace("${{ matrix.host }}", host),
+        sees: measured,
       })),
+      { args: "assemble", script: assembleRun, sees: "|||" },
     ];
 
     const outcomes: [string, string, boolean][] = [
@@ -592,18 +603,20 @@ describe("the measurement workflow", () => {
       ["unavailable", "exit 127", false],
       ["failed lookup", "echo 1.5.0; exit 1", false],
     ];
-    for (const { args, script } of rows) {
+    for (const { args, script, sees } of rows) {
       for (const [label, bun, measures] of outcomes) {
         const directory = yield* useTempDirectory("measure-workflow-");
         const launched = join(directory, "launched");
         const commands = {
-          bun,
-          node: "echo v22.23.4",
-          deno: [
-            'if [ "$1" = --version ]; then echo "deno 2.9.5"; exit; fi',
-            `echo "$*|$WEIGHTS_DENO|$WEIGHTS_NODE|$WEIGHTS_BUN" >> '${launched}'`,
+          bun: [
+            `if [ "$1" = --version ]; then ${bun}; exit; fi`,
+            `echo "$*|$WEIGHTS_DENO|$WEIGHTS_NODE|$WEIGHTS_BUN|$(tsx 2>/dev/null)" >> '${launched}'`,
           ].join("\n"),
+          node: "echo v22.23.4",
+          deno: 'echo "deno 2.9.5"',
+          "node_modules/.bin/tsx": 'echo "prepared tsx"',
         };
+        yield* ensureDir(join(directory, "node_modules", ".bin"));
         for (const [name, body] of Object.entries(commands)) {
           yield* writeTextFile(join(directory, name), `#!/bin/sh\n${body}\n`);
           yield* exec("chmod", { arguments: ["+x", join(directory, name)] }).expect();
@@ -613,6 +626,7 @@ describe("the measurement workflow", () => {
         // Bun, and a developer's own could put the real tools back on `PATH`.
         const { code } = yield* exec("/bin/bash", {
           arguments: ["-e", "-c", script],
+          cwd: directory,
           env: { PATH: `${directory}:/usr/bin:/bin`, HOME: directory, RUNNER_TEMP: directory },
         }).join();
 
@@ -626,7 +640,7 @@ describe("the measurement workflow", () => {
           label,
           succeeds: measures,
           launched: measures
-            ? `task weights:measure ${args} ${directory}/measurements|deno 2.9.5|v22.23.4|1.5.0\n`
+            ? `${WORKFLOW_LAUNCH.slice("bun ".length)} ${args} ${directory}/measurements|${sees}\n`
             : undefined,
         });
       }
@@ -651,8 +665,8 @@ describe("the measurement workflow", () => {
 
     expect(matrix.runtime).toEqual([...RUNTIMES]);
     expect(measuring.strategy["fail-fast"]).toBe(false);
-    expect(stepRunning(measuring, "weights:measure").run).toContain(
-      'deno task weights:measure ${{ matrix.runtime }} "$RUNNER_TEMP/measurements"',
+    expect(stepRunning(measuring, WORKFLOW_LAUNCH).run).toContain(
+      `${WORKFLOW_LAUNCH} \${{ matrix.runtime }} "$RUNNER_TEMP/measurements"`,
     );
   });
 
@@ -662,7 +676,7 @@ describe("the measurement workflow", () => {
       object((yield* document(WORKFLOW)).jobs, "workflow.jobs")["measure-journeys"],
       "workflow.jobs.measure-journeys",
     );
-    const measures = stepRunning(journeys, "weights:measure");
+    const measures = stepRunning(journeys, WORKFLOW_LAUNCH);
 
     expect(journeys.needs).toBeUndefined();
     expect(journeys.strategy).toEqual({
@@ -673,7 +687,7 @@ describe("the measurement workflow", () => {
     expect(raw["runs-on"]).toEqual("${{ matrix.host }}");
     expect(measures.env.WEIGHTS_RUNNER).toEqual("${{ matrix.host }}");
     expect(measures.run).toContain(
-      'deno task weights:measure journeys ${{ matrix.host }} "$RUNNER_TEMP/measurements"',
+      `${WORKFLOW_LAUNCH} journeys \${{ matrix.host }} "$RUNNER_TEMP/measurements"`,
     );
   });
 
@@ -711,7 +725,7 @@ describe("the measurement workflow", () => {
 
   it("finishes inside its execution budget", function* () {
     const { measure: measuring, "measure-journeys": journeys, assemble } = yield* workflowJobs();
-    const step = stepRunning(measuring, "weights:measure");
+    const step = stepRunning(measuring, WORKFLOW_LAUNCH);
     if (measuring.timeout === undefined || assemble.timeout === undefined) {
       throw new Error("every job carries its own timeout");
     }
@@ -727,7 +741,7 @@ describe("the measurement workflow", () => {
     expect(step.timeout).toBeGreaterThanOrEqual(LONGEST_OBSERVED_RUNTIME_MINUTES * 1.25);
 
     // The journeys run beside the runtimes and never extend the run.
-    const bench = stepRunning(journeys, "weights:measure").timeout ?? 0;
+    const bench = stepRunning(journeys, WORKFLOW_LAUNCH).timeout ?? 0;
     expect(bench).toBeGreaterThanOrEqual(LONGEST_OBSERVED_JOURNEYS_MINUTES * 1.25);
     expect(journeys.timeout).toBeGreaterThan(bench);
     expect(journeys.timeout).toBeLessThanOrEqual(measuring.timeout);
@@ -761,7 +775,7 @@ describe("the measurement workflow", () => {
     if (measurement === undefined || journals === undefined) {
       throw new Error("measurement and journal uploads are required");
     }
-    const measure = stepRunning(measuring, "weights:measure");
+    const measure = stepRunning(measuring, WORKFLOW_LAUNCH);
     expect(measuring.steps.indexOf(measurement)).toBeGreaterThan(measuring.steps.indexOf(measure));
     expect(measuring.steps.indexOf(journals)).toBeGreaterThan(measuring.steps.indexOf(measurement));
     expect(measurement.with.path).toEqual(
@@ -804,13 +818,13 @@ describe("the measurement workflow", () => {
     expect(download?.with.pattern).toEqual("test-weights-*-attempt-${{ github.run_attempt }}");
     expect(download?.with.path).toEqual("${{ runner.temp }}/measurements");
 
-    const assembles = stepRunning(assemble, "weights:measure assemble");
-    expect(assembles.run).toEqual('deno task weights:measure assemble "$RUNNER_TEMP/measurements"');
+    const assembles = stepRunning(assemble, `${WORKFLOW_LAUNCH} assemble`);
+    expect(assembles.run).toContain(`${WORKFLOW_LAUNCH} assemble "$RUNNER_TEMP/measurements"`);
     expect(assembles.env.WEIGHTS_COMMIT).toContain("github.sha");
     expect(assembles.env.WEIGHTS_RUN_URL).toContain("github.run_id");
     expect(assembles.env.WEIGHTS_ATTEMPT).toContain("github.run_attempt");
     expect(assembles.env.WEIGHTS_RUNNER).toEqual(
-      stepRunning(measuring, "weights:measure").env.WEIGHTS_RUNNER,
+      stepRunning(measuring, WORKFLOW_LAUNCH).env.WEIGHTS_RUNNER,
     );
   });
 });

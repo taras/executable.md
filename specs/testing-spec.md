@@ -998,12 +998,15 @@ other than the host's key, and a Deno version string that names another
 platform. A file without the section is valid.
 
 `weights:measure` is the only command that writes it: it measures, then
-assembles. The [dispatched workflow](#ci-topology) runs it as
-`deno task weights:measure`. In a prepared checkout Bun runs the same command,
-with the same arguments, records and refusals, as
+assembles. The [dispatched workflow](#remeasurement-and-calibration) runs it
+under Bun, as
 `bun --no-install --no-env-file scripts/measure-test-weights.ts`; without
-`--no-env-file`, Bun would read provenance from a `.env` file. Under both, a
-missing provenance value is refused before any test process starts.
+`--no-env-file`, Bun would read provenance from a `.env` file. In a prepared
+checkout `deno task weights:measure` runs the same command, with the same
+arguments, records and refusals. Under both, a missing provenance value is
+refused before any test process starts. The Node corpus is launched through
+`tsx`, so measuring it needs the checkout's `node_modules/.bin` on `PATH`:
+`deno task` adds that directory, and a Bun launch must be given it.
 
 `weights:measure <runtime> <directory>` measures one runtime. It runs each
 applicable file alone, in sorted order, through that runtime's exact one-file
@@ -1468,8 +1471,9 @@ Remeasure after any change to a corpus, the exclusions, or a runner command.
 A hosted `workflow_dispatch` produces the measurement on the runner CI uses.
 Each runtime is measured in its own job, serially within it, and uploads its
 record as `test-weights-<runtime>-attempt-<attempt>` however the job ended.
-Every measuring job, whichever runtime it measures, pins Bun 1.5.0 and refuses
-any other before it measures. The Bun version it records is the one it checked.
+Every job pins Bun 1.5.0 and refuses any other before it runs the measurement
+command, which runs under that Bun whichever runtime is measured. The Bun version
+a measuring job records is the one it checked.
 The journeys are measured beside the runtimes, in one job on each host, with the
 checkout path, preparation and environment of the `repl-bench` job. Each uploads
 its record as `test-weights-journeys-<host>-attempt-<attempt>`, and on failure or
