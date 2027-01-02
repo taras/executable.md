@@ -179,6 +179,10 @@ jobs:
           artifact="$RUNNER_TEMP/rehearsal-native/$ARTIFACT"
           cp "$binary" "$artifact"
           bun --no-install --no-env-file scripts/smoke-documentation.ts "$artifact"
+      - name: Check ownership against the published Deno-built release
+        env:
+          XMD_REHEARSAL_CANDIDATE: ${{ runner.temp }}/rehearsal-native/${{ matrix.artifact }}
+        run: bun test --timeout=300000 ./scripts/tests/bun-previous-release-ownership.test.ts
       - name: Run the candidate without a JavaScript runtime on PATH
         if: runner.os != 'Windows'
         shell: bash

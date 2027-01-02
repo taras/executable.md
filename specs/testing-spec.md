@@ -1353,7 +1353,10 @@ diagnostics. Three cover REPL issues, push and repositories.
 The required `standalone-bun` job is a `fail-fast: false` matrix of the release
 targets, each on its own native runner. It runs `bun-standalone.test.ts`,
 `bun-session-ownership.test.ts` and `bun-sidekick-sessions.test.ts` from
-`scripts/tests/` outside the runtime matrices. Sidekick drives POSIX
+`scripts/tests/` outside all three shard matrices. The previous-release suite
+runs on every native target in the Bun release rehearsal, against the pinned
+[Deno-built v0.16.0 executable](release-process-spec.md#the-standalone-bun-build)
+published for that target. Sidekick drives POSIX
 terminals and signals and runs only on macOS and Linux. Two rows of
 `bun-standalone.test.ts` read process groups and process state to establish
 that an invocation settles the subprocesses it owns, so they run on every row

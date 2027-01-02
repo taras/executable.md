@@ -934,7 +934,7 @@ jobs:
   # running there, so every row builds and runs natively.
   #
   # The four suites run here and in no `test-bun` shard. The second one's subject
-  # is a lock probe; the last two drive the standalone `xmd` itself, which takes
+  # is a lock probe; the other three drive the standalone `xmd` itself, which takes
   # that lock for agent sessions and for nothing else. The last one works through
   # POSIX terminals and signals, so Windows runs the other three.
   standalone-bun:

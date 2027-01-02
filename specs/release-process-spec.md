@@ -1269,6 +1269,35 @@ two-member `agentArgv`, continuation of a legacy string-only record without
 `agentArgv`, live Deno-owner contention refusal, and explicit current-revision
 recovery after the owner dies.
 
+The Bun release rehearsal runs `scripts/tests/bun-previous-release-ownership.test.ts`
+on every native target against the exact candidate it built. It meets the executable people
+already have: v0.16.0, a published release Deno compiled. Every row downloads its own
+target's published asset, and `scripts/lib/deno-built-release.ts` pins the length
+and SHA-256 of all five, so the release's `checksums.txt` is not what admits the
+bytes. The two executables share one disposable home and reach one session through
+`xmd run`, with no terminal, and each derives its key itself. One build creates the
+session and then holds a turn open. The other inspects the same record; neither
+can force its recovery, and a turn from the other is refused. Once the owner is
+killed, the other still refuses a turn, and refuses a recovery that expects any
+revision but the record's own; the one that names it succeeds. Both then continue the
+same provider conversation on its original route. Each build takes each part.
+
+The two builds answer for Claude differently. v0.16.0 installs and runs the packaged
+adapter, which needs Node and npm on `PATH`. The standalone executable runs the
+worker it carries, under that adapter's released coordinate. Both launch the same
+Bun-compiled double of the Claude CLI.
+
+That coordinate includes the digest of the packaged Claude snapshot, and the session
+key is derived from it. The builds therefore meet on one session only while this
+repository's snapshot is the one v0.16.0 carries. The suite is an intentional
+compatibility tripwire for that: changing the Claude snapshot fails it on every row,
+because the new build no longer finds the sessions people made with v0.16.0. Such a
+change decides what happens to those sessions before it changes this suite.
+
+This suite says nothing about the Deno host at the revision under test, which
+`bun-session-ownership.test.ts` covers. Its peer stays at v0.16.0 while the release
+rehearsal's previous release moves forward.
+
 `scripts/tests/bun-sidekick-sessions.test.ts` moves a real chat on every macOS and
 Linux row. It moves a retained Claude and a retained Codex Sidekick
 chat from Deno to the executable and back in real terminals. With a Claude turn

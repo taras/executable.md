@@ -272,15 +272,23 @@ const BUN_GRAPH: RuntimeExclusion = {
   issue: DERIVED_SCOPE,
 };
 
-const RELEASE_REHEARSAL: RuntimeExclusion = {
-  path: "scripts/tests/bun-retained-release.test.ts",
-  reason:
-    "the release rehearsal supplies published native executables and a Bun candidate to exercise retained REPL state and installation replacement on macOS and Linux",
-  issue: "https://github.com/taras/executable.md/issues/1834",
-};
+const RELEASE_REHEARSAL: RuntimeExclusion[] = [
+  {
+    path: "scripts/tests/bun-previous-release-ownership.test.ts",
+    reason:
+      "the release rehearsal supplies the published Deno-built executable and a Bun candidate on every native target to prove session ownership across versions",
+    issue: "https://github.com/taras/executable.md/issues/1834",
+  },
+  {
+    path: "scripts/tests/bun-retained-release.test.ts",
+    reason:
+      "the release rehearsal supplies published native executables and a Bun candidate to exercise retained REPL state and installation replacement on macOS and Linux",
+    issue: "https://github.com/taras/executable.md/issues/1834",
+  },
+];
 
 export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
-  deno: [...COMPILED_BINARY, ...BUN_STANDALONE, BUN_GRAPH, RELEASE_REHEARSAL],
+  deno: [...COMPILED_BINARY, ...BUN_STANDALONE, BUN_GRAPH, ...RELEASE_REHEARSAL],
   node: [
     ...DENO_ONLY_TOOLING,
     ...NODE_ONLY_REPOSITORY_PROVIDER,
@@ -305,9 +313,9 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
     ...COMPILED_BINARY,
     ...BUN_STANDALONE,
     BUN_GRAPH,
-    RELEASE_REHEARSAL,
+    ...RELEASE_REHEARSAL,
   ],
-  bun: [...DENO_ONLY_TOOLING, ...COMPILED_BINARY, ...BUN_TARGET_HOSTS, RELEASE_REHEARSAL],
+  bun: [...DENO_ONLY_TOOLING, ...COMPILED_BINARY, ...BUN_TARGET_HOSTS, ...RELEASE_REHEARSAL],
 };
 
 /** Node alone cannot run this one, so it belongs to no list Node shares with Bun. */

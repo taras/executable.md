@@ -90,6 +90,7 @@ describe("runtime exclusions", () => {
       "scripts/tests/bun-session-ownership.test.ts",
       "scripts/tests/bun-sidekick-sessions.test.ts",
       "packages/agent/tests/package-graph.test.ts",
+      "scripts/tests/bun-previous-release-ownership.test.ts",
       "scripts/tests/bun-retained-release.test.ts",
     ]);
   });
