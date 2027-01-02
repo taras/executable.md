@@ -20,7 +20,7 @@ import { chmod, readdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import * as os from "node:os";
-import { runCli } from "@executablemd/test-support/launch";
+import { cliRuntime, runCli } from "@executablemd/test-support/launch";
 
 interface World {
   /** Where the command runs, and where nothing of it should be left. */
@@ -42,7 +42,7 @@ interface World {
  */
 const AGENT_SOURCE = (log: string, options: string): string =>
   [
-    "#!/usr/bin/env node",
+    `#!/usr/bin/env ${cliRuntime() === "bun" ? "bun" : "node"}`,
     'const { appendFileSync } = require("node:fs");',
     `const record = (line) => appendFileSync(${JSON.stringify(log)}, line + "\\n");`,
     `const advertised = ${options};`,

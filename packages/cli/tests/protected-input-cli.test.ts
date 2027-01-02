@@ -7,7 +7,7 @@ import { until } from "effection";
 import { Stdio } from "@effectionx/process";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { runCli } from "@executablemd/test-support/launch";
+import { cliRuntime, runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { scoped } from "effection";
@@ -17,13 +17,14 @@ import { protectedInputPlugin, protectedInputChild } from "./support/protected-i
 
 function document(marked: boolean): string {
   const code = marked ? "Form.Secret" : "Form.Input";
+  const peer = cliRuntime() === "bun" ? shellQuote(process.execPath) : "node";
   return [
     `<Elicit as="otp"><${code} name="code" label="Code" required /><Form.Input name="public" label="public" required />Enter a code.</Elicit>`,
     "```ts eval",
     "const alias = otp.code; const copy = { values: [alias] };",
     "```",
     "```bash exec",
-    "npm_config_otp={otp.code} node child.cjs",
+    `npm_config_otp={otp.code} ${peer} child.cjs`,
     "```",
     "<Json value={otp} />",
   ].join("\n\n");
@@ -149,7 +150,7 @@ describe("BootstrapNpmPackage protected command spellings", () => {
     );
     yield* writeTextFile(
       join(root, "npm"),
-      "#!/usr/bin/env node\n" +
+      `#!/usr/bin/env ${cliRuntime() === "bun" ? "bun" : "node"}\n` +
         protectedInputChild(observer.url).replace("process accepted input", "{}"),
     );
     yield* until(chmod(join(root, "npm"), 0o700));
