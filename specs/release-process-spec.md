@@ -1105,7 +1105,10 @@ checkout lock and a push to a local origin,
 reopened REPL sessions covering mounts, files, issues, pushes, pull requests,
 managed Repositories and local Git, and two Codex documents in one named
 session that the executable answers for itself against a compiled script of the
-host CLI, with nothing materialized under `~/.xmd/adapters`. Two further rows
+host CLI, with nothing materialized under `~/.xmd/adapters`. Claude is answered
+the same way, and a Claude turn retains its exact usage in the journal a run asked
+for and nowhere when it asked for none
+([testing spec](testing-spec.md#claude-smoke-scripts-on-standalone-bun)). Two further rows
 ask whether an invocation that owns subprocesses returns. An ordinary run comes
 back once the command it owns has exited and both the standard output and the
 standard error it handed on have ended with it. The boundary is those two
