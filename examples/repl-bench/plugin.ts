@@ -35,7 +35,13 @@ import {
   type Size,
 } from "./lib/protocol.ts";
 import { wheelSteps } from "./lib/wheel-pattern.ts";
-import { assertPinnedWorktree, prepareRun, root, type PreparedBuild } from "./lib/run.ts";
+import {
+  assertPinnedWorktree,
+  prepareRun,
+  root,
+  sourceRuntime,
+  type PreparedBuild,
+} from "./lib/run.ts";
 import { observeEntry, entryStatuses } from "./lib/entry.ts";
 import { requestFile, readProviderRequests } from "./lib/provider-requests.ts";
 import { attachSidekick } from "./lib/sidekick.ts";
@@ -205,7 +211,11 @@ const XmdBuild: FunctionComponent = function* (props, invocation) {
     throw new Error("Use a paired <XMD.Build>");
   }
   const { checkout, expectedRevision } = buildProps.parse(props);
-  yield* Build.set({ checkout: resolve(yield* cwd(), checkout), expectedRevision });
+  yield* Build.set({
+    checkout: resolve(yield* cwd(), checkout),
+    expectedRevision,
+    runtime: yield* sourceRuntime(),
+  });
   return yield* content();
 };
 
