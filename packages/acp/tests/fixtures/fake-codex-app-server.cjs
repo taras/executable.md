@@ -469,9 +469,20 @@ function handle(message) {
     case "account/read":
       reply(message.id, { account: null, requiresOpenaiAuth: false });
       return;
-    case "skills/list":
-      reply(message.id, { data: [] });
+    case "account/login/start":
+      reply(message.id, { type: message.params?.type });
+      send({
+        jsonrpc: "2.0",
+        method: "account/login/completed",
+        params: { loginId: null, success: true, error: null },
+      });
       return;
+    case "skills/list": {
+      // `FAKE_CODEX_SKILLS` scripts the skills a client is offered as commands.
+      const skills = JSON.parse(process.env.FAKE_CODEX_SKILLS ?? "[]");
+      reply(message.id, { data: [{ cwd: process.cwd(), errors: [], skills }] });
+      return;
+    }
     case "model/list":
       reply(message.id, { data: CATALOG.data });
       return;
@@ -521,7 +532,9 @@ function handle(message) {
     }
     case "thread/read": {
       const threadId = message.params?.threadId ?? "thread-1";
-      reply(message.id, { thread: { id: threadId, title: null, turns: [] } });
+      // `FAKE_CODEX_HISTORY` scripts the turns a loaded thread already had.
+      const turns = JSON.parse(process.env.FAKE_CODEX_HISTORY ?? "[]");
+      reply(message.id, { thread: { id: threadId, title: null, turns } });
       return;
     }
     case "turn/start": {

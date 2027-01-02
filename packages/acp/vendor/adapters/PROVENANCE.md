@@ -264,7 +264,7 @@ unlaunchable selection refuses before a model prompt. Only the matching child
 receives the selected path; durable session records and parent environment do
 not. Explicit custom agent commands keep their selection.
 
-Fresh Claude materialization runs npm with `--omit=optional`. Only the remaining adapter dependencies are installed; the original SDK package and its platform executable packages are physically absent. Existing content-addressed
+Fresh Claude materialization runs the host's installer, npm or Bun, with `--omit=optional`. Only the remaining adapter dependencies are installed; the original SDK package and its platform executable packages are physically absent. Existing content-addressed
 caches are reused unchanged; the new snapshot has its own digest directory.
 
 ### Host Codex and fresh installation

@@ -1536,7 +1536,7 @@ The scripted executable reports a different number for every counter, and a
 per-model tally that differs from the turn's own, so a reading taken from the
 wrong counter or view fails.
 
-The installed-file check belongs to hosts that run the archive with Node. "AM
+The installed-file check belongs to hosts that run the archive. "AM
 Claude" in `packages/acp/tests/adapter-materialization.test.ts` installs the
 archive, compares the same files with the recipe, requires the SDK's absence and
 completes an exchange. It does not run the Deno binary, whose carried files

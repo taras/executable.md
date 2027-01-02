@@ -16,6 +16,7 @@ import { basename, join, resolve, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
+import { carriedArchiveProbe } from "./lib/carried-archive-probe.ts";
 import { gitApiProbe } from "./lib/git-api-probe.ts";
 import { expectPackagedPlan } from "./lib/packaged-plan-catalog.ts";
 import { TTY_GENERATED_OUTPUT } from "./lib/prepared.ts";
@@ -680,6 +681,17 @@ function* verifyTestAgent(installed: InstalledXmd): Operation<void> {
   }
 }
 
+/** The one check whose CLI reaches the registry, for each archive's dependencies. */
+function* verifyCarriedArchives({ bin }: InstalledXmd, installedCli: string): Operation<void> {
+  const { bunAdapterArchives } = yield* until(
+    import(pathToFileURL(join(installedCli, "esm/src/bun-adapter-archives.js")).href),
+  );
+  yield* carriedArchiveProbe({
+    launch: z.array(z.string()).parse(bunAdapterArchives(process.execPath).launch),
+    ask: (args, cwd, env) => xmd({ bin, env }, cwd, args),
+  });
+}
+
 /** The installed core declares, resolves and imports the query engine the workspace pins. */
 function* verifyQueryEngine(consumer: string): Operation<void> {
   const core = yield* until(realpath(join(consumer, "node_modules/@executablemd/core")));
@@ -824,6 +836,7 @@ function* verify(version: string, tarballs: string): Operation<void> {
   yield* verifyStdin(installed);
   yield* verifyRelaunch(installed);
   yield* verifyTestAgent(installed);
+  yield* verifyCarriedArchives(installed, installedCli);
   const help = yield* runInstalled(installed, consumer, ["syntax", "Plan"]);
   if (!help.includes("### `<Plan>`") || !help.includes("Generate program text from a prompt.")) {
     throw new Error("Installed xmd did not describe its packaged Plan component");

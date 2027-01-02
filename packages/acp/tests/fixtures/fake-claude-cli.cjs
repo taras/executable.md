@@ -379,7 +379,8 @@ process.stdin.on("data", (chunk) => {
           subtype: "success",
           request_id: message.request_id,
           response: {
-            commands: [],
+            // `FAKE_CLAUDE_COMMANDS` scripts the slash commands this CLI offers.
+            commands: JSON.parse(process.env.FAKE_CLAUDE_COMMANDS ?? "[]"),
             agents: [],
             output_style: "default",
             available_output_styles: ["default"],

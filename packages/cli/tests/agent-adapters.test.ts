@@ -371,7 +371,8 @@ function* assemblyInputs(
  *
  * A host's own Node always wins. Under Bun, a `node` that is the running Bun
  * follows it, so a host without Node can still run the peer. That stands in for
- * the peer's interpreter only: a carried adapter still requires Node.
+ * the peer's interpreter only: these cases launch the default vector, and the Bun
+ * hosts' own is `bun-adapter-archives.test.ts`.
  */
 function* peerPath(root: string): Operation<string> {
   const fallback = join(root, "node-fallback");

@@ -1916,16 +1916,43 @@ Each carried adapter keeps two representations of that same invocation. Live
 probing and session execution pass a structured argument vector to ACPX so
 spaces and platform path separators survive without command-line splitting or
 Windows raw-string refusal; where this host runs the archive that vector is the
-two members `["node", <entry>]`, and the adapter entry is separate from the
+host's launcher followed by the entry, and the adapter entry is separate from the
 host-selected `claude` or `codex` CLI executable that the adapter launches
 privately. Session keys, ownership tuples, construction routes, usage
 attribution and host selector matching retain the released quoted command
 spelling `node "<entry>"` whatever this host executes, keeping existing
-placement and ownership intact across releases.
+placement and ownership intact across releases. The `agent_argv` a session saves
+is `["node", <entry>]` for the same reason.
+
+A host states what installs an archive and what launches it:
+
+| Host | Installs with | Launches with |
+| --- | --- | --- |
+| Deno and Node | `npm install` | `node <entry>` |
+| Bun, from source or from the npm package | `<this Bun> install` | `<this Bun> --no-install --no-env-file --config=<null device> <entry>` |
+
+A Bun host needs no Node and no npm. It installs the same archive bytes under the
+same digest and runs the same entry, so sign-in, MCP servers, slash commands and
+replayed history are the archive's own there. Every host omits development
+dependencies, and Claude's optional ones. The provider's own executable keeps
+whatever requirements it has: a `codex` or `claude` that is a Node script still
+needs Node.
+
+An adapter starts in the project its conversation is about. Bun reads a `.env`
+and a `bunfig.toml` from the directory it starts in, so the launcher turns both
+off and the archive reads what it reads under Node. The installed files are
+copies with one layout, whatever a person's own Bun settings choose: no edit to
+one reaches Bun's shared cache, where a later installation would read it.
+
+An installation that fails names the provider and the installer's own error,
+leaves nothing under `~/.xmd/adapters`, and refuses that agent. A later
+invocation installs again. An installed archive is used without a registry, and a
+session either kind of host saved continues on the other, including one saved
+before records carried a vector.
 
 A build may answer for a carried provider itself instead of running its archive.
 Codex and Claude inside the compiled Bun executable are those providers: the
-executable carries no Node to run either archive with, so each one's live vector
+executable is not a Bun that can install or run either archive, so each one's live vector
 is the four members
 `[<this executable>, "__xmd-acp-bridge", <provider>, "xmd-bridge@<release>+<program>+<snapshot sha256>"]`
 and neither provider materializes anything under `~/.xmd/adapters`. The last member
@@ -1935,8 +1962,8 @@ release, program and snapshot digest, and refuses every other one. `<program>`
 is the digest of the sources the worker is compiled from, which a release cannot
 state on its own — two builds of one release can carry different workers, and
 without it a copy would answer a launch the copy it replaced had written. It
-covers the worker's own sources rather than every module they import. Every deployed host
-that has Node keeps running the archive, and because the released coordinate
+covers the worker's own sources rather than every module they import. Every other
+host runs the archive, and because the released coordinate
 still owns keys, routes, selector matching and the `agent_command` a session
 saves, a session the worker opened reopens against the carried archive and the
 reverse.

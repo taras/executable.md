@@ -24,6 +24,7 @@ import { importPluginModule } from "./host-plugin-modules.ts";
 import type { PromptUsageHost } from "@executablemd/acp";
 import type { UpgradeAssembly } from "./upgrade.ts";
 import { useBunMachineSessions } from "./session-coordinator.ts";
+import { bunAdapterArchives } from "./bun-adapter-archives.ts";
 import { installBunEvalModules } from "./bun-eval-modules.ts";
 import { useBunService } from "./bun-service.ts";
 import { isCredentialHelperMode, runCredentialHelper } from "@executablemd/git/credential-helper";
@@ -39,8 +40,8 @@ import { replRepositoryPlugin } from "./repl/repositories/plugin.ts";
  *
  * The build that puts a worker here is what knows which XMD release it is, so
  * the workers and that release are one value. A copy that states none runs every
- * carried adapter from its archive with `node`, which is what every host but the
- * standalone executable does.
+ * carried adapter from its archive, which is what every host but the standalone
+ * executable does.
  */
 export interface AcpBridgeWorkers {
   /**
@@ -204,6 +205,10 @@ export async function runBunHost(host: BunHost): Promise<void> {
         {
           ...useBunMachineSessions(),
           ...(bridges === undefined ? {} : { adapterBridges: bridges }),
+          // A standalone executable is not a Bun that can install or run one.
+          ...(host.binary === undefined
+            ? { adapterArchives: bunAdapterArchives(process.execPath) }
+            : {}),
           ...(host.usage === undefined ? {} : { usage: host.usage }),
         },
         { install: () => useBunRepl(host.command, { binary: host.binary, helper: host.helper }) },
