@@ -146,6 +146,9 @@ function* verifyAgent(consumer: string, env: Record<string, string>): Operation<
   deepStrictEqual(Object.keys(Object(agent.exports)).toSorted(), ["./api", "./host"]);
   yield* writeTextFile(join(consumer, "agent-entries.ts"), AGENT_CONSUMER);
   const published = JSON.parse(yield* runBun(consumer, ["--no-install", "agent-entries.ts"], env));
+  if (!published.api?.includes("Agent") || !published.host?.includes("installAgentComponents")) {
+    throw new Error("Installed Agent entrypoints are missing their public operations");
+  }
   deepStrictEqual(published, {
     api: Object.keys(sourceAgentApi).toSorted(),
     host: Object.keys(sourceAgentHost).toSorted(),

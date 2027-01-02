@@ -962,9 +962,9 @@ From a directory outside the consumer, the installed CLI's `syntax --json` lists
 `<Plan>` once, with the SHA-256 of the source tree's `Plan.md`, and lists none of
 the private components it is built from.
 
-The verifier also proves the query engine arrives: the installed core declares the exact version the workspace
-pins, resolves that version and keeps the dynamic import that loads it. The
-installed CLI then runs [the query
+The verifier also proves the query engine arrives: the installed core declares
+the exact version the workspace pins, resolves that version and keeps the
+dynamic import that loads it. The installed CLI then runs [the query
 document](testing-spec.md#the-query-document-on-bun) from a directory holding
 nothing else, with no `yq` on `PATH`. Only installation uses the registry to
 resolve external dependencies.
