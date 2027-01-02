@@ -464,6 +464,15 @@ describe("release.yml builds through the rehearsal pipeline", () => {
     expect(release).not.toContain("scripts/compile.ts");
     expect(release).not.toContain("deno compile");
   });
+
+  it("runs the registry-reaching archive consumer only in the release rehearsal", function* () {
+    const prepare = jobOf(yield* rehearsalWorkflow(), "prepare");
+    const verifying = prepare.steps.filter((step) => step.run?.includes("verify-npm-bun.ts"));
+    expect(verifying).toHaveLength(1);
+    expect(verifying[0]?.run).toContain(
+      'scripts/verify-npm-bun.ts "$VERSION" "$RUNNER_TEMP/rehearsal-npm/tarballs" --carried-archives',
+    );
+  });
 });
 
 /**

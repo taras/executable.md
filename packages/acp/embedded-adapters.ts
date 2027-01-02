@@ -28,6 +28,7 @@ export {
   overlaidAdapterRegistry,
 } from "./src/adapter-snapshots.ts";
 export type {
+  AdapterArchives,
   AdapterBridges,
   EmbeddedAdapters,
   EmbeddedAdapterSnapshot,

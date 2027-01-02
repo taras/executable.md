@@ -196,6 +196,7 @@ const STANDALONE_BUN_SUITES = [
   "scripts/tests/bun-session-ownership.test.ts",
   "scripts/tests/bun-sidekick-sessions.test.ts",
 ];
+const WINDOWS_ARCHIVE_SUITE = "packages/cli/tests/bun-adapter-archives.test.ts";
 
 /** The three sharded runtime jobs, by job ID. */
 const RUNTIME_JOBS: Record<string, Runtime> = {
@@ -1178,6 +1179,7 @@ describe("the standalone Bun job", () => {
       STANDALONE_BUN_MARKDOWN,
       STANDALONE_BUN_TTY,
       STANDALONE_BUN_GHOSTTY,
+      `bun test --timeout=300000 ${WINDOWS_ARCHIVE_SUITE}`,
       ...STANDALONE_BUN_SUITES.map((path) => `bun test --timeout=300000 ./${path}`),
       ...separateCheckouts.map((step) => step.run),
     ]);
@@ -1192,7 +1194,9 @@ describe("the standalone Bun job", () => {
     const reached = "!cancelled() && steps.host.outcome == 'success'";
     expect(runs.map((step) => step.if)).toEqual([
       ...Array.from({ length: 4 }, () => undefined),
-      ...Array.from({ length: 6 }, () => `\${{ ${reached} }}`),
+      ...Array.from({ length: 3 }, () => `\${{ ${reached} }}`),
+      `\${{ ${reached} && runner.os == 'Windows' }}`,
+      ...Array.from({ length: 3 }, () => `\${{ ${reached} }}`),
       `\${{ ${reached} && runner.os != 'Windows' }}`,
       `\${{ ${reached} && runner.os != 'Windows' }}`,
       `\${{ ${reached} && runner.os == 'Windows' }}`,
@@ -2036,7 +2040,8 @@ describe("the standalone Bun job", () => {
     });
     const { steps } = matrixJob(parsed, JOB);
     expect(steps[at - 1]?.run).toBe(STANDALONE_BUN_TTY);
-    expect(steps[at + 1]?.run).toContain(STANDALONE_BUN_SUITES[0]);
+    expect(steps[at + 1]?.run).toBe(`bun test --timeout=300000 ${WINDOWS_ARCHIVE_SUITE}`);
+    expect(steps[at + 2]?.run).toContain(STANDALONE_BUN_SUITES[0]);
   });
 
   it("is the only Bun job that runs these suites", function* () {

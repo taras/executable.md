@@ -73,7 +73,7 @@ jobs:
         run: |
           set -euo pipefail
           bun --no-install --no-env-file scripts/build-npm-bun.ts "$VERSION" "$RUNNER_TEMP/rehearsal-npm"
-          bun --no-install --no-env-file scripts/verify-npm-bun.ts "$VERSION" "$RUNNER_TEMP/rehearsal-npm/tarballs"
+          bun --no-install --no-env-file scripts/verify-npm-bun.ts "$VERSION" "$RUNNER_TEMP/rehearsal-npm/tarballs" --carried-archives
       # These tarballs are what a tag publishes to npm, so on a production tag
       # build they are kept as long as GitHub will let the run be re-run at all
       # — 30 days — and a failed npm job inside that window finds the bytes it

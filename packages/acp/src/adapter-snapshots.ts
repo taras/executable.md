@@ -226,7 +226,7 @@ function tarballOf(snapshot: EmbeddedAdapterSnapshot): Uint8Array {
   return bytes;
 }
 
-/** Where one snapshot's entry point lands once npm has installed it. */
+/** Where one snapshot's entry point lands once the host has installed it. */
 function entryPoint(root: string, snapshot: EmbeddedAdapterSnapshot): string {
   return join(installedPackage(root, snapshot), "dist", "index.js");
 }
@@ -241,7 +241,7 @@ function legacyCommandFor(entry: string): string {
   return `node "${entry.replaceAll('"', '\\"')}"`;
 }
 
-/** The adapter package itself, as npm unpacked it from the snapshot. */
+/** The adapter package itself, as installed from the snapshot. */
 function installedPackage(root: string, snapshot: EmbeddedAdapterSnapshot): string {
   return join(root, snapshot.sha256, "node_modules", snapshot.package);
 }
@@ -249,7 +249,7 @@ function installedPackage(root: string, snapshot: EmbeddedAdapterSnapshot): stri
 /**
  * A digest over the adapter package's own installed content.
  *
- * The adapter, not its dependency tree. Those belong to npm, legitimately vary
+ * The adapter, not its dependency tree. Those belong to the installer, legitimately vary
  * between resolutions, and hashing them would make an ordinary reinstall look
  * like tampering. What this covers is the code this repository vendored and
  * this host executes.
@@ -279,7 +279,7 @@ function* contentDigest(directory: string): Operation<string> {
 }
 
 /**
- * Install the snapshot into `directory`, using npm's own resolution.
+ * Install the snapshot into `directory`, using the host installer's own resolution.
  *
  * A `file:` dependency rather than an unpacked tree, so the adapter's own
  * runtime dependencies are resolved the way they are for anybody installing it
@@ -291,6 +291,7 @@ function* install(
   directory: string,
   snapshot: EmbeddedAdapterSnapshot,
   bytes: Uint8Array,
+  installer: readonly string[],
 ): Operation<void> {
   yield* ensureDir(directory);
   const tarball = join(directory, "adapter.tgz");
@@ -309,19 +310,15 @@ function* install(
     )}\n`,
   );
 
-  // Quiet: npm narrates an install at length, and none of it is this run's
+  // Quiet: an installer narrates an install at length, and none of it is this run's
   // output. A failure's own stderr is read back and reported instead.
   const installed = yield* scoped(function* () {
     yield* useQuietProcessOutput();
     return yield* exec({
       command: [
-        "npm",
-        "install",
+        ...installer,
         "--omit=dev",
         ...(snapshot.provider === "claude" ? ["--omit=optional"] : []),
-        "--no-audit",
-        "--no-fund",
-        "--loglevel=error",
       ],
       cwd: directory,
     });
@@ -369,13 +366,33 @@ export interface AdapterBridges {
   readonly builds: Readonly<Partial<Record<string, string>>>;
 }
 
+/**
+ * The programs a host installs an adapter archive with and runs its entry with.
+ *
+ * Neither reaches anything durable: a session keeps the released coordinate and
+ * vector whichever programs a host states.
+ */
+export interface AdapterArchives {
+  /** Installs a directory's `package.json`, before the `--omit` options each archive needs. */
+  readonly install: readonly string[];
+  /** Runs an archive's entry, which follows as the last argument. */
+  readonly launch: readonly string[];
+}
+
+const NODE_ARCHIVES: AdapterArchives = {
+  install: ["npm", "install", "--no-audit", "--no-fund", "--loglevel=error"],
+  launch: ["node"],
+};
+
 /** What a host states about the adapters it creates, beside where they go. */
 export interface EmbeddedAdapterOptions extends EmbeddedAdapterObservers {
   /**
    * The providers this program answers for itself. A bridged provider is never
-   * put on disk; every other one is still run from its archive with `node`.
+   * put on disk; every other one is still run from its archive.
    */
   readonly bridges?: AdapterBridges;
+  /** How this host runs an archive. One that states nothing uses npm and `node`. */
+  readonly archives?: AdapterArchives;
 }
 
 /**
@@ -449,6 +466,7 @@ export function createEmbeddedAdapters(
   root: string,
   options: EmbeddedAdapterOptions = {},
 ): EmbeddedAdapters {
+  const archives = options.archives ?? NODE_ARCHIVES;
   const byProvider = new Map(
     EMBEDDED_ADAPTER_SNAPSHOTS.map((snapshot) => [snapshot.provider, snapshot]),
   );
@@ -707,7 +725,8 @@ export function createEmbeddedAdapters(
       const bridges = options.bridges;
       const bridge = bridges?.builds[snapshot.provider];
       if (bridges === undefined || bridge === undefined) {
-        return [snapshot.provider, Object.freeze({ legacyCommand, argv, live: argv })];
+        const live = Object.freeze([...archives.launch, entry]);
+        return [snapshot.provider, Object.freeze({ legacyCommand, argv, live })];
       }
       const live = [
         ...bridges.relaunch,
@@ -754,7 +773,7 @@ export function createEmbeddedAdapters(
         // and the rename still takes the staging tree with it.
         yield* ensure(() => rm(staging, { recursive: true, force: true }));
 
-        yield* install(staging, snapshot, bytes);
+        yield* install(staging, snapshot, bytes, archives.install);
         // Recorded from what was actually installed, so a later read compares
         // the bytes it is about to execute rather than a claim about them.
         const content = yield* contentDigest(join(staging, "node_modules", snapshot.package));
@@ -834,8 +853,9 @@ function carriedLaunchFor(
  *
  * `resolve` answers without touching the disk on both paths. For factory-built
  * embedded adapters whose command and entry path remain unchanged, it returns a
- * fresh copy of the vector this host launches, `["node", executablePath]` unless
- * the host serves that provider itself. That vector privately carries the
+ * fresh copy of the vector this host launches: its archive launcher and the entry,
+ * `["node", executablePath]` unless the host states another, or its own worker
+ * when the host serves that provider itself. That vector privately carries the
  * released quoted `command()` coordinate and the vector records keep, so
  * delegating registry
  * decorators (such as the REPL's headless-children wrapper) preserve XMD

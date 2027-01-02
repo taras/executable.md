@@ -24,6 +24,9 @@ export function* packagedDocuments(pkgDir: URL): Operation<string[]> {
     "src/components/components.md",
     "src/components.md",
     "src/composition/components.md",
+    // Not a document: the configuration a Bun host launches an adapter with,
+    // which ships the same way because no module imports it.
+    "src/adapter.bunfig.toml",
   ]) {
     if (yield* exists(new URL(relative, pkgDir))) {
       shipped.push(relative);

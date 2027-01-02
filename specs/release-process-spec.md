@@ -969,6 +969,13 @@ its source declares, names workspace siblings as `^<version>` and contains no
 Agent package exports `./api` and `./host` alone, and a consumer importing them
 by package name receives every name the source entrypoints export.
 
+The release rehearsal adds `--carried-archives` to this verifier. That mode
+installs the carried Claude and Codex archives through the installed CLI and
+checks their capabilities and saved-session continuation. It needs the package
+registry for their dependencies, so the pull-request standalone job runs the
+ordinary installed consumer without that mode. Its separate offline executable
+proof still denies outbound network access.
+
 The installed core and runtime packages export `./api` from `esm/api.js`, and a
 consumer importing each by package name receives every name its source
 entrypoint exports. From a directory outside the consumer, the installed CLI
@@ -1039,12 +1046,32 @@ itself as the `test-agent` worker. `smoke-test/plan-information` answers a
 read-only information request and prints the approved program. Nothing runs that
 program: the working directory holds no `planned.txt` afterwards.
 
+The installed CLI holds a conversation with Claude and with Codex through the
+[archives it carries](acp-client-spec.md#adapter-snapshots), each in a new home
+whose path has a space and with Bun and no Node or npm on `PATH`. The provider
+executables are scripted. For each provider:
+
+- a document that asks for no agent creates no `~/.xmd/adapters`;
+- an unreachable registry refuses the turn, names the provider and leaves
+  `~/.xmd/adapters` empty;
+- the next turn installs the one digest the source tree pins, prints nothing to
+  stderr and saves the released command and vector;
+- with the registry unreachable, a session saved without a vector and then the
+  same session with one each continue under the same identity; and
+- the archive it installed, started by the installed package's own launcher,
+  signs in, passes on an MCP server, lists and runs a slash command and replays
+  an earlier exchange. A `.env` and a `bunfig.toml` beside it have no effect.
+
+`scripts/tests/bun-source-archives.test.ts` holds the source entrypoint to the
+same journey.
+
 The verifier also proves the query engine arrives: the installed core declares
 the exact version the workspace pins, resolves that version and keeps the
 dynamic import that loads it. The installed CLI then runs [the query
 document](testing-spec.md#the-query-document-on-bun) from a directory holding
-nothing else, with no `yq` on `PATH`. Only installation uses the registry to
-resolve external dependencies.
+nothing else, with no `yq` on `PATH`. Only two things use the registry to resolve
+external dependencies: installing the packages, and the installed CLI installing
+an archive.
 
 `ci.yml` runs both commands on the Linux x64 row of `standalone-bun`, on pull
 requests to `main` and on pushes to it. The row clones `GITHUB_SHA` into runner

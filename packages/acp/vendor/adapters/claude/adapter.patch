@@ -18,6 +18,24 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
  import { promisify } from "node:util";
  import packageJson from "../package.json" with { type: "json" };
  import {
+@@ -190,6 +191,14 @@
+-
++
+ const execFileAsync = promisify(execFile);
+-
++
++/** Keep Bun's project-isolation flags when the archive launches itself again. */
++function bunRelaunchArgs(): string[] {
++  if (!("bun" in process.versions)) return [];
++  return process.execArgv.filter(
++    (arg) => arg === "--no-install" || arg === "--no-env-file" || arg.startsWith("--config="),
++  );
++}
++
+ const MAX_INLINE_FAILURE_TITLE_LENGTH = 256;
+-
++
+ /**
 @@ -340,6 +341,7 @@
     *  so the consumer can't promote them via the replay; it falls back to
     *  promoting the queue head when the result arrives. */
@@ -107,6 +125,25 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
    private readonly exitPlan: ExitPlanCoordinator<Session, Turn>;
    /** Grace period before a `session/cancel` forces a wedged prompt loop to
     *  return "cancelled". See {@link DEFAULT_FORCE_CANCEL_GRACE_MS}. Mutable so
+@@ -1513,7 +1569,7 @@
+         remoteLoginMethod._meta = {
+           "terminal-auth": {
+             command: process.execPath,
+-            args: [...process.argv.slice(1), "--cli"],
++            args: [...bunRelaunchArgs(), ...process.argv.slice(1), "--cli"],
+             label: "Claude Login",
+           },
+         };
+@@ -1540,7 +1596,7 @@
+       };
+-
++
+       if (supportsMetaTerminalAuth) {
+-        const baseArgs = process.argv.slice(1);
++        const baseArgs = [...bunRelaunchArgs(), ...process.argv.slice(1)];
+         claudeLoginMethod._meta = {
+           "terminal-auth": {
+             command: process.execPath,
 @@ -1908,6 +1956,7 @@
      const turn: Turn = {
        promptUuid,
@@ -568,7 +605,7 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
      };
    }
  
-@@ -6058,572 +6241,751 @@
+@@ -6058,572 +6241,754 @@
      }
    }
  
@@ -992,7 +1029,10 @@ diff --git a/src/acp-agent.ts b/src/acp-agent.ts
 +                {
 +                  type: "command",
 +                  command: process.execPath,
-+                  args: [fileURLToPath(new URL("./session-start.js", import.meta.url))],
++                  args: [
++                    ...bunRelaunchArgs(),
++                    fileURLToPath(new URL("./session-start.js", import.meta.url)),
++                  ],
 +                },
 +              ],
 +            },

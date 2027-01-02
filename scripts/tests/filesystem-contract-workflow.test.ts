@@ -136,6 +136,18 @@ describe("the filesystem contract matrix", () => {
     expect(commands).toContain(PROBE);
   });
 
+  // No other job runs this suite on Windows.
+  it("starts Bun's adapter launcher on every target, under the confirmed Bun", function* () {
+    const commands = (yield* job()).commands.map((command) => command.trim());
+    const confirmed = commands.indexOf('test "$(bun --version)" = "1.5.0"');
+    const launcher = commands.indexOf(
+      "bun test --timeout=300000 packages/cli/tests/bun-adapter-launch.test.ts",
+    );
+
+    expect(confirmed).toBeGreaterThan(-1);
+    expect(launcher).toBeGreaterThan(confirmed);
+  });
+
   // The Deno steps come before either package manager's install, because each
   // rewrites `node_modules` into its own layout and a Deno run afterwards
   // resolves through links the other pruned (#279).

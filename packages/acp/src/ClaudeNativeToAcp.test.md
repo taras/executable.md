@@ -330,7 +330,7 @@ resume invocations. Availability probes and ACP subprocesses have separate argv.
 
 <AssertEquals
   actual={proof.adapterIdentity}
-  expected={"xmd-embedded-adapter:claude:@agentclientprotocol/claude-agent-acp@0.70.0+e581028c65ca020e71d18e1cbe851d1236812659bdb664b5f6df5543a734926a"}
+  expected={"xmd-embedded-adapter:claude:@agentclientprotocol/claude-agent-acp@0.70.0+5e5ba6bb1df365e8d8828ffee46d52e277cd07c4d9c8d82cc8324c480d6f61cb"}
 />
 
 ## An identity nobody ever had is refused before a turn
