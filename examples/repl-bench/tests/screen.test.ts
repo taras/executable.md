@@ -45,7 +45,12 @@ describe("bench screen", () => {
     ] satisfies readonly (readonly [number, string, boolean])[]) {
       const { backend, screen } = screenOf(["   ↻   Send ", ...boxed(edge, held, 1, 40), "  1 ✓"]);
       try {
-        assert.deepEqual(screen.box("sidekick-composer"), { top: 2, bottom: 3, left: 2, right: 40 });
+        assert.deepEqual(screen.box("sidekick-composer"), {
+          top: 2,
+          bottom: 3,
+          left: 2,
+          right: 40,
+        });
         assert.equal(screen.composerFocused, focused);
         assert.deepEqual(screen.composerCell, { row: 2, column: 2 });
         assert.deepEqual(
