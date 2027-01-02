@@ -125,7 +125,9 @@ function* conversation(
   const document = join(project, "turn.md");
 
   function* fixturePids(): Operation<number[]> {
-    if (!(yield* exists(launched))) return [];
+    if (!(yield* exists(launched))) {
+      return [];
+    }
     return (yield* readTextFile(launched))
       .trim()
       .split("\n")
