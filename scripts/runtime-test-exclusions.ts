@@ -237,12 +237,6 @@ const BUN_TARGET_HOSTS: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/1832",
   },
   {
-    path: "scripts/tests/bun-previous-release-ownership.test.ts",
-    reason:
-      "the subject is the standalone executable owning a session through each operating system's own lock, against the executable a release published for that target. The Bun release rehearsal runs the suite on every native target rather than downloading the peer on every pull request",
-    issue: "https://github.com/taras/executable.md/issues/1834",
-  },
-  {
     path: "scripts/tests/bun-sidekick-sessions.test.ts",
     reason:
       "the subject is the standalone executable owning a session through each operating system's own lock, against a Deno peer the Bun shards do not install. The `standalone-bun` job runs the suite under Bun on each macOS and Linux release target",
@@ -264,12 +258,6 @@ const BUN_STANDALONE: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/1832",
   },
   {
-    path: "scripts/tests/bun-previous-release-ownership.test.ts",
-    reason:
-      "builds the standalone executable it drives through `Bun.build`, which only a Bun process has; its peer is a published executable, so no other runtime has anything here to exercise",
-    issue: "https://github.com/taras/executable.md/issues/1834",
-  },
-  {
     path: "scripts/tests/bun-sidekick-sessions.test.ts",
     reason:
       "builds the standalone executable it drives through `Bun.build`, which only a Bun process has; what the Deno and Node hosts themselves assemble is packages/cli/tests/agent-session-coordinator.test.ts, which runs on all three",
@@ -284,15 +272,23 @@ const BUN_GRAPH: RuntimeExclusion = {
   issue: DERIVED_SCOPE,
 };
 
-const RELEASE_REHEARSAL: RuntimeExclusion = {
-  path: "scripts/tests/bun-retained-release.test.ts",
-  reason:
-    "the release rehearsal supplies published native executables and a Bun candidate to exercise retained REPL state and installation replacement on macOS and Linux",
-  issue: "https://github.com/taras/executable.md/issues/1834",
-};
+const RELEASE_REHEARSAL: RuntimeExclusion[] = [
+  {
+    path: "scripts/tests/bun-previous-release-ownership.test.ts",
+    reason:
+      "the release rehearsal supplies the published Deno-built executable and a Bun candidate on every native target to prove session ownership across versions",
+    issue: "https://github.com/taras/executable.md/issues/1834",
+  },
+  {
+    path: "scripts/tests/bun-retained-release.test.ts",
+    reason:
+      "the release rehearsal supplies published native executables and a Bun candidate to exercise retained REPL state and installation replacement on macOS and Linux",
+    issue: "https://github.com/taras/executable.md/issues/1834",
+  },
+];
 
 export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
-  deno: [...COMPILED_BINARY, ...BUN_STANDALONE, BUN_GRAPH, RELEASE_REHEARSAL],
+  deno: [...COMPILED_BINARY, ...BUN_STANDALONE, BUN_GRAPH, ...RELEASE_REHEARSAL],
   node: [
     ...DENO_ONLY_TOOLING,
     ...NODE_ONLY_REPOSITORY_PROVIDER,
@@ -317,9 +313,9 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
     ...COMPILED_BINARY,
     ...BUN_STANDALONE,
     BUN_GRAPH,
-    RELEASE_REHEARSAL,
+    ...RELEASE_REHEARSAL,
   ],
-  bun: [...DENO_ONLY_TOOLING, ...COMPILED_BINARY, ...BUN_TARGET_HOSTS, RELEASE_REHEARSAL],
+  bun: [...DENO_ONLY_TOOLING, ...COMPILED_BINARY, ...BUN_TARGET_HOSTS, ...RELEASE_REHEARSAL],
 };
 
 /** Node alone cannot run this one, so it belongs to no list Node shares with Bun. */

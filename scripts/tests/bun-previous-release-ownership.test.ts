@@ -314,6 +314,19 @@ describe(`session ownership between published v${DENO_BUILT_VERSION} and standal
   let claude: string;
 
   beforeAll(function* () {
+    const missing: string[] = [];
+    for (const program of ["node", "npm"]) {
+      const lookup =
+        process.platform === "win32"
+          ? { command: "where.exe", arguments: [program] }
+          : { command: "sh", arguments: ["-c", `command -v ${program}`] };
+      if ((yield* exec(lookup.command, { arguments: lookup.arguments }).join()).code !== 0) {
+        missing.push(program);
+      }
+    }
+    if (missing.length > 0) {
+      throw new Error(`The published Deno-built peer requires ${missing.join(" and ")} on PATH`);
+    }
     const directory = yield* useTempDirectory("xmd-release-peer-builds-");
     const release = join(directory, `release${EXE}`);
     const candidate = process.env.XMD_REHEARSAL_CANDIDATE ?? join(directory, `candidate${EXE}`);
