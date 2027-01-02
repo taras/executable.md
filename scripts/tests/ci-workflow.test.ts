@@ -601,7 +601,7 @@ describe("the sharded runtime jobs", () => {
         id: "assist",
         if: undefined,
         uses: undefined,
-        shell: "python3 -I {0}",
+        shell: "bash",
         timeout: 60,
         env: ["ELIGIBLE", "GH_TOKEN", "SHARD"],
       });

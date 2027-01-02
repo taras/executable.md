@@ -1269,10 +1269,11 @@ slots of the private broker may run queued batches; the job either accepts
 that batch's exact private result or runs the batch itself.
 
 After checkout and before any preparation, the step `Accept a private runtime
-batch` runs one Python helper that uses no action. The job token holds only
-`contents: read` and `statuses: read`. Only this step's environment carries
-it as `GH_TOKEN`; checkout still receives it through its default `token`
-input. The helper writes exactly one `mode` output:
+batch` invokes [the JavaScript helper](../scripts/runtime-assist.js) with
+the runner's Node and Effection. All three matrices share this step. The job
+token holds only `contents: read` and `statuses: read`. Only this step's
+environment carries it as `GH_TOKEN`. Checkout still receives it through its
+default `token` input. The step writes exactly one `mode` output on completion.
 
 | Mode | Job behavior |
 | --- | --- |
@@ -1292,6 +1293,27 @@ source, so a stacked PR reads statuses but is never reserved. Every job of
 a later attempt runs on GitHub; a failed-job retry keeps the results of the jobs
 it does not rerun.
 
+##### Which code may decide a batch
+
+An eligible job can skip its tests, so changing the helper or what it imports
+changes the acceptance decision. Reviewing the workflow alone leaves that
+code unchecked. The step reads the helper blob from `GITHUB_SHA` into a fresh
+runner temporary directory and verifies its SHA-256 against the workflow.
+It fetches the dependency-free Effection 4.1.0 archive with a 15-second bound,
+checks the SHA-512 recorded in the workflow against the downloaded bytes and
+unpacks it there. The regression test checks the digest against `pnpm-lock.yaml`.
+The helper imports only Node built-ins and this copy of Effection. No checkout
+package configuration, installation scripts or workspace modules run at this
+boundary. Ineligible jobs bypass the download. Missing or mismatched bytes
+and download failures select `cloud` before Node starts.
+
+Review the workflow, helper and Effection digest together. When changing
+`scripts/runtime-assist.js`, update the workflow's hash with the SHA-256 of
+the committed file bytes. Pairing requires the broker to verify the reviewed
+workflow and helper blobs at the exact tested revision before reserving work.
+A changed workflow could bypass its own checks. An unpaired revision must
+receive no private reservations.
+
 ##### Owner records
 
 The broker writes commit statuses on the tested SHA as creator 74687, under the
@@ -1305,7 +1327,7 @@ exactly these fields, in this order:
 | `c` | the reservation ID, 32 lowercase hexadecimal characters |
 | `e` | the broker epoch, 16 lowercase hexadecimal characters |
 | `k` | `claim`, `success`, `failure` or `release` |
-| `p` | the positive private run ID or `null`: `null` for `claim`, required for `success` and `failure` |
+| `p` | the positive, safe integer private run ID or `null`: `null` for `claim`, required for `success` and `failure` |
 
 The state is `pending` for `claim`, `failure` for `failure`, and `success` for
 `success` and `release`. The helper ignores records from other creators and
@@ -1329,19 +1351,23 @@ helper reads one page of 100 statuses from that commit and takes the newest
 valid owner heartbeat whose hour matches its `created_at`. The reservation stays
 live while that heartbeat carries its epoch and is at most 180 seconds old by
 the response's `Date` header. Another epoch, an older or future heartbeat, or
-none selects `cloud`.
+none selects `cloud`. Tied newest heartbeats must agree on the epoch.
 
 The helper reads again every 120 seconds. It selects `cloud` once the
 reservation has stayed pending for 55 minutes from the first server response,
 measured by the server's `Date` and bounded by its own elapsed time, and
-whenever a response's `Date` precedes an earlier one.
+whenever a response's `Date` precedes an earlier one. A separate Effection
+deadline covers requests and sleep together. Cancellation aborts the active
+request or ends the sleep and exits without a fallback decision.
 
 ##### Reads and quota
 
 Each request has a 15-second timeout and is never retried: an error, a
 secondary limit or a timeout selects `cloud`. Status history is read 100 per
 page, following `Link` `rel="next"` through at most three pages; a fourth page
-selects `cloud`. Before every status or heartbeat read the helper reads
+selects `cloud`. The helper rejects redirects and follows only the next
+numbered page for the same GitHub repository, SHA and page size. Before
+every status or heartbeat read the helper reads
 `/rate_limit` and continues only while core `remaining` exceeds
 `max(400, ceil(limit / 2))`. A read whose rate headers reach that reserve
 permits no further read, although the history it completed still decides. The
