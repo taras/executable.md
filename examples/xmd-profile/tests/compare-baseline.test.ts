@@ -1,13 +1,16 @@
+import { ensureDir, readTextFile, walk, writeTextFile } from "@effectionx/fs";
+import { describe, it } from "@executablemd/test-support/bdd";
+import { cliRuntime, runCli } from "@executablemd/test-support/launch";
+import { useTempDirectory } from "@executablemd/test-support/temp";
+import { each } from "effection";
+import type { Operation } from "effection";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runtime } from "../baseline.ts";
-import { layerValues, measures, renderBaseline } from "../lib/baseline.ts";
+import { layerValues, measures, parseBaseline, renderBaseline } from "../lib/baseline.ts";
 import type { CallCounts } from "../lib/calls.ts";
 
-const CLI = fileURLToPath(new URL("../../../packages/cli/src/deno.ts", import.meta.url));
 const PLUGIN = fileURLToPath(new URL("../plugin.ts", import.meta.url));
 
 function counts(effection: number, core: number, tiny: number): CallCounts {
@@ -191,48 +194,42 @@ function bind(root: string): string {
   ].join("");
 }
 
-async function snapshot(root: string): Promise<Map<string, string>> {
+function* snapshot(root: string): Operation<Map<string, string>> {
   const files = new Map<string, string>();
-  for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
-    if (entry.isFile()) {
-      const path = join(entry.parentPath, entry.name);
-      files.set(path, await readFile(path, "utf8"));
+  for (const entry of yield* each(walk(root))) {
+    if (entry.isFile) {
+      files.set(entry.path, yield* readTextFile(entry.path));
     }
+    yield* each.next();
   }
   return files;
 }
 
-async function xmd(root: string, ...args: string[]) {
-  const command = new Deno.Command(Deno.execPath(), {
-    args: [
-      "run",
-      "--allow-all",
-      "--cached-only",
-      "--frozen",
-      "--node-modules-dir=none",
-      CLI,
-      ...args,
-    ],
-    cwd: root,
-    env: { XMD_PROFILE_UPDATE: "1", NO_COLOR: "1" },
-    stdout: "piped",
-    stderr: "piped",
-  });
-  const { code, stdout, stderr } = await command.output();
-  const decode = new TextDecoder();
-  return { code, stdout: decode.decode(stdout), stderr: decode.decode(stderr) };
+function* useFixtures(): Operation<string> {
+  const root = yield* useTempDirectory("xmd-compare-baseline-");
+  for (const [path, text] of fixtures(root)) {
+    yield* ensureDir(dirname(join(root, path)));
+    yield* writeTextFile(join(root, path), text);
+  }
+  return root;
 }
 
-Deno.test("Profile.CompareBaseline renders and binds three columns and writes nothing, even with XMD_PROFILE_UPDATE=1", async () => {
-  const root = await mkdtemp(join(tmpdir(), "xmd-compare-baseline-"));
-  try {
-    for (const [path, text] of fixtures(root)) {
-      await mkdir(dirname(join(root, path)), { recursive: true });
-      await writeFile(join(root, path), text);
-    }
-    const before = await snapshot(root);
+function xmd(root: string, update: "0" | "1", command: "run" | "test", document: string) {
+  return runCli([command, "--plugin", PLUGIN, document], {
+    cwd: root,
+    env: { XMD_PROFILE_UPDATE: update, NO_COLOR: "1" },
+    inheritEnv: true,
+    preparedDeno: true,
+  }).join();
+}
 
-    const rendered = await xmd(root, "run", "--plugin", PLUGIN, "render.md");
+describe("profile baseline commands", () => {
+  it("Profile.CompareBaseline renders and binds three columns and writes nothing, even with XMD_PROFILE_UPDATE=1", function* () {
+    const root = yield* useFixtures();
+    const before = yield* snapshot(root);
+    assert.ok(before.size > 0);
+
+    const rendered = yield* xmd(root, "1", "run", "render.md");
     assert.equal(rendered.code, 0, rendered.stderr);
     assert.match(
       rendered.stdout,
@@ -251,7 +248,7 @@ Deno.test("Profile.CompareBaseline renders and binds three columns and writes no
     assert.ok(rendered.stdout.includes(`- Fresh base: ran on ${runtime()}`), rendered.stdout);
     assert.match(rendered.stdout, /Every receipt records the runtime the baseline was recorded on/);
 
-    const legacy = await xmd(root, "run", "--plugin", PLUGIN, "legacy.md");
+    const legacy = yield* xmd(root, "1", "run", "legacy.md");
     assert.equal(legacy.code, 0, legacy.stderr);
     assert.match(
       legacy.stdout,
@@ -264,7 +261,7 @@ Deno.test("Profile.CompareBaseline renders and binds three columns and writes no
     assert.match(legacy.stdout, /does not verify that the columns ran on the same runtime/);
     assert.ok(legacy.stdout.includes("| calls per unit: total | 14 | 15 | 19 |"), legacy.stdout);
 
-    const upgraded = await xmd(root, "run", "--plugin", PLUGIN, "upgraded.md");
+    const upgraded = yield* xmd(root, "1", "run", "upgraded.md");
     assert.equal(upgraded.code, 0, upgraded.stderr);
     assert.match(
       upgraded.stdout,
@@ -278,11 +275,35 @@ Deno.test("Profile.CompareBaseline renders and binds three columns and writes no
     );
     assert.ok(upgraded.stdout.includes("| calls per unit: total | 14 | 15 | 19 |"), upgraded.stdout);
 
-    const bound = await xmd(root, "test", "--plugin", PLUGIN, "bind.test.md");
+    const bound = yield* xmd(root, "1", "test", "bind.test.md");
     assert.equal(bound.code, 0, `${bound.stdout}\n${bound.stderr}`);
 
-    assert.deepEqual(await snapshot(root), before);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+    assert.deepEqual(yield* snapshot(root), before);
+  });
+
+  it("Profile.Baseline records the host's runtime and compares only with a baseline recorded there", function* () {
+    const root = yield* useFixtures();
+    const baseline = (path: string) => `<Profile.Baseline path="${path}" captures={${BASE}} />\n`;
+    yield* writeTextFile(join(root, "here.md"), baseline("here.baseline.md"));
+    yield* writeTextFile(join(root, "elsewhere.md"), baseline("elsewhere.baseline.md"));
+
+    const updated = yield* xmd(root, "1", "run", "here.md");
+    assert.equal(updated.code, 0, updated.stderr);
+    const recorded = parseBaseline(yield* readTextFile(join(root, "here.baseline.md")));
+    assert.equal(recorded.runtime, runtime());
+    assert.ok(recorded.runtime.startsWith(`${cliRuntime()} `), recorded.runtime);
+
+    const same = yield* xmd(root, "0", "run", "here.md");
+    assert.equal(same.code, 0, same.stderr);
+    assert.match(same.stdout, /same amount of work as recorded/);
+
+    yield* writeTextFile(
+      join(root, "elsewhere.baseline.md"),
+      renderBaseline({ ...recorded, runtime: ELSEWHERE }),
+    );
+    const elsewhere = yield* xmd(root, "0", "run", "elsewhere.md");
+    assert.equal(elsewhere.code, 0, elsewhere.stderr);
+    assert.match(elsewhere.stdout, /was not compared/);
+    assert.doesNotMatch(elsewhere.stdout, /same amount of work as recorded/);
+  });
 });
