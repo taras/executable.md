@@ -9,7 +9,6 @@ import * as sourceRuntimeApi from "@executablemd/runtime/api";
 import { main, until } from "effection";
 import type { Operation } from "effection";
 import { deepStrictEqual } from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { access, readdir, readFile, realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, join, resolve, sep } from "node:path";
@@ -17,11 +16,14 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
 import { gitApiProbe } from "./lib/git-api-probe.ts";
+import { expectPackagedPlan } from "./lib/packaged-plan-catalog.ts";
 import { TTY_GENERATED_OUTPUT } from "./lib/prepared.ts";
 import { publishableMembers, SCOPE } from "./lib/publishable-members.ts";
 import type { PublishableMember } from "./lib/publishable-members.ts";
 import { queryProbe } from "./lib/query-probe.ts";
+import { LONG, SHORT, TERMINAL_MEASUREMENT } from "./lib/terminal-sample.ts";
 import { useTempDirectory } from "./lib/temp-directory.ts";
+import { TtyRecipe } from "./lib/tty-recipe.ts";
 
 const ROOT = new URL("../", import.meta.url);
 
@@ -113,8 +115,8 @@ export type { ${GIT_API_TYPES.join(", ")} } from "@executablemd/git/api";
 const TERMINAL_CONSUMER = `
 import { close, createInput, createTerm, fit, open, text } from "./node_modules/@executablemd/cli/esm/generated/tty/mod.js";
 
-const short = "synthetic sample synthetic sample synthetic sample 022aa2";
-const long = "synthetic sample synthetic sample synthetic sample synthetic sample synthetic sample 01fda4";
+const short = ${JSON.stringify(SHORT)};
+const long = ${JSON.stringify(LONG)};
 const term = await createTerm({ width: 186, height: 40 });
 const natural = { layout: { width: fit(), height: fit() } };
 const result = term.render([
@@ -155,17 +157,6 @@ export async function measured(): Promise<readonly number[]> {
 /** What only the terminal producers read: their recipes, the patch, and Bun's encoder and host. */
 const PRODUCER_TREES = [join("vendor", "tty"), join("vendor", "ghostty-vt")];
 const PRODUCER_FILES = ["clay-text-cache.patch", "Cargo.toml", "Cargo.lock", "lib.rs", "host.mjs"];
-
-/** The components `<Plan>` is built from, which no document may write. */
-const PLAN_CAPABILITIES = [
-  "PlanInputs",
-  "PlanWriter",
-  "PlanProgress",
-  "CheckDraft",
-  "AdmitPlan",
-  "ClassifyPlanResponse",
-  "PlanInformation",
-];
 
 /** The protected components every build offers, as the catalog states them. */
 const PROTECTED_ENTRIES = [
@@ -426,9 +417,10 @@ function* verifyTerminal(consumer: string, env: Record<string, string>): Operati
 
   const prepared = new URL(`${TTY_GENERATED_OUTPUT}/`, ROOT);
   const names = yield* until(readdir(prepared));
-  if (names.length !== 21) {
-    throw new Error(`The prepared terminal runtime must hold 21 files, not ${names.length}`);
-  }
+  const recipe = TtyRecipe.parse(
+    JSON.parse(yield* readTextFile(new URL("packages/cli/vendor/tty/recipe.json", ROOT))),
+  );
+  deepStrictEqual(names.toSorted(), Object.keys(recipe.expected.runtime).toSorted());
   const runtime = names.map((name) => ({
     file: join(name.endsWith(".d.ts") ? "types" : "esm", "generated", "tty", name),
     source: new URL(name, prepared),
@@ -451,7 +443,7 @@ function* verifyTerminal(consumer: string, env: Record<string, string>): Operati
 
   yield* writeTextFile(join(consumer, "terminal.mjs"), TERMINAL_CONSUMER);
   const measured = JSON.parse(yield* runBun(consumer, ["--no-install", "terminal.mjs"], env));
-  deepStrictEqual(measured, { errors: 0, short: 57, long: 91, key: "keydown" });
+  deepStrictEqual(measured, TERMINAL_MEASUREMENT);
 }
 
 /**
@@ -459,7 +451,6 @@ function* verifyTerminal(consumer: string, env: Record<string, string>): Operati
  * of its parts, and offers each protected component once.
  */
 function* verifyCatalog(entry: string, env: Record<string, string>): Operation<void> {
-  const source = yield* readTextFile(new URL("packages/cli/src/documents/Plan.md", ROOT));
   const elsewhere = yield* useTempDirectory("xmd-plan-");
   const output = yield* runBun(
     elsewhere,
@@ -468,31 +459,7 @@ function* verifyCatalog(entry: string, env: Record<string, string>): Operation<v
   );
   const { categories } = Catalog.parse(JSON.parse(output));
   const components = categories.flatMap(({ entries }) => entries);
-  const plans = components
-    .filter(({ name }) => name === "Plan")
-    .map(({ sourceKind, origin, forms, returnMode }) => ({
-      sourceKind,
-      origin,
-      forms,
-      returnMode,
-    }));
-  deepStrictEqual(plans, [
-    {
-      sourceKind: "declared-markdown",
-      origin: {
-        kind: "declared-markdown",
-        origin: "@executablemd/cli/Plan.md",
-        digest: createHash("sha256").update(source, "utf8").digest("hex"),
-      },
-      forms: ["paired"],
-      returnMode: "text",
-    },
-  ]);
-  const names = components.map(({ name }) => name);
-  const exposed = PLAN_CAPABILITIES.filter((name) => names.includes(name));
-  if (exposed.length > 0) {
-    throw new Error(`Installed xmd offers private Plan capabilities: ${exposed.join(", ")}`);
-  }
+  yield* expectPackagedPlan(components);
   const offered = components
     .filter(({ name }) => PROTECTED_ENTRIES.some((entry) => entry.name === name))
     .map(({ name, sourceKind, origin, forms, returnMode, description }) => ({

@@ -26,6 +26,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { copyPreparedCandidate } from "./candidate-copy.ts";
 import { compileArguments, PREPARED_NOTICES } from "../lib/compile.ts";
+import { LONG, PRODUCER_MARKERS, SHORT } from "../lib/terminal-sample.ts";
 import {
   replOpened,
   allocate,
@@ -40,16 +41,6 @@ import { click, printedLocation } from "../../packages/cli/tests/support/repl-fi
 
 const REPO = new URL("../../", import.meta.url);
 const RUNTIME = "packages/cli/generated/tty";
-const SHORT = "synthetic sample synthetic sample synthetic sample 022aa2";
-const LONG =
-  "synthetic sample synthetic sample synthetic sample synthetic sample synthetic sample 01fda4";
-/** Bytes only the producer's inputs hold: the local patch, the recipe, and Bun's encoder and host. */
-const PRODUCER_MARKERS = [
-  "clayterm_copy_text_key",
-  "codeload.github.com/bombshell-dev/tty",
-  "xmd-tty-brotli-encoder",
-  "unexpected encoder parameters",
-];
 
 function* quietly<T>(body: () => Operation<T>): Operation<T> {
   return yield* scoped(function* () {
