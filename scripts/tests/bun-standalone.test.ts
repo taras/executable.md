@@ -52,6 +52,17 @@ import { ensure, scoped, sleep, until, withResolvers } from "effection";
 import type { Operation } from "effection";
 
 import {
+  allocate,
+  focusing,
+  focusPtyDraft,
+  leaveRepl,
+  replOpened,
+  settledEntry,
+  showing,
+} from "../../packages/cli/tests/support/pty.ts";
+import {
+  ended,
+  printedLocation,
   replFilesJourney,
   replGitJourney,
   replRepositoryJourney,
@@ -98,7 +109,7 @@ import { failingTestDiagnostics } from "./support/compiled-test-diagnostics.ts";
 import { isolatedEnvironment as environment, isolatedHome } from "../lib/compiled-xmd.ts";
 import type { CompiledXmd } from "../lib/compiled-xmd.ts";
 import { bridgeProgram, compileBun } from "../lib/compile-bun.ts";
-import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
+import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS, PREPARED_NOTICES } from "../lib/compile.ts";
 import { documentationProbe } from "../lib/documentation-probe.ts";
 import { queryProbe } from "../lib/query-probe.ts";
 import { readWorkspaceManifests } from "../setup-bun-deps.ts";
@@ -143,6 +154,19 @@ const HOST_MODULES = [
 ].join("\n");
 
 const WINDOWS = process.platform === "win32";
+
+/** Two texts the published terminal engine's measurement cache gave one width (#1216). */
+const SHORT = "synthetic sample synthetic sample synthetic sample 022aa2";
+const LONG =
+  "synthetic sample synthetic sample synthetic sample synthetic sample synthetic sample 01fda4";
+
+/** Bytes only the terminal producer's inputs hold: the local patch, the recipe, and Bun's encoder and host. */
+const TERMINAL_PRODUCER_MARKERS = [
+  "clayterm_copy_text_key",
+  "codeload.github.com/bombshell-dev/tty",
+  "xmd-tty-brotli-encoder",
+  "unexpected encoder parameters",
+];
 
 /** The Codex adapter snapshot this build's own worker speaks for. */
 const CODEX_SNAPSHOT_ENTRY = embeddedAdapterIdentities().find(
@@ -867,6 +891,22 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       (category: { entries: unknown[] }) => category.entries,
     );
     yield* expectPackagedPlan(entries);
+  });
+
+  it("embeds the prepared notices and no terminal producer input", function* () {
+    expect(PREPARED_NOTICES).toEqual([
+      "packages/cli/generated/tty/NOTICE.txt",
+      "packages/core/markdown-boundary-NOTICE.txt",
+      "packages/cli/ghostty-vt-NOTICE.txt",
+    ]);
+    const bytes = yield* until(readFile(binary));
+    for (const path of PREPARED_NOTICES) {
+      const notice = yield* readTextFile(join(ROOT, path));
+      expect([path, bytes.includes(notice)]).toEqual([path, true]);
+    }
+    for (const marker of TERMINAL_PRODUCER_MARKERS) {
+      expect([marker, bytes.includes(marker)]).toEqual([marker, false]);
+    }
   });
 
   it("names the packaged document a build left out", function* () {
@@ -1712,6 +1752,34 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       [...settings, ...[binary, ...args].map(shellQuote)].join(" "),
     );
     expect(yield* until(readdir(cache))).toEqual([]);
+  });
+
+  itInTerminal("reopens a settled entry whose texts once shared one width, exactly", function* () {
+    const xmd = yield* useCompiled(binary);
+    const repl = (args: readonly string[]): string =>
+      `cd ${shellQuote(xmd.directory)}; ${xmd.line(["repl", ...args, "--deny-all"])}`;
+    const first = yield* allocate(repl([]), xmd.directory);
+    yield* replOpened(first, 180_000);
+    yield* focusPtyDraft(first, TIMEOUT);
+    yield* first.type(`${SHORT}\n\n${LONG}`);
+    yield* showing(first, "01fda4", TIMEOUT);
+    yield* first.type("\t");
+    yield* focusing(first, "Discard", TIMEOUT);
+    yield* first.type("\t");
+    yield* focusing(first, "Submit", TIMEOUT);
+    yield* first.type("\r");
+    yield* settledEntry(first, 1, "ok", TIMEOUT);
+    yield* showing(first, "01fda4", TIMEOUT);
+    yield* leaveRepl(first);
+    expect(yield* ended(first)).toBe(0);
+    const location = printedLocation(yield* first.finalOutput());
+
+    const second = yield* allocate(repl([location]), xmd.directory);
+    yield* replOpened(second, 180_000);
+    yield* showing(second, "022aa2", TIMEOUT);
+    yield* showing(second, "01fda4", TIMEOUT);
+    yield* leaveRepl(second);
+    expect(yield* ended(second)).toBe(0);
   });
 });
 
