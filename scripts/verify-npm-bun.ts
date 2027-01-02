@@ -113,6 +113,39 @@ const PLAN_CAPABILITIES = [
   "PlanInformation",
 ];
 
+/** The protected components every build offers, as the catalog states them. */
+const PROTECTED_ENTRIES = [
+  {
+    name: "Evaluate",
+    sourceKind: "protected",
+    origin: { kind: "protected", origin: "@executablemd/core" },
+    forms: ["self-closing", "paired"],
+    returnMode: "text",
+    description: 'Evaluate program text. `<Evaluate text={program} allow={["read"]} />` runs it.',
+  },
+  {
+    name: "Syntax",
+    sourceKind: "protected",
+    origin: { kind: "protected", origin: "@executablemd/core" },
+    forms: ["self-closing"],
+    returnMode: "text",
+    description:
+      "Inspect available components and control-flow constructs. `<Syntax />` lists the " +
+      'symbols available here; `<Syntax names={["Elicit"]} />` renders selected documentation.',
+  },
+];
+
+const PLAN_RUN_REFUSAL = [
+  "xmd plan --run was removed because xmd plan only produces approved source.",
+  'xmd plan "..." | xmd run -',
+  'xmd plan "..." --output release.md && xmd run release.md',
+];
+
+const UPGRADE_REFUSAL =
+  "npm manages this xmd installation. Run npm install -g @executablemd/cli@latest, or " +
+  "replace latest with an exact package version. No release was read, and the binary was " +
+  "not changed.";
+
 const Ranges = z.record(z.string(), z.string()).default({});
 const Manifest = z.object({
   exports: z.unknown().optional(),
@@ -345,8 +378,11 @@ function* verifyTerminal(consumer: string, env: Record<string, string>): Operati
   deepStrictEqual(measured, { errors: 0, short: 57, long: 91, key: "keydown" });
 }
 
-/** The installed CLI offers `<Plan>` from the source tree's exact bytes, and none of its parts. */
-function* verifyPlan(entry: string, env: Record<string, string>): Operation<void> {
+/**
+ * The installed CLI offers `<Plan>` from the source tree's exact bytes and none
+ * of its parts, and offers each protected component once.
+ */
+function* verifyCatalog(entry: string, env: Record<string, string>): Operation<void> {
   const source = yield* readTextFile(new URL("packages/cli/src/documents/Plan.md", ROOT));
   const elsewhere = yield* useTempDirectory("xmd-plan-");
   const output = yield* runBun(
@@ -380,6 +416,76 @@ function* verifyPlan(entry: string, env: Record<string, string>): Operation<void
   const exposed = PLAN_CAPABILITIES.filter((name) => names.includes(name));
   if (exposed.length > 0) {
     throw new Error(`Installed xmd offers private Plan capabilities: ${exposed.join(", ")}`);
+  }
+  const offered = components
+    .filter(({ name }) => PROTECTED_ENTRIES.some((entry) => entry.name === name))
+    .map(({ name, sourceKind, origin, forms, returnMode, description }) => ({
+      name,
+      sourceKind,
+      origin,
+      forms,
+      returnMode,
+      description,
+    }))
+    .toSorted((a, b) => a.name.localeCompare(b.name));
+  deepStrictEqual(offered, PROTECTED_ENTRIES);
+}
+
+/** The installed CLI prints the source CLI's `<Prompt>` documentation, an Agent package asset. */
+function* verifyDocumentation(entry: string, env: Record<string, string>): Operation<void> {
+  const elsewhere = yield* useTempDirectory("xmd-documentation-");
+  const describe = (cli: string) =>
+    bun(elsewhere, ["--no-install", cli, "syntax", "Prompt"], { ...env, PATH: elsewhere });
+  const installed = yield* describe(entry);
+  const source = yield* describe(fileURLToPath(new URL("packages/cli/src/bun.ts", ROOT)));
+  for (const [cli, { code, stdout, stderr }] of Object.entries({ installed, source })) {
+    if (code !== 0) {
+      throw new Error(`The ${cli} xmd syntax Prompt exited ${code}:\n${stdout}${stderr}`);
+    }
+  }
+  for (const text of [
+    "### `<Prompt>`",
+    "Sends a prompt and renders the reply",
+    "**Available in this evaluation:** yes",
+  ]) {
+    if (!installed.stdout.includes(text)) {
+      throw new Error(`Installed xmd did not document Prompt with: ${text}`);
+    }
+  }
+  deepStrictEqual(installed.stdout, source.stdout);
+}
+
+/** The installed CLI refuses `plan --run` and `upgrade` before reaching an agent or a release. */
+function* verifyRefusals(entry: string, env: Record<string, string>): Operation<void> {
+  const elsewhere = yield* useTempDirectory("xmd-refusals-");
+  const refuse = (args: string[]) =>
+    bun(elsewhere, ["--no-install", entry, ...args], { ...env, PATH: elsewhere });
+
+  const plan = yield* refuse(["plan", "prepare the release program", "--run"]);
+  if (
+    plan.code !== 1 ||
+    plan.stdout !== "" ||
+    !PLAN_RUN_REFUSAL.every((line) => plan.stderr.includes(line)) ||
+    plan.stderr.includes("unavailable")
+  ) {
+    throw new Error(
+      `Installed xmd plan --run did not answer with its migration (exit ${plan.code}):\n` +
+        plan.stdout +
+        plan.stderr,
+    );
+  }
+
+  const upgrade = yield* refuse(["upgrade", "--status"]);
+  if (
+    upgrade.code !== 1 ||
+    upgrade.stdout.trim() !== "# Upgrade XMD" ||
+    !upgrade.stderr.includes(UPGRADE_REFUSAL)
+  ) {
+    throw new Error(
+      `Installed xmd upgrade --status did not defer to npm (exit ${upgrade.code}):\n` +
+        upgrade.stdout +
+        upgrade.stderr,
+    );
   }
 }
 
@@ -536,7 +642,13 @@ function* verify(version: string, tarballs: string): Operation<void> {
     bun(cwd, ["--no-install", entry, ...args], { ...env, PATH: cwd }),
   );
   yield* verifyNamedPlugin(entry, env);
-  yield* verifyPlan(entry, env);
+  yield* verifyCatalog(entry, env);
+  yield* verifyDocumentation(entry, env);
+  yield* requireSameBytes(
+    join(installedCli, "esm/src/documents/upgrade-command.md"),
+    new URL("packages/cli/src/documents/upgrade-command.md", ROOT),
+  );
+  yield* verifyRefusals(entry, env);
   yield* verifyStdin(entry, env);
   const help = yield* runBun(consumer, [...cli, "syntax", "Plan"], env);
   if (!help.includes("### `<Plan>`") || !help.includes("Generate program text from a prompt.")) {

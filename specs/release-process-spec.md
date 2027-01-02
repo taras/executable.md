@@ -989,7 +989,18 @@ CLI's own declarations that import them.
 
 From a directory outside the consumer, the installed CLI's `syntax --json` lists
 `<Plan>` once, with the SHA-256 of the source tree's `Plan.md`, and lists none of
-the private components it is built from.
+the private components it is built from. It lists the protected `<Syntax>` and
+`<Evaluate>` once each, with their `@executablemd/core` origin, forms, text
+return and descriptions.
+
+Also from outside the consumer, the installed `syntax Prompt` prints exactly what
+the source CLI prints under Bun, which covers the documentation the Agent package
+ships. `plan --run` exits 1, prints nothing to stdout and answers with [its
+migration](plan-command-spec.md#what-the-command-removed). The installed
+`upgrade-command.md` has the source tree's bytes. `upgrade --status` exits 1 after
+printing its heading and says that npm manages the installation, even under Bun:
+the package's bin is the [npm
+entrypoint](upgrade-command-spec.md#which-installations-can-self-upgrade).
 
 From another such directory, the installed CLI entry runs under Bun as
 `run - --raw`, reading a program from a pipe to end of file. A complete program
