@@ -4,16 +4,19 @@ import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
 import * as sourceAgentApi from "@executablemd/agent/api";
 import * as sourceAgentHost from "@executablemd/agent/host";
+import * as sourceCoreApi from "@executablemd/core/api";
+import * as sourceRuntimeApi from "@executablemd/runtime/api";
 import { main, until } from "effection";
 import type { Operation } from "effection";
 import { deepStrictEqual } from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdir, readFile, realpath } from "node:fs/promises";
+import { access, readdir, readFile, realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, join, resolve, sep } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { z } from "zod";
+import { gitApiProbe } from "./lib/git-api-probe.ts";
 import { TTY_GENERATED_OUTPUT } from "./lib/prepared.ts";
 import { publishableMembers, SCOPE } from "./lib/publishable-members.ts";
 import type { PublishableMember } from "./lib/publishable-members.ts";
@@ -36,6 +39,20 @@ import * as api from "@executablemd/agent/api";
 import * as host from "@executablemd/agent/host";
 
 console.log(JSON.stringify({ api: Object.keys(api).sort(), host: Object.keys(host).sort() }));
+`;
+
+const API_CONSUMER = `
+import * as core from "@executablemd/core/api";
+import * as runtime from "@executablemd/runtime/api";
+
+console.log(JSON.stringify({ core: Object.keys(core).sort(), runtime: Object.keys(runtime).sort() }));
+`;
+
+const GIT_API_TYPES = ["RepositoryApi", "GitApi", "GitQueryApi", "RepositoryContextApi"];
+const FORMER_GIT_API_TYPES = ["RepositoryCompositionApi", "GitCompositionApi"];
+
+const GIT_TYPES = `
+export type { ${GIT_API_TYPES.join(", ")} } from "@executablemd/git/api";
 `;
 
 /** Measures two texts the published engine gave one width, and decodes one key. */
@@ -103,6 +120,9 @@ const Manifest = z.object({
   peerDependencies: Ranges,
   optionalDependencies: Ranges,
   devDependencies: Ranges,
+});
+const ApiExport = z.object({
+  "./api": z.object({ import: z.object({ types: z.string(), default: z.string() }) }),
 });
 const Catalog = z.object({
   categories: z.array(z.object({ entries: z.array(z.looseObject({ name: z.string() })) })),
@@ -201,6 +221,65 @@ function* verifyAgent(consumer: string, env: Record<string, string>): Operation<
     api: Object.keys(sourceAgentApi).toSorted(),
     host: Object.keys(sourceAgentHost).toSorted(),
   });
+}
+
+/** Where an installed package's `./api` subpath leads, for a runtime and for a typechecker. */
+function* installedApi(
+  consumer: string,
+  name: string,
+): Operation<{ module: string; types: string }> {
+  const root = join(consumer, "node_modules", name);
+  const { exports } = yield* readManifest(join(root, "package.json"));
+  const entry = ApiExport.parse(exports)["./api"].import;
+  if (entry.default !== "./esm/api.js") {
+    throw new Error(`Installed ${name}/api must be ./esm/api.js, not ${entry.default}`);
+  }
+  return { module: join(root, entry.default), types: join(root, entry.types) };
+}
+
+/** The core and runtime subpaths a Plugin imports from arrive whole. */
+function* verifyPluginApis(consumer: string, env: Record<string, string>): Operation<void> {
+  for (const name of ["@executablemd/core", "@executablemd/runtime"]) {
+    const { module } = yield* installedApi(consumer, name);
+    yield* until(access(module));
+  }
+  yield* writeTextFile(join(consumer, "api-entries.ts"), API_CONSUMER);
+  const published = JSON.parse(yield* runBun(consumer, ["--no-install", "api-entries.ts"], env));
+  deepStrictEqual(published, {
+    core: Object.keys(sourceCoreApi).toSorted(),
+    runtime: Object.keys(sourceRuntimeApi).toSorted(),
+  });
+}
+
+/** The installed Git Apis keep their vocabulary and compose with the source tree's copy. */
+function* verifyGitApi(consumer: string): Operation<void> {
+  const { module, types } = yield* installedApi(consumer, "@executablemd/git");
+  const declarations = yield* readTextFile(types);
+  deepStrictEqual(
+    [...GIT_API_TYPES, ...FORMER_GIT_API_TYPES].filter((name) => declarations.includes(name)),
+    GIT_API_TYPES,
+  );
+  yield* gitApiProbe(yield* until(import(pathToFileURL(module).href)));
+}
+
+/** The installed CLI loads and installs a Plugin named by path, then runs the document. */
+function* verifyNamedPlugin(entry: string, env: Record<string, string>): Operation<void> {
+  const elsewhere = yield* useTempDirectory("xmd-plugin-");
+  yield* writeTextFile(join(elsewhere, "doc.md"), "document body\n");
+  const plugin = fileURLToPath(new URL("packages/cli/tests/fixtures/plugins/external.mjs", ROOT));
+  const { code, stdout, stderr } = yield* bun(
+    elsewhere,
+    ["--no-install", entry, "run", `--plugin=${plugin}`, "doc.md"],
+    { ...env, PATH: elsewhere },
+  );
+  if (
+    code !== 0 ||
+    !stderr.includes("external-fixture: loaded") ||
+    !stderr.includes("external-fixture: installed for run") ||
+    !stdout.includes("document body")
+  ) {
+    throw new Error(`Installed xmd with a named Plugin exited ${code}:\n${stdout}${stderr}`);
+  }
 }
 
 function* requireSameBytes(installed: string, source: URL): Operation<void> {
@@ -360,6 +439,7 @@ function* verify(version: string, tarballs: string): Operation<void> {
 
   yield* writeTextFile(join(consumer, "consumer.ts"), CONSUMER);
   yield* writeTextFile(join(consumer, "terminal-types.ts"), TERMINAL_TYPES);
+  yield* writeTextFile(join(consumer, "git-types.ts"), GIT_TYPES);
   const fence = String.fromCharCode(96).repeat(3);
   yield* writeTextFile(
     join(consumer, "document.md"),
@@ -387,6 +467,7 @@ function* verify(version: string, tarballs: string): Operation<void> {
       "ESNext",
       "consumer.ts",
       "terminal-types.ts",
+      "git-types.ts",
       // The CLI's own declarations that import the terminal's.
       "node_modules/@executablemd/cli/types/src/repl/screen.d.ts",
       "node_modules/@executablemd/cli/types/src/repl/input.d.ts",
@@ -394,6 +475,8 @@ function* verify(version: string, tarballs: string): Operation<void> {
     env,
   );
   yield* runBun(consumer, ["--no-install", "consumer.ts"], env);
+  yield* verifyPluginApis(consumer, env);
+  yield* verifyGitApi(consumer);
   yield* verifyAgent(consumer, env);
   yield* verifyTerminal(consumer, env);
 
@@ -415,6 +498,7 @@ function* verify(version: string, tarballs: string): Operation<void> {
   yield* queryProbe((args, cwd) =>
     bun(cwd, ["--no-install", entry, ...args], { ...env, PATH: cwd }),
   );
+  yield* verifyNamedPlugin(entry, env);
   yield* verifyPlan(entry, env);
   const help = yield* runBun(consumer, [...cli, "syntax", "Plan"], env);
   if (!help.includes("### `<Plan>`") || !help.includes("Generate program text from a prompt.")) {
