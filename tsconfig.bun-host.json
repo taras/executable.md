@@ -1,4 +1,8 @@
 {
   "extends": "./tsconfig.bun-base.json",
-  "files": ["packages/cli/src/bun.ts", "packages/cli/src/bun-compiled.ts"]
+  "files": [
+    "packages/cli/src/bun.ts",
+    "packages/cli/src/bun-npm.ts",
+    "packages/cli/src/bun-compiled.ts"
+  ]
 }

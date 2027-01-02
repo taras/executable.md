@@ -3,7 +3,7 @@
   "version": "0.16.0",
   "description": "The xmd command-line interface for executable.md.",
   "bin": {
-    "xmd": "./src/node.ts"
+    "xmd": "./src/bun-npm.ts"
   },
   "type": "module",
   "exports": {

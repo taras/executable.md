@@ -291,6 +291,20 @@ function* buildPackage(pkgArg: string, version: string, ctx: BuildContext): Oper
     yield* rm(join(srcCopy, excluded), { recursive: true, force: true });
   }
 
+  // dnt starts every bin with Node, and puts its polyfill import above the line
+  // that names another interpreter. So that line waits outside the build.
+  const interpreters = new Map<string, string>();
+  for (const [, binPath] of binEntries) {
+    const source = join(srcCopy, binPath);
+    const text = yield* readTextFile(source);
+    const interpreter = /^#!.*/.exec(text)?.[0];
+    if (interpreter === undefined) {
+      throw new Error(`${denoJson.name} bin ${binPath} names no interpreter`);
+    }
+    interpreters.set(binPath, interpreter);
+    yield* writeTextFile(source, text.slice(interpreter.length));
+  }
+
   const isolatedImports: Record<string, string> = {};
   for (const [key, value] of Object.entries(rootDeno.imports)) {
     if (value.startsWith("npm:") || value.startsWith("jsr:") || value.startsWith("http")) {
@@ -389,6 +403,12 @@ function* buildPackage(pkgArg: string, version: string, ctx: BuildContext): Oper
       }
     }
   });
+
+  for (const [binPath, interpreter] of interpreters) {
+    const emitted = new URL(`esm/${binPath.replace(/\.ts$/, ".js")}`, outDir);
+    const text = yield* readTextFile(emitted);
+    yield* writeTextFile(emitted, text.replace(/^#!.*/, interpreter));
+  }
 
   const license = new URL("LICENSE", repoRoot);
   if (yield* exists(license)) {

@@ -5,11 +5,12 @@ import type { ProcessResult } from "@effectionx/process";
 import * as sourceAgentApi from "@executablemd/agent/api";
 import * as sourceAgentHost from "@executablemd/agent/host";
 import * as sourceCoreApi from "@executablemd/core/api";
+import { HELPER_MODE, HELPER_VARIABLES } from "@executablemd/git/credential-helper";
 import * as sourceRuntimeApi from "@executablemd/runtime/api";
 import { main, until } from "effection";
 import type { Operation } from "effection";
 import { deepStrictEqual } from "node:assert/strict";
-import { access, readdir, readFile, realpath } from "node:fs/promises";
+import { access, readdir, readFile, realpath, symlink } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, join, resolve, sep } from "node:path";
 import process from "node:process";
@@ -186,6 +187,17 @@ const PLAN_RUN_REFUSAL = [
   'xmd plan "..." --output release.md && xmd run release.md',
 ];
 
+/** Prints the module a relaunch of the running xmd starts. */
+const RELAUNCH_DOCUMENT = [
+  "```js eval",
+  'import { command } from "@executablemd/runtime";',
+  "const entry = (yield* command()).at(-1);",
+  "```",
+  "",
+  "ENTRY:{entry}",
+  "",
+].join("\n");
+
 const UPGRADE_REFUSAL =
   "npm manages this xmd installation. Run npm install -g @executablemd/cli@latest, or " +
   "replace latest with an exact package version. No release was read, and the binary was " +
@@ -227,6 +239,39 @@ function* runBun(cwd: string, args: string[], env?: Record<string, string>): Ope
     );
   }
   return result.stdout.trim();
+}
+
+/** The `xmd` the consumer's installation linked, and the environment every launch of it gets. */
+interface InstalledXmd {
+  readonly bin: string;
+  readonly env: Record<string, string>;
+}
+
+/** Start the bin itself, so its own first line chooses the runtime. */
+function xmd({ bin, env }: InstalledXmd, cwd: string, args: string[]): Operation<ProcessResult> {
+  return exec(quote(bin), { cwd, arguments: args, env }).join();
+}
+
+function* runInstalled(installed: InstalledXmd, cwd: string, args: string[]): Operation<string> {
+  const { code, signal, stdout, stderr } = yield* xmd(installed, cwd, args);
+  if (code !== 0) {
+    throw new Error(`Installed xmd exited with ${code ?? signal}:\n${stdout}${stderr}`);
+  }
+  return stdout.trim();
+}
+
+/** `exec` cannot close a child's stdin. A pipeline does, and exits as xmd does. */
+function pipe(
+  { bin, env }: InstalledXmd,
+  cwd: string,
+  args: string[],
+  input: string,
+): Operation<ProcessResult> {
+  return exec(`printf '%s' ${quote(input)} | ${[bin, ...args].map(quote).join(" ")}`, {
+    cwd,
+    env,
+    shell: true,
+  }).join();
 }
 
 function* readManifest(path: string | URL): Operation<z.infer<typeof Manifest>> {
@@ -367,15 +412,15 @@ function* verifyGitApi(consumer: string): Operation<void> {
 }
 
 /** The installed CLI loads and installs a Plugin named by path, then runs the document. */
-function* verifyNamedPlugin(entry: string, env: Record<string, string>): Operation<void> {
+function* verifyNamedPlugin(installed: InstalledXmd): Operation<void> {
   const elsewhere = yield* useTempDirectory("xmd-plugin-");
   yield* writeTextFile(join(elsewhere, "doc.md"), "document body\n");
   const plugin = fileURLToPath(new URL("packages/cli/tests/fixtures/plugins/external.mjs", ROOT));
-  const { code, stdout, stderr } = yield* bun(
-    elsewhere,
-    ["--no-install", entry, "run", `--plugin=${plugin}`, "doc.md"],
-    { ...env, PATH: elsewhere },
-  );
+  const { code, stdout, stderr } = yield* xmd(installed, elsewhere, [
+    "run",
+    `--plugin=${plugin}`,
+    "doc.md",
+  ]);
   if (
     code !== 0 ||
     !stderr.includes("external-fixture: loaded") ||
@@ -450,13 +495,14 @@ function* verifyTerminal(consumer: string, env: Record<string, string>): Operati
  * The installed CLI offers `<Plan>` from the source tree's exact bytes and none
  * of its parts, and offers each protected component once.
  */
-function* verifyCatalog(entry: string, env: Record<string, string>): Operation<void> {
+function* verifyCatalog(installed: InstalledXmd): Operation<void> {
   const elsewhere = yield* useTempDirectory("xmd-plan-");
-  const output = yield* runBun(
+  const output = yield* runInstalled(installed, elsewhere, [
+    "syntax",
+    "--json",
+    "--include",
     elsewhere,
-    ["--no-install", entry, "syntax", "--json", "--include", elsewhere],
-    { ...env, PATH: elsewhere },
-  );
+  ]);
   const { categories } = Catalog.parse(JSON.parse(output));
   const components = categories.flatMap(({ entries }) => entries);
   yield* expectPackagedPlan(components);
@@ -475,12 +521,15 @@ function* verifyCatalog(entry: string, env: Record<string, string>): Operation<v
 }
 
 /** The installed CLI prints the source CLI's `<Prompt>` documentation, an Agent package asset. */
-function* verifyDocumentation(entry: string, env: Record<string, string>): Operation<void> {
+function* verifyDocumentation(xmdInstalled: InstalledXmd): Operation<void> {
   const elsewhere = yield* useTempDirectory("xmd-documentation-");
-  const describe = (cli: string) =>
-    bun(elsewhere, ["--no-install", cli, "syntax", "Prompt"], { ...env, PATH: elsewhere });
-  const installed = yield* describe(entry);
-  const source = yield* describe(fileURLToPath(new URL("packages/cli/src/bun.ts", ROOT)));
+  const installed = yield* xmd(xmdInstalled, elsewhere, ["syntax", "Prompt"]);
+  const sourceCli = fileURLToPath(new URL("packages/cli/src/bun.ts", ROOT));
+  const source = yield* bun(
+    elsewhere,
+    ["--no-install", sourceCli, "syntax", "Prompt"],
+    xmdInstalled.env,
+  );
   for (const [cli, { code, stdout, stderr }] of Object.entries({ installed, source })) {
     if (code !== 0) {
       throw new Error(`The ${cli} xmd syntax Prompt exited ${code}:\n${stdout}${stderr}`);
@@ -499,10 +548,9 @@ function* verifyDocumentation(entry: string, env: Record<string, string>): Opera
 }
 
 /** The installed CLI refuses `plan --run` and `upgrade` before reaching an agent or a release. */
-function* verifyRefusals(entry: string, env: Record<string, string>): Operation<void> {
+function* verifyRefusals(installed: InstalledXmd): Operation<void> {
   const elsewhere = yield* useTempDirectory("xmd-refusals-");
-  const refuse = (args: string[]) =>
-    bun(elsewhere, ["--no-install", entry, ...args], { ...env, PATH: elsewhere });
+  const refuse = (args: string[]) => xmd(installed, elsewhere, args);
 
   const plan = yield* refuse(["plan", "prepare the release program", "--run"]);
   if (
@@ -533,20 +581,11 @@ function* verifyRefusals(entry: string, env: Record<string, string>): Operation<
 }
 
 /** The installed CLI runs a whole piped program, and places a malformed one's error in `<stdin>`. */
-function* verifyStdin(entry: string, env: Record<string, string>): Operation<void> {
+function* verifyStdin(installed: InstalledXmd): Operation<void> {
   const elsewhere = yield* useTempDirectory("xmd-stdin-");
-  const xmd = [process.execPath, "--no-env-file", "--no-install", entry, "run", "-", "--raw"]
-    .map(quote)
-    .join(" ");
-  // `exec` cannot close a child's stdin. A pipeline does, and exits as xmd does.
-  const pipe = (program: string): Operation<ProcessResult> =>
-    exec(`printf '%s' ${quote(program)} | ${xmd}`, {
-      cwd: elsewhere,
-      env: { ...env, PATH: elsewhere },
-      shell: true,
-    }).join();
+  const run = (program: string) => pipe(installed, elsewhere, ["run", "-", "--raw"], program);
 
-  const complete = yield* pipe("# Piped\n\nNPM_STDIN_MARKER\n");
+  const complete = yield* run("# Piped\n\nNPM_STDIN_MARKER\n");
   if (
     complete.code !== 0 ||
     !complete.stdout.includes("NPM_STDIN_MARKER") ||
@@ -557,10 +596,50 @@ function* verifyStdin(entry: string, env: Record<string, string>): Operation<voi
     );
   }
 
-  const malformed = yield* pipe("PREFIX\n\n<Else>stray</Else>\n");
+  const malformed = yield* run("PREFIX\n\n<Else>stray</Else>\n");
   if (malformed.code !== 1 || !malformed.stderr.includes("(<stdin>:3:1)")) {
     throw new Error(
       `The malformed piped program exited ${malformed.code}:\n${malformed.stdout}${malformed.stderr}`,
+    );
+  }
+}
+
+/**
+ * The installed CLI relaunches through its own entry, for a worker and as the
+ * credential helper Git starts.
+ */
+function* verifyRelaunch(installed: InstalledXmd): Operation<void> {
+  const elsewhere = yield* useTempDirectory("xmd-relaunch-");
+  const entry = yield* until(realpath(installed.bin));
+  const reported = yield* pipe(installed, elsewhere, ["run", "-", "--raw"], RELAUNCH_DOCUMENT);
+  if (reported.code !== 0 || reported.stdout.trim() !== `ENTRY:${entry}`) {
+    throw new Error(
+      `Installed xmd must relaunch through ${entry}:\n${reported.stdout}${reported.stderr}`,
+    );
+  }
+
+  const answered = yield* pipe(
+    {
+      bin: installed.bin,
+      env: {
+        ...installed.env,
+        [HELPER_VARIABLES.usernameVariable]: "synthetic-user",
+        [HELPER_VARIABLES.passwordVariable]: "synthetic-word",
+        [HELPER_VARIABLES.protocol]: "https",
+        [HELPER_VARIABLES.host]: "git.example.test",
+        [HELPER_VARIABLES.path]: "owner/repository.git",
+      },
+    },
+    elsewhere,
+    [HELPER_MODE, "get"],
+    "protocol=https\nhost=git.example.test\npath=owner/repository.git\n\n",
+  );
+  if (
+    answered.code !== 0 ||
+    answered.stdout !== "username=synthetic-user\npassword=synthetic-word\n"
+  ) {
+    throw new Error(
+      `The installed credential helper exited ${answered.code}:\n${answered.stdout}${answered.stderr}`,
     );
   }
 }
@@ -570,15 +649,15 @@ function* verifyStdin(entry: string, env: Record<string, string>): Operation<voi
  * level and for a nested run, and carries an information request to an approved
  * Plan that nothing runs.
  */
-function* verifyTestAgent(entry: string, env: Record<string, string>): Operation<void> {
+function* verifyTestAgent(installed: InstalledXmd): Operation<void> {
   const elsewhere = yield* useTempDirectory("xmd-test-agent-");
   function* smoke(name: string, expected: string[], options: string[] = []): Operation<void> {
     const document = fileURLToPath(new URL(`smoke-test/${name}/README.md`, ROOT));
-    const { code, stdout, stderr } = yield* bun(
-      elsewhere,
-      ["--no-install", entry, "test", document, ...options],
-      { ...env, PATH: elsewhere },
-    );
+    const { code, stdout, stderr } = yield* xmd(installed, elsewhere, [
+      "test",
+      document,
+      ...options,
+    ]);
     const missing = expected.filter((text) => !stdout.includes(text));
     if (code !== 0 || missing.length > 0 || stdout.includes("ERROR")) {
       throw new Error(
@@ -650,10 +729,10 @@ function* verify(version: string, tarballs: string): Operation<void> {
   );
   yield* runBun(consumer, ["install", "--ignore-scripts"]);
   for (const { name } of members) {
-    const installed = JSON.parse(
+    const manifest = JSON.parse(
       yield* readTextFile(join(consumer, "node_modules", name, "package.json")),
     );
-    if (installed.name !== name || installed.version !== version) {
+    if (manifest.name !== name || manifest.version !== version) {
       throw new Error(`Installed package must be ${name}@${version}`);
     }
   }
@@ -703,37 +782,49 @@ function* verify(version: string, tarballs: string): Operation<void> {
   yield* verifyAgent(consumer, env);
   yield* verifyTerminal(consumer, env);
 
-  const cli = ["--no-install", "--bun", "run", "xmd"];
-  if ((yield* runBun(consumer, [...cli, "--version"], env)) !== version) {
+  // Bun and no Node: a bin whose first line named Node would not start here.
+  const runtime = yield* useTempDirectory("xmd-bun-only-");
+  yield* until(symlink(process.execPath, join(runtime, "bun")));
+  const installed: InstalledXmd = {
+    bin: join(consumer, "node_modules/.bin/xmd"),
+    env: { ...env, PATH: runtime },
+  };
+  const withoutBun = yield* useTempDirectory("xmd-no-bun-");
+  yield* until(symlink(process.execPath, join(withoutBun, "node")));
+  const noBun = yield* xmd({ bin: installed.bin, env: { ...env, PATH: withoutBun } }, consumer, [
+    "--version",
+  ]);
+  if (noBun.code !== 127 || noBun.stdout !== "" || !noBun.stderr.includes("bun")) {
+    throw new Error(`Installed xmd started without Bun on PATH: ${noBun.stdout}${noBun.stderr}`);
+  }
+  if ((yield* runInstalled(installed, consumer, ["--version"])) !== version) {
     throw new Error(`Installed xmd must report ${version}`);
   }
   if (
-    (yield* runBun(consumer, [...cli, "run", "document.md", "--raw"], env)) !== "The answer is 42."
+    (yield* runInstalled(installed, consumer, ["run", "document.md", "--raw"])) !==
+    "The answer is 42."
   ) {
     throw new Error("Installed xmd did not execute the consumer document");
   }
   yield* verifyQueryEngine(consumer);
-  // The entry itself, from elsewhere: `bun run` puts the consumer's
-  // `node_modules/.bin` on PATH, and the engine's package installs a `yq` there.
+  // Not through `bun run`, which puts the consumer's `node_modules/.bin` on
+  // PATH, where the engine's package installs a `yq`.
+  yield* queryProbe((args, cwd) => xmd(installed, cwd, args));
   const installedCli = join(consumer, "node_modules/@executablemd/cli");
-  const { bin } = JSON.parse(yield* readTextFile(join(installedCli, "package.json")));
-  const entry = join(installedCli, bin.xmd);
-  yield* queryProbe((args, cwd) =>
-    bun(cwd, ["--no-install", entry, ...args], { ...env, PATH: cwd }),
-  );
-  yield* verifyNamedPlugin(entry, env);
-  yield* verifyCatalog(entry, env);
-  yield* verifyDocumentation(entry, env);
+  yield* verifyNamedPlugin(installed);
+  yield* verifyCatalog(installed);
+  yield* verifyDocumentation(installed);
   for (const document of ["Plan.md", "plan-command.md", "upgrade-command.md"]) {
     yield* requireSameBytes(
       join(installedCli, "esm/src/documents", document),
       new URL(`packages/cli/src/documents/${document}`, ROOT),
     );
   }
-  yield* verifyRefusals(entry, env);
-  yield* verifyStdin(entry, env);
-  yield* verifyTestAgent(entry, env);
-  const help = yield* runBun(consumer, [...cli, "syntax", "Plan"], env);
+  yield* verifyRefusals(installed);
+  yield* verifyStdin(installed);
+  yield* verifyRelaunch(installed);
+  yield* verifyTestAgent(installed);
+  const help = yield* runInstalled(installed, consumer, ["syntax", "Plan"]);
   if (!help.includes("### `<Plan>`") || !help.includes("Generate program text from a prompt.")) {
     throw new Error("Installed xmd did not describe its packaged Plan component");
   }

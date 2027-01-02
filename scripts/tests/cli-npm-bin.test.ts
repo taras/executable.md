@@ -1,6 +1,6 @@
 /**
- * Build packages/cli and run the emitted bin under Node. The test-agent smoke
- * document drives a full session/prompt path, so the Node parent must relaunch
+ * Build packages/cli and run the emitted bin under Bun. The test-agent smoke
+ * document drives a full session/prompt path, so the Bun parent must relaunch
  * itself as `xmd test-agent` to pass — the bare `Deno.*` global that kept
  * `@executablemd/cli@0.5.0` off npm compiles fine under Deno and fails only
  * here.
@@ -19,11 +19,12 @@ import { createApi } from "@effectionx/context-api";
 import * as sourceAgentApi from "@executablemd/agent/api";
 import * as sourceAgentHost from "@executablemd/agent/host";
 import * as sourceGitApi from "@executablemd/git/api";
+import { HELPER_MODE, HELPER_VARIABLES } from "@executablemd/git/credential-helper";
 import { ensureDir, exists, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { createHash } from "node:crypto";
 import type { Operation } from "effection";
 import { exec, Stdio } from "@effectionx/process";
-import { readdir as readTree, symlink } from "node:fs/promises";
+import { readdir as readTree, realpath, symlink } from "node:fs/promises";
 import type { ProcessResult } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
 import { useNpmWorkspace } from "./npm-output.ts";
@@ -33,6 +34,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const PKG_DIR = "packages/cli";
+
+/** The module the emitted `xmd` bin names. */
+const EMITTED_BIN = "npm/esm/src/bun-npm.js";
 
 /** npm install and a full dnt type-check dominate this; the run itself is quick. */
 const TIMEOUT = 600_000;
@@ -174,13 +178,13 @@ function* readEmittedManifest(root: string): Operation<Manifest> {
 }
 
 /**
- * Run the built bin under Node, the way an `npm i -g @executablemd/cli` user
+ * Run the built bin under Bun, the way an `npm i -g @executablemd/cli` user
  * would, from a working directory the caller chooses.
  */
 function* runEmittedBinIn(root: string, cwd: string, args: string[]): Operation<ProcessResult> {
   const result = yield* timebox<ProcessResult>(TIMEOUT, function* () {
-    return yield* exec("node", {
-      arguments: [path.join(root, PKG_DIR, "npm/esm/src/node.js"), ...args],
+    return yield* exec("bun", {
+      arguments: [path.join(root, PKG_DIR, EMITTED_BIN), ...args],
       cwd,
       env: Deno.env.toObject(),
     }).join();
@@ -231,8 +235,14 @@ describe("npm CLI package", { sanitizeOps: false, sanitizeResources: false }, ()
     return built;
   }
 
-  it("relaunches its test-agent worker under Node", function* () {
+  it("relaunches its test-agent worker under Bun", function* () {
     const { root } = builtPackage();
+
+    const { bin } = JSON.parse(yield* readTextFile(path.join(root, PKG_DIR, "npm/package.json")));
+    expect(path.join("npm", bin.xmd)).toBe(EMITTED_BIN);
+    // dnt stamps a Node interpreter on every bin; the builder restores the source's.
+    const [interpreter] = (yield* readTextFile(path.join(root, PKG_DIR, EMITTED_BIN))).split("\n");
+    expect(interpreter).toBe("#!/usr/bin/env bun");
 
     const consumer = yield* useTempDirectory("xmd-npm-module-consumer-");
     yield* until(
@@ -291,7 +301,7 @@ describe("npm CLI package", { sanitizeOps: false, sanitizeResources: false }, ()
     expect(run.stdout).not.toContain("ERROR");
 
     // PI9 — the same scripted request-to-approved-Plan journey the compiled
-    // binary and the source checkout run, through the emitted bin under Node.
+    // binary and the source checkout run, through the emitted bin under Bun.
     // A coding agent answers the drafting turn with a read-only XMD program,
     // `<Plan>` evaluates it under the ceiling this package ships, and the
     // findings come back as the next turn's context. The smoke document's own
@@ -336,7 +346,7 @@ describe("npm CLI package", { sanitizeOps: false, sanitizeResources: false }, ()
    * run, where the workspace answers for both.
    *
    * The Plugin itself imports nothing, because that is the portable contract —
-   * what this proves is that a Node installation with no checkout loads a
+   * what this proves is that an npm installation with no checkout loads a
    * module an operator named and runs it. It is not the only Plugin this
    * package reaches: `@executablemd/git` is bundled and depended on, and is
    * active for every run without being named. What is proven here is the other
@@ -523,7 +533,7 @@ describe("npm CLI package", { sanitizeOps: false, sanitizeResources: false }, ()
    * `xmd run -` reads standard input to end of file, and end of file is what a
    * distribution can get wrong while every other test stays green: the shared
    * CLI asks the host for the read, and each runtime entrypoint answers with
-   * its own stdin. This is the emitted Node entrypoint's answer, exercised the
+   * its own stdin. This is the emitted npm entrypoint's answer, exercised the
    * way a caller composes it rather than through argv.
    */
   /**
@@ -655,7 +665,7 @@ describe("npm CLI package", { sanitizeOps: false, sanitizeResources: false }, ()
     // Run from a directory that is not the package, so nothing the program
     // renders could have come from a file beside the bin.
     const elsewhere = yield* useTempDirectory("xmd-npm-stdin-");
-    const line = `${shellQuote("node")} ${shellQuote(path.join(root, PKG_DIR, "npm/esm/src/node.js"))} run - --raw`;
+    const line = `${shellQuote("bun")} ${shellQuote(path.join(root, PKG_DIR, EMITTED_BIN))} run - --raw`;
 
     const run = yield* runShell(line, {
       cwd: elsewhere,
@@ -677,6 +687,49 @@ describe("npm CLI package", { sanitizeOps: false, sanitizeResources: false }, ()
     }).join();
     expect(positioned.code).toBe(1);
     expect(positioned.stderr).toContain("(<stdin>:3:1)");
+  });
+
+  it("relaunches through the emitted entry, which also answers as Git's credential helper", function* () {
+    const { root } = builtPackage();
+    const elsewhere = yield* useTempDirectory("xmd-npm-relaunch-");
+    const entry = yield* until(realpath(path.join(root, PKG_DIR, EMITTED_BIN)));
+    const emitted = `${shellQuote("bun")} ${shellQuote(entry)}`;
+
+    const reported = yield* runShell(`${emitted} run - --raw`, {
+      cwd: elsewhere,
+      inheritEnv: true,
+      stdin: [
+        "```js eval",
+        'import { command } from "@executablemd/runtime";',
+        "const entry = (yield* command()).at(-1);",
+        "```",
+        "",
+        "ENTRY:{entry}",
+        "",
+      ].join("\n"),
+    }).join();
+    expect({ code: reported.code, stdout: reported.stdout.trim() }).toEqual({
+      code: 0,
+      stdout: `ENTRY:${entry}`,
+    });
+
+    // The package ships no separate helper module, so the entry has to answer.
+    const answered = yield* runShell(`${emitted} ${HELPER_MODE} get`, {
+      cwd: elsewhere,
+      inheritEnv: true,
+      env: {
+        [HELPER_VARIABLES.usernameVariable]: "synthetic-user",
+        [HELPER_VARIABLES.passwordVariable]: "synthetic-word",
+        [HELPER_VARIABLES.protocol]: "https",
+        [HELPER_VARIABLES.host]: "git.example.test",
+        [HELPER_VARIABLES.path]: "owner/repository.git",
+      },
+      stdin: "protocol=https\nhost=git.example.test\npath=owner/repository.git\n\n",
+    }).join();
+    expect({ code: answered.code, stdout: answered.stdout }).toEqual({
+      code: 0,
+      stdout: "username=synthetic-user\npassword=synthetic-word\n",
+    });
   });
 
   /**
