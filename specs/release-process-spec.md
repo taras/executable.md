@@ -1269,7 +1269,8 @@ two-member `agentArgv`, continuation of a legacy string-only record without
 `agentArgv`, live Deno-owner contention refusal, and explicit current-revision
 recovery after the owner dies.
 
-`scripts/tests/bun-previous-release-ownership.test.ts` meets the executable people
+The Bun release rehearsal runs `scripts/tests/bun-previous-release-ownership.test.ts`
+on every native target after building its candidate. It meets the executable people
 already have: v0.16.0, a published release Deno compiled. Every row downloads its own
 target's published asset, and `scripts/lib/deno-built-release.ts` pins the length
 and SHA-256 of all five, so the release's `checksums.txt` is not what admits the

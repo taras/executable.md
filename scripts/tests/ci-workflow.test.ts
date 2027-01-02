@@ -94,6 +94,18 @@ function stringRecord(value: unknown, label: string): Record<string, string> {
   );
 }
 
+function actionInputs(value: unknown, label: string): Record<string, string> {
+  return stringRecord(
+    Object.fromEntries(
+      Object.entries(object(value, label)).map(([key, entry]) => [
+        key,
+        typeof entry === "boolean" || typeof entry === "number" ? String(entry) : entry,
+      ]),
+    ),
+    label,
+  );
+}
+
 function steps(value: unknown, label: string): Step[] {
   if (!Array.isArray(value)) {
     throw new Error(`${label} is not an array`);
@@ -110,7 +122,7 @@ function steps(value: unknown, label: string): Step[] {
       shell: "shell" in step ? string(step.shell, `${label}[${index}].shell`) : undefined,
       timeoutMinutes: step["timeout-minutes"],
       uses: "uses" in step ? string(step.uses, `${label}[${index}].uses`) : undefined,
-      with: "with" in step ? stringRecord(step.with, `${label}[${index}].with`) : undefined,
+      with: "with" in step ? actionInputs(step.with, `${label}[${index}].with`) : undefined,
       workingDirectory:
         "working-directory" in step
           ? string(step["working-directory"], `${label}[${index}].working-directory`)
@@ -138,7 +150,13 @@ function job(value: unknown, label: string): Job {
     env: "env" in record ? stringRecord(record.env, `${label}.env`) : undefined,
     if: "if" in record ? string(record.if, `${label}.if`) : undefined,
     name: "name" in record ? string(record.name, `${label}.name`) : undefined,
-    needs: "needs" in record ? strings(record.needs, `${label}.needs`) : undefined,
+    needs:
+      "needs" in record
+        ? strings(
+            typeof record.needs === "string" ? [record.needs] : record.needs,
+            `${label}.needs`,
+          )
+        : undefined,
     runsOn: "runs-on" in record ? string(record["runs-on"], `${label}.runs-on`) : undefined,
     steps: steps(record.steps, `${label}.steps`),
     strategy: "strategy" in record ? strategy(record.strategy, `${label}.strategy`) : undefined,
@@ -195,7 +213,6 @@ const STANDALONE_BUN_SUITES = [
   "scripts/tests/bun-standalone.test.ts",
   "scripts/tests/advisory-lock.test.ts",
   "scripts/tests/bun-session-ownership.test.ts",
-  "scripts/tests/bun-previous-release-ownership.test.ts",
   "scripts/tests/bun-sidekick-sessions.test.ts",
 ];
 
@@ -237,14 +254,14 @@ function testStep(job: Job, id: string): Step {
   return found;
 }
 
-function* rawJobs(): Operation<Record<string, unknown>> {
-  const source = yield* readTextFile(CI_WORKFLOW);
+function* rawJobs(file = CI_WORKFLOW): Operation<Record<string, unknown>> {
+  const source = yield* readTextFile(file);
   const document = object(matter(`---\n${source}\n---`).data, "workflow");
   return object(document.jobs, "workflow.jobs");
 }
 
-function* workflow(): Operation<Record<string, Job>> {
-  const jobs = yield* rawJobs();
+function* workflow(file = CI_WORKFLOW): Operation<Record<string, Job>> {
+  const jobs = yield* rawJobs(file);
   return Object.fromEntries(
     Object.entries(jobs).map(([id, value]) => [id, job(value, `workflow.jobs.${id}`)]),
   );
@@ -1194,7 +1211,7 @@ describe("the standalone Bun job", () => {
     const reached = "!cancelled() && steps.host.outcome == 'success'";
     expect(runs.map((step) => step.if)).toEqual([
       ...Array.from({ length: 4 }, () => undefined),
-      ...Array.from({ length: 7 }, () => `\${{ ${reached} }}`),
+      ...Array.from({ length: 6 }, () => `\${{ ${reached} }}`),
       `\${{ ${reached} && runner.os != 'Windows' }}`,
       `\${{ ${reached} && runner.os != 'Windows' }}`,
       `\${{ ${reached} && runner.os == 'Windows' }}`,
@@ -1205,26 +1222,31 @@ describe("the standalone Bun job", () => {
   });
 
   /**
-   * The Deno-built executable people already have is only ever met here, so a row
-   * that lost this step, or a target whose asset nothing pins, would go unnoticed.
+   * The Deno-built executable people already have is met during release
+   * rehearsal, on every native target, without downloading it on each PR.
    */
   it("requires session ownership against the published Deno build on every target", function* () {
     const parsed = yield* workflow();
-    const standalone = matrixJob(parsed, JOB);
+    const rehearsal = yield* workflow(RELEASE_BUILD_WORKFLOW);
+    const candidate = matrixJob(rehearsal, "candidate");
     const suite = "scripts/tests/bun-previous-release-ownership.test.ts";
     const running = Object.entries(parsed).flatMap(([id, { steps }]) =>
       steps.filter((step) => step.run?.includes(suite)).map((step) => ({ id, step })),
     );
-    expect(running.map(({ id }) => id)).toEqual([JOB]);
-    const { step } = running[0]!;
+    expect(running).toEqual([]);
+    const rehearsalSteps = candidate.steps.filter((step) => step.run?.includes(suite));
+    expect(rehearsalSteps).toHaveLength(1);
+    const [step] = rehearsalSteps;
 
-    expect(step.run).toBe(`bun test --timeout=300000 ./${suite}`);
-    expect(step.if).toBe("${{ !cancelled() && steps.host.outcome == 'success' }}");
-    expect(step.continueOnError).toBeUndefined();
-    expect(standalone.if).toBeUndefined();
-    expect(matrixJob(parsed, "green").needs).toContain(JOB);
+    expect(step?.run).toBe(`bun test --timeout=300000 ./${suite}`);
+    expect(step?.if).toBeUndefined();
+    expect(step?.continueOnError).toBeUndefined();
+    expect(candidate.if).toBeUndefined();
+    expect(
+      candidate.steps.findIndex((one) => one.name === "Prepare and build the candidate"),
+    ).toBeLessThan(candidate.steps.indexOf(step!));
 
-    const targets = rows(standalone, JOB).map((row) => row.target);
+    const targets = rows(candidate, "candidate").map((row) => row.target);
     expect(Object.keys(DENO_BUILT_ASSETS).sort()).toEqual([...targets].sort());
     const digests = Object.values(DENO_BUILT_ASSETS).map((asset) => asset.sha256);
     expect(digests.every((digest) => /^[0-9a-f]{64}$/.test(digest))).toBe(true);

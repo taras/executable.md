@@ -239,7 +239,7 @@ const BUN_TARGET_HOSTS: RuntimeExclusion[] = [
   {
     path: "scripts/tests/bun-previous-release-ownership.test.ts",
     reason:
-      "the subject is the standalone executable owning a session through each operating system's own lock, against the executable a release published for that target, so one Linux x64 shard proves one target. The `standalone-bun` job runs the suite under Bun on each release target",
+      "the subject is the standalone executable owning a session through each operating system's own lock, against the executable a release published for that target. The Bun release rehearsal runs the suite on every native target rather than downloading the peer on every pull request",
     issue: "https://github.com/taras/executable.md/issues/1834",
   },
   {

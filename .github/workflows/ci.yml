@@ -1031,12 +1031,6 @@ jobs:
         if: ${{ !cancelled() && steps.host.outcome == 'success' }}
         run: bun test --timeout=300000 ./scripts/tests/bun-session-ownership.test.ts
 
-      # Downloads the row's published asset and refuses any bytes but the ones
-      # `scripts/lib/deno-built-release.ts` pins.
-      - name: Session ownership between the published Deno-built xmd and the standalone one
-        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
-        run: bun test --timeout=300000 ./scripts/tests/bun-previous-release-ownership.test.ts
-
       - name: One retained Sidekick chat between Deno and the standalone xmd
         if: ${{ !cancelled() && steps.host.outcome == 'success' && runner.os != 'Windows' }}
         run: bun test --timeout=300000 ./scripts/tests/bun-sidekick-sessions.test.ts
