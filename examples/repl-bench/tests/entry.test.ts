@@ -1,12 +1,13 @@
-import { call, ensure, run, spawn, suspend, withResolvers } from "effection";
+import { describe, it } from "@executablemd/test-support/bdd";
+import { call, ensure, spawn, suspend, withResolvers } from "effection";
 import assert from "node:assert/strict";
 import { observeEntry } from "../lib/entry.ts";
 
 const first = { entry: 1, status: "unfinished" };
 const second = { entry: 2, status: "running" };
 
-Deno.test("Entry observes the initial reading by number, status, or both", () =>
-  run(function* () {
+describe("Entry observation", () => {
+  it("Entry observes the initial reading by number, status, or both", function* () {
     for (const [wanted, matched] of [
       [{ entry: 1 }, first],
       [{ status: "running" as const }, second],
@@ -23,10 +24,9 @@ Deno.test("Entry observes the initial reading by number, status, or both", () =>
       assert.deepEqual(entry, matched);
       assert.equal(reads, 1);
     }
-  }));
+  });
 
-Deno.test("Entry converges after a later reading without treating idle Sidekick as completion", () =>
-  run(function* () {
+  it("Entry converges after a later reading without treating idle Sidekick as completion", function* () {
     const before = withResolvers<void>();
     const admitted = withResolvers<void>();
     const observation = yield* spawn(function* () {
@@ -47,10 +47,9 @@ Deno.test("Entry converges after a later reading without treating idle Sidekick 
     yield* before.operation;
     admitted.resolve();
     assert.deepEqual(yield* observation, second);
-  }));
+  });
 
-Deno.test("Entry times out if number and status match different entries", () =>
-  run(function* () {
+  it("Entry times out if number and status match different entries", function* () {
     try {
       yield* observeEntry(
         () => reading({ entries: [first, second] }),
@@ -67,10 +66,9 @@ Deno.test("Entry times out if number and status match different entries", () =>
         /No REPL entry matches \{"entry":1,"status":"running"\}.*unfinished.*"entry":2,"status":"running"/,
       );
     }
-  }));
+  });
 
-Deno.test("Entry reports the concrete terminal mismatch or lost observation without retrying", () =>
-  run(function* () {
+  it("Entry reports the concrete terminal mismatch or lost observation without retrying", function* () {
     let reads = 0;
     try {
       yield* observeEntry(
@@ -98,10 +96,9 @@ Deno.test("Entry reports the concrete terminal mismatch or lost observation with
     } catch (error) {
       assert.match(String(error), /Cannot observe REPL entry.*attachment closed/);
     }
-  }));
+  });
 
-Deno.test("Entry takes a final reading when its caller's work completes", () =>
-  run(function* () {
+  it("Entry takes a final reading when its caller's work completes", function* () {
     for (const matched of [true, false]) {
       const entered = withResolvers<void>();
       const completed = withResolvers<void>();
@@ -138,10 +135,9 @@ Deno.test("Entry takes a final reading when its caller's work completes", () =>
       }
       assert.equal(reads, 2);
     }
-  }));
+  });
 
-Deno.test("Cancelling Entry releases a pending observation", () =>
-  run(function* () {
+  it("Cancelling Entry releases a pending observation", function* () {
     const started = withResolvers<void>();
     let released = false;
     const task = yield* spawn(() =>
@@ -159,7 +155,8 @@ Deno.test("Cancelling Entry releases a pending observation", () =>
     yield* started.operation;
     yield* task.halt();
     assert.equal(released, true);
-  }));
+  });
+});
 
 function reading<T>(value: T) {
   return call(() => value);
