@@ -969,6 +969,13 @@ its source declares, names workspace siblings as `^<version>` and contains no
 Agent package exports `./api` and `./host` alone, and a consumer importing them
 by package name receives every name the source entrypoints export.
 
+The release rehearsal adds `--carried-archives` to this verifier. That mode
+installs the carried Claude and Codex archives through the installed CLI and
+checks their capabilities and saved-session continuation. It needs the package
+registry for their dependencies, so the pull-request standalone job runs the
+ordinary installed consumer without that mode. Its separate offline executable
+proof still denies outbound network access.
+
 The installed core and runtime packages export `./api` from `esm/api.js`, and a
 consumer importing each by package name receives every name its source
 entrypoint exports. From a directory outside the consumer, the installed CLI
