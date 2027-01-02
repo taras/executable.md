@@ -14,6 +14,7 @@
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
+import { cliRuntime } from "@executablemd/test-support/launch";
 import { ensure, scoped, sleep, spawn, until } from "effection";
 import type { Operation } from "effection";
 import { ensureDir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
@@ -59,7 +60,7 @@ function* useFake(
   const log = path.join(dir, `${name}.json`);
   const command = path.join(dir, name);
   const body = [
-    "#!/usr/bin/env node",
+    `#!/usr/bin/env ${cliRuntime() === "bun" ? "bun" : "node"}`,
     'const fs = require("node:fs");',
     `fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify({`,
     "  argv: process.argv.slice(2),",
