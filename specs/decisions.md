@@ -1844,3 +1844,31 @@ wait package exporting `usePageServer()`, `livePage()`, `FormOpener`,
 - Callers that want a browser interaction supply their own HTML, declared
   same-origin assets, and optional synchronous `validate(value)` hook to
   `usePageServer()` or `livePage()`.
+
+## DEC-042: The development launcher runs the Bun source host
+
+**Status:** Decided
+
+**Date:** 2027-01-02
+
+### Context
+
+The installed `xmd-dev` command pointed at the Deno source entry. Keeping a
+second launcher name for Bun would leave two development commands to install
+and choose between after the source host moves to Bun.
+
+### Decision
+
+Keep the `xmd-dev` name and make its installer launch the checkout's Bun source
+entry. The launcher requires Bun on `PATH` and does not fall back to Deno or
+Node. It keeps the recorded default checkout and `XMD_DEV_ROOT` override.
+Reinstalling `xmd-dev` replaces an earlier launcher after the old command is
+moved aside. The separate `deno task xmd` source route remains available while
+its runtime is supported.
+
+### Consequences
+
+A developer using `xmd-dev` needs Bun and must reinstall the launcher to use
+the new host. A REPL started through it prints a reopen command that names the
+Bun executable, runtime flags and source entrypoint directly, so reopening
+does not depend on the launcher still being installed.
