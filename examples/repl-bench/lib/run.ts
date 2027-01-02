@@ -35,6 +35,18 @@ export function* sourceRuntime(): Operation<SourceRuntime> {
   return entry?.endsWith(`/${cliEntries.bun}`) ? "bun" : "deno";
 }
 
+/** The shell words that run a tooling checkout module on the source runtime running this XMD. */
+export function* sourceRun(): Operation<string> {
+  const entry = (yield* xmdCommand([])).at(-1);
+  if (entry?.endsWith(`/${cliEntries.bun}`)) {
+    return "bun --no-install --no-env-file";
+  }
+  if (entry?.endsWith(`/${cliEntries.deno}`)) {
+    return `deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "${join(root, "deno.json")}"`;
+  }
+  throw new Error("<ReplBench.SourceRun> needs XMD running from its Bun or Deno source entry");
+}
+
 export function bunCommand(args: string[], checkout = root, entry = cliEntries.bun): string[] {
   return ["bun", "--no-install", "--no-env-file", join(checkout, entry), ...args];
 }

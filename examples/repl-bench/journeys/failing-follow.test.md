@@ -50,9 +50,10 @@
       <Terminal.WaitForText text="Sidekick ×" present={false} />
       <Terminal.Screenshot name="reopened-follow-origin" />
     </XMD.Repl>
+    <ReplBench.SourceRun as="sourceRun" />
     ```sh exec
     cd "{checkout}/examples/repl-bench/fixtures"
-    deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" save-parcel-decision.ts "{closed.resume.home}" "{closed.location}"
+    {sourceRun} save-parcel-decision.ts "{closed.resume.home}" "{closed.location}"
     ```
 
     <XMD.Repl columns={72} rows={20} resume={closed.resume} waitTimeout="8s">

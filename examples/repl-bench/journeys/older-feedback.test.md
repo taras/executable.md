@@ -4,6 +4,7 @@
   <TempDir>
     <File path="agent.cjs">{peer}</File>
     <Let as="agent" value="node ./agent.cjs older-feedback" />
+    <ReplBench.SourceRun as="sourceRun" />
     <XMD.Build checkout={checkout}>
       <Terminal columns={160} rows={36}>
         <XMD.Repl expectExit={true} as="seed">
@@ -12,7 +13,7 @@
 
         ```sh exec
         cd "{checkout}/examples/repl-bench/fixtures"
-        deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{seed.resume.home}" "{seed.location}" 234
+        {sourceRun} "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{seed.resume.home}" "{seed.location}" 234
         ```
 
         <XMD.Repl resume={seed.resume} sidekick-agent={agent} waitTimeout="15s" expectExit={true} as="closed">
@@ -77,7 +78,7 @@
         </XMD.Repl>
         ```sh exec
         cd "{checkout}/examples/repl-bench/fixtures"
-        deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/redeliver-feedback.ts" "{closed.resume.home}" "{closed.location}" entry-235
+        {sourceRun} "{checkout}/examples/repl-bench/fixtures/redeliver-feedback.ts" "{closed.resume.home}" "{closed.location}" entry-235
         ```
 
         <Terminal.Resize columns={160} rows={36} />

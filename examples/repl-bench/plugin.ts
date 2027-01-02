@@ -39,6 +39,7 @@ import {
   assertPinnedWorktree,
   prepareRun,
   root,
+  sourceRun,
   sourceRuntime,
   type PreparedBuild,
 } from "./lib/run.ts";
@@ -910,6 +911,7 @@ export default Plugin({
       yield* registerComponents([
         registration("Terminal", Terminal, dimensions, ["columns", "rows"]),
         registration("ReplBench.SidekickProvider.Record", RecordProviderRequests),
+        registration("ReplBench.SourceRun", sourceRun),
         registration("XMD.Build", XmdBuild, { checkout: string, expectedRevision: string }, [
           "checkout",
         ]),

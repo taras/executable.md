@@ -10,12 +10,13 @@
         </XMD.Repl>
         <Let as="home" value={seed.resume.home} />
         <Let as="location" value={seed.location} />
+        <ReplBench.SourceRun as="sourceRun" />
         <File path="ledger-148.md">QX-148-7731</File>
 
         ```sh exec
         git init -q
         cp "{checkout}/examples/repl-bench/fixtures/cart.md" cart.md
-        deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" 155
+        {sourceRun} "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" 155
         ```
 
         <Each in={[{cols:160, rows:36}, {cols:72, rows:20}]} let="size">
@@ -259,9 +260,10 @@
         </XMD.Repl>
         <Let as="home" value={seed.resume.home} />
         <Let as="location" value={seed.location} />
+        <ReplBench.SourceRun as="sourceRun" />
 
         ```sh exec
-        deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" 8
+        {sourceRun} "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" 8
         ```
 
         <XMD.Repl resume={seed.resume} expectExit={true} as="closed">
@@ -370,9 +372,10 @@
         </XMD.Repl>
         <Let as="home" value={seed.resume.home} />
         <Let as="location" value={seed.location} />
+        <ReplBench.SourceRun as="sourceRun" />
 
         ```sh exec
-        deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" 356
+        {sourceRun} "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" 356
         ```
 
         <XMD.Repl resume={seed.resume} expectExit={true} as="closed">
