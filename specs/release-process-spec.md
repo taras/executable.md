@@ -962,6 +962,16 @@ its source declares, names workspace siblings as `^<version>` and contains no
 Agent package exports `./api` and `./host` alone, and a consumer importing them
 by package name receives every name the source entrypoints export.
 
+The installed CLI carries the whole [prepared terminal
+runtime](#12-prepared-terminal-runtime-executablemdcli): its 21 files and no
+others, byte for byte as prepared, with the declarations under `types/` and the
+runtime modules and notice under `esm/`. The Ghostty notice arrives unchanged
+too. The package declares no external tty dependency and contains no terminal
+producer input. Under Bun, the installed module measures two texts that the
+published engine gave one width as 57 and 91 columns, and decodes `a` as a
+`keydown`. A consumer of the shipped terminal declarations typechecks, as do the
+CLI's own declarations that import them.
+
 From a directory outside the consumer, the installed CLI's `syntax --json` lists
 `<Plan>` once, with the SHA-256 of the source tree's `Plan.md`, and lists none of
 the private components it is built from.
