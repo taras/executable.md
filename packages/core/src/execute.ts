@@ -38,6 +38,7 @@ import type { ProcessOutcome } from "@executablemd/runtime";
 import { cwd as processCwd } from "@effectionx/fs";
 import { useComponentModules } from "./typescript-module.ts";
 import type { LoadComponentModule } from "./typescript-module.ts";
+import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { DurableRootControl, Workflow, Json } from "@executablemd/durable-streams";
 import { createReplayStream } from "./replay-stream.ts";
@@ -736,7 +737,7 @@ function* materializeImport(
     // for its content — `<TempDir>` — does not change which components that
     // content can resolve, or leave a selected path unloadable.
     const currentDir = yield* processCwd();
-    const absolutePath = path.startsWith("/") ? path : `${currentDir}/${path}`;
+    const absolutePath = isAbsolute(path) ? path : `${currentDir}/${path}`;
     const mod = yield* inputs.loadModule(content, pathToFileURL(absolutePath).href);
     if (typeof mod !== "object" || mod === null) {
       throw new Error(`Function component "${name}" at ${path} did not load a module`);
