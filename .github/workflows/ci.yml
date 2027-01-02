@@ -776,11 +776,11 @@ jobs:
   # macOS rows resolve `/var` through a symlink that a naive comparison reads as
   # an escape.
   #
-  # So this row is focused rather than exhaustive: one suite, plus a compiled
-  # probe, on each of the five. The compiled probe is the second half of the
-  # claim — the shipped artifact is a binary, and the adapter reaches
-  # `node:path`, `node:fs`, and `node:os` through whatever `deno compile` put in
-  # its graph.
+  # So this row is focused rather than exhaustive: one suite, plus a probe
+  # compiled by Deno and by Bun, on each of the five. The compiled probe is the
+  # second half of the claim — the shipped artifact is a binary, and the adapter
+  # reaches `node:path`, `node:fs`, and `node:os` through whatever the compiler
+  # put in its graph.
   filesystem-contract:
     strategy:
       fail-fast: false
@@ -864,6 +864,17 @@ jobs:
 
       - name: Host contract under Bun
         run: bun test --timeout=300000 packages/runtime/tests/host-files.test.ts
+
+      - name: Host contract as a Bun-compiled binary
+        run: |
+          set -eu
+          bun build --compile scripts/files-contract-probe.ts \
+            --outfile dist/files-contract-probe-bun
+          if [ -f dist/files-contract-probe-bun.exe ]; then
+            ./dist/files-contract-probe-bun.exe
+          else
+            ./dist/files-contract-probe-bun
+          fi
 
   # The generated modules the standalone executable embeds, prepared once on
   # Linux x64, plus verified transfer packets for the targets that import
