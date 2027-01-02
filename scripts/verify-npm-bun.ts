@@ -10,7 +10,6 @@ import * as sourceRuntimeApi from "@executablemd/runtime/api";
 import { main, until } from "effection";
 import type { Operation } from "effection";
 import { deepStrictEqual } from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { access, readdir, readFile, realpath, symlink } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, join, resolve, sep } from "node:path";
@@ -790,6 +789,14 @@ function* verify(version: string, tarballs: string): Operation<void> {
     bin: join(consumer, "node_modules/.bin/xmd"),
     env: { ...env, PATH: runtime },
   };
+  const withoutBun = yield* useTempDirectory("xmd-no-bun-");
+  yield* until(symlink(process.execPath, join(withoutBun, "node")));
+  const noBun = yield* xmd({ bin: installed.bin, env: { ...env, PATH: withoutBun } }, consumer, [
+    "--version",
+  ]);
+  if (noBun.code !== 127 || noBun.stdout !== "" || !noBun.stderr.includes("bun")) {
+    throw new Error(`Installed xmd started without Bun on PATH: ${noBun.stdout}${noBun.stderr}`);
+  }
   if ((yield* runInstalled(installed, consumer, ["--version"])) !== version) {
     throw new Error(`Installed xmd must report ${version}`);
   }
