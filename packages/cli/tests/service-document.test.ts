@@ -20,7 +20,7 @@ const OWNER = "packages/cli/tests/service-document.test.ts";
 const fixture = new URL("./fixtures/attached-service.mjs", import.meta.url).pathname;
 
 function command(mode: string, nonce: string): string {
-  const bun = process.platform === "win32" ? `"${process.execPath}"` : shellQuote(process.execPath);
+  const bun = shellQuote(process.execPath);
   const runtime = cliRuntime() === "bun" ? bun : "node";
   return `${runtime} ${JSON.stringify(fixture)} ${mode} ${nonce}`;
 }

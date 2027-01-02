@@ -41,7 +41,7 @@ const TOKEN = "12".repeat(32);
 const fixture = new URL("./fixtures/attached-service.mjs", import.meta.url).pathname;
 
 function command(mode: string, nonce = "nonce"): string {
-  const bun = process.platform === "win32" ? `"${process.execPath}"` : shellQuote(process.execPath);
+  const bun = shellQuote(process.execPath);
   const runtime = cliRuntime() === "bun" ? bun : "node";
   return `${runtime} ${JSON.stringify(fixture)} ${mode} ${nonce}`;
 }
@@ -150,10 +150,8 @@ function* useTeardownFailure(failure: Error): Operation<void> {
 }
 
 describe("attached service host adapter", () => {
-  it("runs its controlled service on Bun with no other runtime on PATH", function* () {
-    if (cliRuntime() !== "bun") {
-      return;
-    }
+  const itOnBun = cliRuntime() === "bun" ? it : it.skip;
+  itOnBun("runs its controlled service on Bun with no other runtime on PATH", function* () {
     const stdout: string[] = [];
     const stderr: string[] = [];
     yield* scoped(function* () {
