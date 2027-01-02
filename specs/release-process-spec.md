@@ -729,7 +729,7 @@ adapter, and binding a detached response, against a loopback server the script
 owns — `scripts/smoke-run-composition.ts` for repository composition, and
 `scripts/smoke-documentation.ts` for packaged component documentation.
 The first four run their assertions from
-`scripts/tests/support/compiled-smoke-journeys.ts`, which the standalone Bun
+`scripts/lib/compiled-smoke-journeys.ts`, which the standalone Bun
 suite (§10) runs against its own executable.
 `scripts/tests/ci-workflow.test.ts` holds the job to naming them, so removing a
 script is not a proof silently withdrawn.

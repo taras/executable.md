@@ -1367,7 +1367,7 @@ journals `test-diagnostics-compiled.test.ts` checks, and the cases
 `dist/xmd`; the one that runs `xmd plan` in a terminal is skipped on Windows. The
 suite also runs the journeys the `smoke` job's `scripts/smoke-foreground.ts`,
 `smoke-loaded-copy.ts`, `smoke-fetch.ts` and `smoke-run-composition.ts` run, from
-`scripts/tests/support/compiled-smoke-journeys.ts`. Every row runs the separately
+`scripts/lib/compiled-smoke-journeys.ts`. Every row runs the separately
 loaded core and `<Fetch>`. Progressive output, fail-fast and repository
 composition run `bash` blocks with the system's commands, so they run on the
 POSIX rows. The suite also runs the documents the `smoke` job's own steps run, as
