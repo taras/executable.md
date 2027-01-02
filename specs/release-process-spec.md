@@ -849,6 +849,10 @@ The checks that hold this together, each proving a different build:
   that selecting an external Plugin adds its vocabulary. On pull requests
   and pushes to `main`, CI runs it in the Linux
   `smoke` job against the `dist/xmd` produced by the README Build target.
+- `scripts/tests/bun-standalone.test.ts` registers the cases of both suites
+  above, from `scripts/tests/support/`, against the Bun executable it builds.
+  The comparisons with source run the Bun entrypoint there. The case that needs
+  a terminal runs on POSIX.
 - `scripts/tests/packaged-document.test.ts` holds the canonical compile inputs
   to the document *directories* that exist and are not empty, because which
   packages ship documents is the one thing no build discovers for itself.
@@ -1086,8 +1090,8 @@ through their manifests.
 
 `scripts/tests/bun-standalone.test.ts` builds it and runs it from a temporary
 directory: eval blocks against the source entrypoint, packaged documents and
-documentation, a build with the documents left out, help, formatting, a Plugin,
-a worker relaunch, a failing Markdown test with its progress and saved journals,
+documentation, the compiled Plan and Plugin cases (§9), a build with the
+documents left out, help, formatting, a Plugin, a worker relaunch, a failing Markdown test with its progress and saved journals,
 reopened REPL sessions covering mounts, files, issues, pushes, pull requests,
 managed Repositories and local Git, and two Codex documents in one named
 session that the executable answers for itself against a compiled script of the

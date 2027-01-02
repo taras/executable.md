@@ -159,13 +159,13 @@ export const COMPILED_BINARY: RuntimeExclusion[] = [
   {
     path: "scripts/tests/plan-component-compiled.test.ts",
     reason:
-      "the smoke job builds the Deno dist/xmd consumed by the Plan command and component journeys; the standalone-bun suite checks the packaged Plan catalog against the same assertions",
+      "the smoke job builds the Deno dist/xmd consumed by the Plan command and component journeys; the standalone-bun job runs the same cases against the Bun executable it builds",
     issue: "https://github.com/taras/executable.md/issues/567",
   },
   {
     path: "scripts/tests/plugin-compiled.test.ts",
     reason:
-      "asks the compiled `dist/xmd` to load a Plugin module that is not embedded in it — a binary with no checkout, no node_modules and no module graph to add to, which only `deno compile` produces and no test shard builds; it belongs beside the other compiled-binary evidence the `smoke` job builds for through README.md#Build",
+      "asks the compiled `dist/xmd` to load a Plugin module that is not embedded in it — a binary with no checkout, no node_modules and no module graph to add to, which no test shard builds. The smoke job builds that binary; the standalone-bun job runs the same cases against the Bun executable it builds",
     issue: "https://github.com/taras/executable.md/issues/567",
   },
   {
